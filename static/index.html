@@ -200,7 +200,7 @@
       <label>Min daily hit %<input type="number" id="fhit" value="0"></label>
       <span class="count" id="fcount"></span>
     </div>
-    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> and, once it has bought, a sell offer at <b>Sell at</b>. In <b>Day</b> mode each is a price that is reached within 24 hours on ~70% of days (Hold: within 3 days ~60%), at today's price level. These are prices for waiting, not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. "at low" = the price is at its dip now; "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
+    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> and, once it has bought, a sell offer at <b>Sell at</b>. In <b>Day</b> mode each is a price that is reached within 24 hours on ~70% of days (Hold: within 3 days ~60%), at today's price level. These are prices for waiting, not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. "low +0.1%" = the price is at its dip now, so bid just above the current low to fill before the other buyers there (margin in Settings); "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
     <div class="wrap"><table id="tflips"></table></div>
   </section>
 
@@ -327,6 +327,7 @@
       <label>Buy windows / day (4h limit resets you actually use)<input type="number" id="cwin" value="4"></label>
       <label>Budget per slot (gp)<input type="number" id="cbudget" value="400000000" style="width:130px"></label>
       <label>Apply price rule (,000→,505 buy / ,495 sell; round 100k ±5,505)<select id="crule"><option value="1">On</option><option value="0">Off</option></select></label>
+      <label>Outbid the low by % (when the buy price is "at low")<input type="number" id="coutbid" value="0.1" step="0.05" min="0" style="width:90px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
     </div>
@@ -347,7 +348,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards'}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
@@ -594,12 +595,12 @@ const TIP = {
   name:'Item — click for chart and details', mode:'Day = buy and sell prices that are each reached within 24 hours on ~70% of days; Hold = reached within 3 days ~60% of the time (bigger margin, slower)',
   lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
   highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
-  buy:'Buy offer price: a dip that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level. Never above the current low; "at low" = the price is already there',
+  buy:'Buy offer price: a dip that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level. If the price is already there: the current low + a small margin (Settings), so you fill before the other bids at the low',
   sell:'Sell offer to put up after your buy filled: a peak that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level, price rule applied. Same price as "Day" / "Hold" in Positions',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
   cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
-  gap:'How far the current low is above your buy price. "at low" = your buy price is the current low (fills with the next sellers); higher = it needs a dip first',
+  gap:'How far the current low is above your buy price. "at low" = the price is at your buy level already (you bid just above the low); higher = it needs a dip first',
   tr3d:'Price change over the last 3 days', trWin:'Price change over the whole window',
   dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
   buyHours:'Cheapest hours of the day (your time) — best moments for buys to fill', sellHours:'Priciest hours of the day (your time) — best for sells',
@@ -714,7 +715,10 @@ function flipCalc(r, m){
   if(!m) return null;
   const lo = nowPx(r).lo;
   let rawBuy = m.buy, now = false;
-  if(lo && rawBuy >= lo){ rawBuy = lo; now = true; }         // never bid above the current low (re-checked with live prices)
+  if(lo && rawBuy >= lo){                                     // the price is at its dip already:
+    rawBuy = lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100));   // bid just above the current low so you fill before the other bids there
+    now = true;
+  }
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
   const px = nowPx(r), peak = !!(px.hi && px.hi > m.sell);
@@ -753,14 +757,14 @@ function renderFlips(){
     {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'day':'hold 2–3d'},
     nowCols[0],
     {k:'highNow', h:'High now', f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="The price is already at or below its usual dip: bid at the current low. You join the buyers there and fill when sellers insta-sell (usually soon on busy items)">at low</span>':''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
-    {k:'gap',h:'Gap now',f:r=>`<span class="${r.gap<=0?'g':''}">${r.gap<=0?'at low':pctf(r.gap)}</span>`},
+    {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
@@ -1585,8 +1589,8 @@ function drawChart(name, pts, hist, marks){
 }
 
 // ---------- settings
-function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); }
-$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
   localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
