@@ -187,8 +187,8 @@
       <label>Search<input id="fq" placeholder="item name"></label>
       <label>Mode<select id="fmode">
         <option value="best">Best of both</option>
-        <option value="typ">Typical (usual daily dip → peak, 3d)</option>
-        <option value="wide">Wide (bigger daily swings, 7d — slower)</option></select></label>
+        <option value="typ">Day / overnight (fills within ~a day)</option>
+        <option value="wide">Hold 2–3 days (bigger margin)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Min price<input type="number" id="fminp" value="0"></label>
       <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
@@ -200,7 +200,7 @@
       <label>Min daily hit %<input type="number" id="fhit" value="0"></label>
       <span class="count" id="fcount"></span>
     </div>
-    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> (the usual daily dip) and, once it has bought, a sell offer at <b>Sell at</b> (the usual daily peak). These are prices for waiting (hours to a day), not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. "at low" = the price is at its dip now; "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
+    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> and, once it has bought, a sell offer at <b>Sell at</b>. In <b>Day</b> mode each is a price that is reached within 24 hours on ~70% of days (Hold: within 3 days ~60%), at today's price level. These are prices for waiting, not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. "at low" = the price is at its dip now; "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
     <div class="wrap"><table id="tflips"></table></div>
   </section>
 
@@ -591,11 +591,11 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
 // ---------- table helper
 // column explanations (hover a header; also shown in the Columns menu and in row details)
 const TIP = {
-  name:'Item — click for chart and details', mode:'Typical = usual daily dip → peak (3 days); Wide = the bigger daily swings (7 days), fills slower',
+  name:'Item — click for chart and details', mode:'Day = buy and sell prices that are each reached within 24 hours on ~70% of days; Hold = reached within 3 days ~60% of the time (bigger margin, slower)',
   lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
   highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
-  buy:'Buy offer price: today\'s price level × how far the price usually dips within a day. Never above the current low; "at low" = the price is already there, so bid at the current low',
-  sell:'Sell offer price for AFTER your buy filled on a dip: today\'s price level × how far the price usually peaks within a day (price rule applied). It does not follow the current high: that is active flipping',
+  buy:'Buy offer price: a dip that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level. Never above the current low; "at low" = the price is already there',
+  sell:'Sell offer to put up after your buy filled: a peak that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level, price rule applied. Same price as "Day" / "Hold" in Positions',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
   cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
@@ -750,7 +750,7 @@ function renderFlips(){
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
     {k:'name',h:'Item',f:nameCell},
-    {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'typical':'wide'},
+    {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'day':'hold 2–3d'},
     nowCols[0],
     {k:'highNow', h:'High now', f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="The price is already at or below its usual dip: bid at the current low. You join the buyers there and fill when sellers insta-sell (usually soon on busy items)">at low</span>':''}`},
@@ -1014,12 +1014,22 @@ function gridSeries(ts, step, span){
   return out;
 }
 // price level around each hour (median of mids within ±12h) and today's level (last 6h + live)
+// rolling windows (same as the scan): highest hourly insta-buy price per window, relative to the window's median
+function windowPeaks(H, mids, len, step){
+  const out = [];
+  for(let i = 0; i + len <= H.length; i += step){
+    const m = mids.slice(i, i+len).filter(Boolean); if(m.length < len*0.5) continue;
+    const c = median(m), his = H.slice(i, i+len).map(x=>x.hi).filter(Boolean);
+    if(his.length) out.push(Math.max(...his) / c);
+  }
+  return out;
+}
 function levels(H, l){
   const mids = H.map(x => x.lo && x.hi ? (x.lo+x.hi)/2 : (x.lo || x.hi || null));
   const cm = mids.map((_,i) => { const w = mids.slice(Math.max(0,i-12), i+13).filter(Boolean); return w.length >= 6 ? median(w) : null; });
   const w6 = mids.slice(-6).filter(Boolean);
   if(l && l.low && l.high && l.low <= l.high*1.05) w6.push((l.low+l.high)/2);
-  return {cm, level: w6.length ? median(w6) : null};
+  return {cm, mids, level: w6.length ? median(w6) : null};
 }
 // For every past starting point: steps until the market traded at/above `price` (first sale) and until enough
 // volume went through for `qty` (assumes you get half of the volume traded at or above your price, min 1 per step).
@@ -1076,7 +1086,7 @@ async function analysePos(item){
   const [info, ts, ts5] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[]), API.ts(item,'5m').catch(()=>[])]);
   const l = (info && info.latest) || {}, now = Date.now()/1000;
   const H = gridSeries(ts, 3600, 168*3600), M = gridSeries(ts5, 300, 24*3600);
-  const {cm, level} = levels(H, l);
+  const {cm, mids, level} = levels(H, l);
   // each hour's insta-buy price relative to that day's level -> applied to today's level (no stale prices after a drop)
   const rel = H.map((x,i) => x.hi && cm[i] ? x.hi / cm[i] : null);
   const r72 = rel.slice(-72).filter(Boolean), r168 = rel.filter(Boolean);
@@ -1084,15 +1094,17 @@ async function analysePos(item){
   const recent5 = M.slice(-12).map(x=>x.hi).filter(Boolean);
   const fresh = l.high && l.highTime && (now - l.highTime) < 1800;
   let quick = fresh ? l.high - 1 : recent5.length ? Math.min(l.high || Infinity, median(recent5)) - 1 : (l.high ? l.high - 1 : null);
-  let day = level && r72.length ? level * quant(r72, 0.75) : null, hold = level && r168.length ? level * quant(r168, 0.9) : null;
+  // Day = a price reached within 24h on ~70% of days; Hold = reached within 72h ~60% of the time (same as Flips)
+  const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
+  let day = level && p24.length >= 6 ? level * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? level * quant(p72, 0.40) : null;
   if(quick!=null){ day = day!=null ? Math.max(day, quick) : quick; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
   const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
   const out = {at:Date.now(), l, level, quick:r(quick), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
-  out.oddsDay = out.day!=null && r72.length && level ? r72.filter(v=>v*level>=out.day).length/r72.length*100 : null;
-  out.oddsHold = out.hold!=null && r168.length && level ? r168.filter(v=>v*level>=out.hold).length/r168.length*100 : null;
+  out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*level>=out.day).length/p24.length*100 : null;
+  out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*level>=out.hold).length/p72.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
   const rec = EVENTS && EVENTS.items[String(item)];
   if(rec && out.sc){ const st = recStats(rec, 'spike', {period:90, depth:0.1, bf:true});
@@ -1138,8 +1150,8 @@ function posCard(p, a){
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
-      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'price is already above its usual 72h level — quick is the best bet' : a.oddsDay!=null ? `reached in ${Math.round(a.oddsDay)}% of hours (72h)` : '72h 75th pct') +
-      optBox(p,'hold','Hold (days)', a.hold, a.hold===a.day ? 'no higher level in the last 7 days than the option on the left' : a.oddsHold!=null ? `reached in ${Math.round(a.oddsHold)}% of hours (7d)` : '7d 90th pct') +
+      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last week)` : 'usual daily peak') +
+      optBox(p,'hold','Hold 2–3 days', a.hold, a.hold===a.day ? 'no higher price expected within 3 days than the option on the left' : a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last week)` : 'usual 3-day peak') +
       customBox(p, a) + `</div>`;
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);

@@ -220,29 +220,43 @@ def current_level(mids, live):
     return med(w) if w else None
 
 
-def band(h, cm, hours, bp, sp, item_id, level, live_low, live_high=None, high_fresh=False):
-    """Buy/sell levels from intraday swings: the bp-percentile of (hourly insta-sell avg / level of that day)
-    and the sp-percentile of (hourly insta-buy avg / level of that day), applied to today's level.
-    Volumes = traded per day in hours that reached those relative levels."""
+def windows(h, mids, length, step):
+    """Rolling windows of `length` hours (every `step` hours): the highest hourly insta-buy price and the
+    lowest hourly insta-sell price in the window, relative to the window's median price."""
+    out = []
+    for i in range(0, len(h) - length + 1, step):
+        m = [v for v in mids[i:i + length] if v]
+        if len(m) < length * 0.5:
+            continue
+        c = med(m)
+        his = [x["avgHighPrice"] for x in h[i:i + length] if x.get("avgHighPrice")]
+        los = [x["avgLowPrice"] for x in h[i:i + length] if x.get("avgLowPrice")]
+        if his and los:
+            out.append((max(his) / c, min(los) / c))
+    return out
+
+
+def band(h, mids, cm, length, step, reach, item_id, level, live_low):
+    """Buy/sell for an offer that sits for `length` hours: the dip and the peak that were reached within such a
+    window in `reach` (e.g. 70%) of the windows of the last ~15 days, relative to that window's own price
+    level, applied to today's level. Volumes: traded per day in hours at/below the buy, at/above the sell."""
     if not level:
         return None
-    seg, cseg = h[-hours:], cm[-hours:]
-    lr = [(x["avgLowPrice"] / c, x.get("lowPriceVolume") or 0) for x, c in zip(seg, cseg) if c and x.get("avgLowPrice")]
-    hr = [(x["avgHighPrice"] / c, x.get("highPriceVolume") or 0) for x, c in zip(seg, cseg) if c and x.get("avgHighPrice")]
-    if len(lr) < hours * 0.25 or len(hr) < hours * 0.25:
+    ws = windows(h, mids, length, step)
+    if len(ws) < 6:
         return None
-    qb, qs = pct([r for r, _ in lr], bp), pct([r for r, _ in hr], sp)
+    qs = pct([w[0] for w in ws], 1 - reach)   # peak reached in `reach` of the windows
+    qb = pct([w[1] for w in ws], reach)       # dip reached in `reach` of the windows
     buy, sell = round(level * qb), round(level * qs)
-    cap = round(level * pct([r for r, _ in hr], 0.92))   # highest "normal" peak; above this = a spike
     now_fill = False
-    if live_low and buy >= live_low:      # never bid above the current low
+    if live_low and buy >= live_low:          # never bid above the current low
         buy, now_fill = live_low, True
-    days = len(seg) / 24
-    vb = sum(v for r, v in lr if r <= qb) / days
-    vs = sum(v for r, v in hr if r >= qs) / days
+    days = len(h) / 24
+    vb = sum(x.get("lowPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgLowPrice") and x["avgLowPrice"] / c <= qb) / days
+    vs = sum(x.get("highPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgHighPrice") and x["avgHighPrice"] / c >= qs) / days
     net = sell - ge_tax(sell, item_id) - buy
     return {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
-            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "cap": cap}
+            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "reach": round(reach * 100)}
 
 
 def daily_edge(h, item_id):
@@ -431,7 +445,6 @@ def analyse(meta, live, d24, h):
     now = time.time()
     cm = centered_mids(mids)
     level = current_level(mids, live)
-    high_fresh = bool(live.get("highTime") and now - live["highTime"] < 3600)
 
     # daily-median stability over the window (how much the level itself moves)
     dm = []
@@ -471,8 +484,8 @@ def analyse(meta, live, d24, h):
         "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
         "level": round(level) if level else None,
-        "typ": band(h, cm, 72, 0.25, 0.75, iid, level, low, high, high_fresh),
-        "wide": band(h, cm, 168, 0.15, 0.85, iid, level, low, high, high_fresh),
+        "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low),    # day / overnight: fills within 24h on ~70% of days
+        "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low),   # hold 2-3 days: fills within 72h ~60% of the time
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
