@@ -96,6 +96,9 @@
     .sform{align-items:start} .sform .btn{margin-top:17px} }
   .pos{background:var(--panel);border-radius:8px;padding:12px;margin-bottom:10px;border-left:3px solid var(--acc)}
   .pos.done{border-left-color:var(--good);opacity:.8}
+  .pos.attn{border-left-color:#ff8a3d}
+  .relist{margin-top:8px;padding:8px 10px;border-radius:6px;background:#3a2716;border:1px solid #6b4423;font-size:12px}
+  .relist .acts{margin-top:6px}
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
   .pos .ph a{font-size:15px;font-weight:600}
   .pos .pl{margin-top:6px;font-size:12px}
@@ -272,7 +275,7 @@
     <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Day / overnight</b> = a price reached in ~25% of the last 72 hours · <b>Hold</b> = a price reached in ~10% of the last 7 days · <b>Custom</b> = your own price. Profit is after GE tax. <b>⏱</b> = estimated time to sell, based on how long it took the market to reach that price in the last week (and enough volume for all your items). Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
     <div class="posbar"><label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Search open<input id="posq" placeholder="item"></label>
       <label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Sort open<select id="poss">
-        <option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option>
+        <option value="attn">Needs attention first</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option>
         <option value="cost">Biggest cost</option><option value="quick">Best profit at quick price</option><option value="pct">Best % vs buy now</option><option value="be">Below break-even first</option></select></label></div>
     <div class="tot" id="ptot"></div>
     <h3 class="sub">Open <span class="m" id="pocount"></span></h3>
@@ -342,6 +345,7 @@
       <label>Apply price rule (,000→,505 buy / ,495 sell; round 100k ±5,505)<select id="crule"><option value="1">On</option><option value="0">Off</option></select></label>
       <label>Volume tiers: Low below (trades/24h)<input type="number" id="cvollo" value="1000" style="width:100px"></label>
       <label>High from (trades/24h)<input type="number" id="cvolhi" value="100000" style="width:110px"></label>
+      <label>Positions: suggest a lower sell after (hours listed)<input type="number" id="crelist" value="4" step="0.5" min="0.5" style="width:90px"></label>
       <label>Outbid the low by % (when the buy price is "at low")<input type="number" id="coutbid" value="0.1" step="0.05" min="0" style="width:90px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
@@ -363,7 +367,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
@@ -1198,6 +1202,29 @@ function customBox(p, a){
     <div data-cprev="${p.id}" style="margin-top:4px">${v>0 ? profitHtml(p, v) + estHtml(p, v) : '<span class="m">type a price to see profit and sell time</span>'}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="listcustom" data-id="${p.id}">${isCustom?'✓ listed':'List at this'}</button></div></div>`;
 }
+// "listed Xh ago, not sold -> lower to Y?" (uses your check rhythm: Settings -> hours before suggesting)
+function relistAdvice(p, a){
+  if(!p.list || p.done || !a) return null;
+  const since = p.listT || p.upd, hrsUp = (Date.now() - since) / 3600e3, l = a.l || {};
+  if(l.high && l.high >= p.list && l.highTime && Date.now()/1000 - l.highTime < 3600) return {state:'reaching', hrsUp};
+  if(hrsUp < (S.relistH || 4)) return {state:'wait', hrsUp};
+  const be = breakEven(p.buy, p.item);
+  const opts = [['Hold', a.hold], ['Day', a.day], ['Quick', a.quick]].filter(([,v]) => v != null && v < p.list).sort((x,y) => y[1]-x[1]);
+  const pick = opts.find(([,v]) => v >= be) || opts[0];
+  return pick ? {state:'stale', hrsUp, name:pick[0], price:pick[1], belowBe: pick[1] < be} : {state:'atmarket', hrsUp};
+}
+function relistHtml(p, a){
+  const r = relistAdvice(p, a); if(!r) return '';
+  const ago = dur(r.hrsUp) + ' ago';
+  if(r.state === 'wait') return `<div class="pl m">Listed at ${fmt(p.list)} ${ago}</div>`;
+  if(r.state === 'reaching') return `<div class="pl"><span class="g">Listed ${ago} — buyers are paying your price right now, it should fill soon.</span></div>`;
+  if(r.state === 'atmarket') return `<div class="relist">⏰ Listed ${ago}, not sold — your price is already at/below the current market. Check the offer in the GE; the instant exit is the insta-sell price.
+      <div class="acts"><button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button></div></div>`;
+  const n = left(p) || p.qty, net = r.price - tax(r.price, p.item) - p.buy;
+  return `<div class="relist">⏰ Listed at ${fmt(p.list)} ${ago}, not sold. Lower to <b>${fmt(r.price)}</b> (${r.name})? <span class="${cls(net)}">${net>=0?'+':''}${short(net*n)}</span>${r.belowBe?' <span class="b">below break-even</span>':''} ${estHtml(p, r.price).replace(/<\/?div[^>]*>/g,'')}
+    <div class="acts"><button class="btn sm" data-act="relist" data-id="${p.id}" data-price="${r.price}">Relist at ${fmt(r.price)}</button>
+    <button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button></div></div>`;
+}
 function optBox(p, key, title, price, sub){
   if(price==null) return `<div class="optc"><div class="k">${title}</div><div class="v m">–</div><div class="m">no data</div></div>`;
   const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
@@ -1219,6 +1246,7 @@ function posCard(p, a){
     const instNet = l.low ? l.low - tax(l.low,p.item) - p.buy : null;
     body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
+    body += relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
       optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak') +
@@ -1250,7 +1278,8 @@ function posCard(p, a){
       <button class="btn sm" data-act="editsave" data-id="${p.id}">Save</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
   }
   if((p.sales||[]).length) body += `<div class="pl m">Sales: ${p.sales.map((x,i)=>`${fmt(x.qty)} @ ${fmt(x.price)} <span class="${cls(saleNet(x,p))}">(${short(saleNet(x,p))})</span> <a href="#" data-act="unsale" data-id="${p.id}" data-i="${i}" title="remove this sale">✕</a>`).join(' · ')}</div>`;
-  return `<div class="pos" data-id="${p.id}">${head}${body}</div>`;
+  const adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
+  return `<div class="pos${attn ? ' attn' : ''}" data-id="${p.id}">${head}${body}</div>`;
 }
 
 function renderPositions(){
@@ -1259,9 +1288,11 @@ function renderPositions(){
   const qNet = p => { const a = posAna[p.item]; return a && a.quick!=null ? (a.quick - tax(a.quick,p.item) - p.buy) * (left(p)||p.qty) : -Infinity; };
   const qPct = p => { const a = posAna[p.item]; return a && a.quick!=null ? (a.quick - tax(a.quick,p.item)) / p.buy - 1 : -Infinity; };
   const sorters = {new:(a,b)=>b.t-a.t, old:(a,b)=>a.t-b.t, name:(a,b)=>a.name.localeCompare(b.name),
-    cost:(a,b)=>left(b)*b.buy-left(a)*a.buy, quick:(a,b)=>qNet(b)-qNet(a), pct:(a,b)=>qPct(b)-qPct(a), be:(a,b)=>qPct(a)-qPct(b)};
+    cost:(a,b)=>left(b)*b.buy-left(a)*a.buy, quick:(a,b)=>qNet(b)-qNet(a), pct:(a,b)=>qPct(b)-qPct(a), be:(a,b)=>qPct(a)-qPct(b),
+    attn:(a,b)=>{ const w = p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state==='stale'||r.state==='atmarket') ? 1 : 0; }; return (w(b)-w(a)) || (b.t-a.t); }};
   const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
-  $('#pocount').textContent = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items)`;
+  const nAttn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
+  $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
   $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
   // totals of realised profit (every sale, also partial sales of open positions)
   const all = live.flatMap(p => (p.sales||[]).map(x => ({t:x.t, net:saleNet(x,p), cost:p.buy*x.qty})));
@@ -1308,11 +1339,13 @@ document.addEventListener('click', e => {
   const act = b.dataset.act, p = POS.pos.find(x=>x.id===b.dataset.id);
   if(act==='cancel'){ sellOpen = editOpen = null; renderPositions(); return; }
   if(!p) return;
-  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; delete customDraft[p.id]; savePos(p); }
+  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; p.listT = p.list ? Date.now() : null; delete customDraft[p.id]; savePos(p); }
+  else if(act==='relist'){ p.list = +b.dataset.price; p.listT = Date.now(); savePos(p); }
+  else if(act==='keep'){ p.listT = Date.now(); savePos(p); }
   else if(act==='listcustom'){
     const inp = document.querySelector(`[data-custom="${p.id}"]`), v = parseGp(inp ? inp.value : '');
     if(!(v>0)){ alert('Type a price first (e.g. 17,3m or 17300k).'); return; }
-    p.list = v; delete customDraft[p.id]; savePos(p); }
+    p.list = v; p.listT = Date.now(); delete customDraft[p.id]; savePos(p); }
   else if(act==='sell'){ sellOpen = sellOpen===p.id ? null : p.id; editOpen = null; renderPositions(); }
   else if(act==='edit'){ editOpen = editOpen===p.id ? null : p.id; sellOpen = null; renderPositions(); }
   else if(act==='sellsave'){
@@ -1659,8 +1692,8 @@ function drawChart(name, pts, hist, marks){
 }
 
 // ---------- settings
-function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; }
-$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
   localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };

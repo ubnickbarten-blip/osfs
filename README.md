@@ -173,6 +173,14 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   **Items I hold** (tagged "holding" from your open Positions, or hidden) and **Risk**.
 - Filter values are remembered per tab in this browser; **Reset filters** puts the defaults back.
 
+## Relist reminders (Positions)
+
+"List at this" / a custom price remembers *when* you listed. After **Settings → suggest a lower sell after** (default
+4 h ≈ two checks) without a sale, the position turns orange and shows *"Listed 5h ago, not sold — lower to X?"*: the
+next lower suggestion (Hold → Day → Quick), above break-even where possible, with profit and ⏱ estimate, and
+**Relist at X** / **Keep** (ask again later). If buyers already pay your price it says so instead. Sort
+"Needs attention first" puts these at the top.
+
 ## Positions and sync between devices
 
 Positions are stored in your browser (localStorage), separately per browser/device. To use the same
