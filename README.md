@@ -136,7 +136,9 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   times how far the price usually dips / peaks within a day (each hour compared with that day's own level).
   So after a price drop the levels follow the new price instead of old, higher prices. The buy level is
   never above the current low ("at low" = the price is already at its usual dip).
-  *Typical* = the usual daily dip → peak over the last 3 days; *Wide* = the bigger daily swings over 7 days (fills slower).
+  Modes: *Day* = buy/sell each reached within 24 h on ~70 % of days; *Fast* = tighter prices reached on ~90 % of
+  days (smaller margin, more fills); *Hold* = reached within 3 days ~60 % of the time. "Best" shows, per item,
+  the mode with the highest Exp/day; the others are listed under *Alternatives*.
 
 - **Fills/day** = min(buy limit × windows/day, volume share × volume traded at your price levels per
   day, budget ÷ buy price). Default share is 10 %. Raise it if you consistently get filled faster.

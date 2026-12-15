@@ -555,6 +555,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
         "level": round(level) if level else None,
         "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low),    # day / overnight: fills within 24h on ~70% of days
+        "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low),   # fast: tighter prices, reached within 24h on ~90% of days
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low),   # hold 2-3 days: fills within 72h ~60% of the time
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
