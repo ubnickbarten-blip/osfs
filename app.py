@@ -237,8 +237,6 @@ def band(h, cm, hours, bp, sp, item_id, level, live_low, live_high=None, high_fr
     now_fill = False
     if live_low and buy >= live_low:      # never bid above the current low
         buy, now_fill = live_low, True
-    if high_fresh and live_high and live_high - 1 > sell:   # buyers pay more right now: never list below that
-        sell = max(sell, min(live_high - 1, cap))
     days = len(seg) / 24
     vb = sum(v for r, v in lr if r <= qb) / days
     vs = sum(v for r, v in hr if r >= qs) / days
