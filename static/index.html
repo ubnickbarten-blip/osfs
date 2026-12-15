@@ -77,7 +77,9 @@
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
   .pos .ph a{font-size:15px;font-weight:600}
   .pos .pl{margin-top:6px;font-size:12px}
-  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+  .optc.cust input{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;margin:3px 0 0}
+  .optc.cust label{display:block}
   .optc{background:var(--panel2);border-radius:6px;padding:8px 10px;border:1px solid transparent}
   .optc.sel{border-color:var(--acc)}
   .optc .k{color:var(--mut);font-size:11px}
@@ -100,7 +102,7 @@
     #padd .f-t{grid-area:time} #padd .f-note{grid-area:note} #padd #padd_btn{grid-area:add;padding:11px;font-size:15px} #padd #psync{grid-area:sync}
     #padd label, .sform label{min-width:0}
     #padd input, .sform input{width:100% !important;box-sizing:border-box;min-width:0}
-    .sform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .sform .btn{padding:10px}
+    .sform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start} .sform .btn{padding:11px;font-size:15px}
     .sfx button{min-height:36px;font-size:15px} }
   .sfx{display:flex;gap:6px;margin-top:4px}
   .sfx button{flex:1;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
@@ -797,6 +799,7 @@ const POSKEY = 'osfsPos', SYNCKEY = 'osfsSync', GISTFILE = 'osfs-positions.json'
 let POS = (() => { try{ return JSON.parse(localStorage.getItem(POSKEY)||'{"v":1,"pos":[]}'); }catch(e){ return {v:1,pos:[]}; } })();
 const SY = Object.assign({tok:'', gist:'', last:null}, JSON.parse(localStorage.getItem(SYNCKEY)||'{}'));
 let posTimer = null, posAna = {}, syncTimer = null, syncBusy = false, sellOpen = null, editOpen = null;
+const customDraft = {};   // typed custom prices per position (kept across re-renders)
 
 // accepts 12222, 12,222, 12.222, 14050k, 14,050k, 14.8m, 294,1m, 1.2b, 1.234,5m
 function parseGp(v){
@@ -814,6 +817,14 @@ function parseGp(v){
   const x = parseFloat(n);
   return isNaN(x) ? NaN : Math.round(x * ({k:1e3, m:1e6, b:1e9}[m[2]] || 1));
 }
+// custom price box: live profit preview while typing
+document.addEventListener('input', e => {
+  const i = e.target; if(!i.dataset || !i.dataset.custom) return;
+  const p = POS.pos.find(x=>x.id===i.dataset.custom); if(!p) return;
+  customDraft[p.id] = i.value;
+  const v = parseGp(i.value), el = document.querySelector(`[data-cprev="${p.id}"]`);
+  if(el) el.innerHTML = v>0 ? profitHtml(p, v) : '<span class="m">type a price to see the profit</span>';
+});
 // k / m / b buttons under gp fields (the iPhone number pad has no letters)
 document.addEventListener('pointerdown', e => { if(e.target.closest('[data-sfx]')) e.preventDefault(); });   // keep focus + keyboard
 document.addEventListener('click', e => {
@@ -905,13 +916,27 @@ async function analysePos(item){
   posAna[item] = out; return out;
 }
 
+function profitHtml(p, price){
+  const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
+  return `<div><span class="${cls(net)}">${net>=0?'+':''}${fmt(net)}/ea</span> · <b class="${cls(net)}">${net>=0?'+':''}${short(net*n)}</b> · ${pctf(net/p.buy*100)}</div>` +
+         (price < be ? `<div class="bad">below break-even (${fmt(be)})</div>` : '');
+}
+function customBox(p, a){
+  const presets = a ? [a.quick, a.day, a.hold] : [];
+  const isCustom = p.list && !presets.includes(p.list);
+  const val = customDraft[p.id] ?? (isCustom ? fmt(p.list) : '');
+  const v = parseGp(val);
+  return `<div class="optc cust${isCustom?' sel':''}"><div class="k">Custom price</div>
+    <label><input data-gp data-custom="${p.id}" inputmode="decimal" placeholder="your price, e.g. 17,3m" value="${esc(val)}"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+    <div data-cprev="${p.id}" style="margin-top:4px">${v>0 ? profitHtml(p, v) : '<span class="m">type a price to see the profit</span>'}</div>
+    <div style="margin-top:6px"><button class="btn sec sm" data-act="listcustom" data-id="${p.id}">${isCustom?'✓ listed':'List at this'}</button></div></div>`;
+}
 function optBox(p, key, title, price, sub){
   if(price==null) return `<div class="optc"><div class="k">${title}</div><div class="v m">–</div><div class="m">no data</div></div>`;
   const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
   return `<div class="optc${p.list===price?' sel':''}"><div class="k">${title}</div>
     <div class="v" data-copy="${price}" title="tap to copy">${fmt(price)}</div>
-    <div><span class="${cls(net)}">${net>=0?'+':''}${fmt(net)}/ea</span> · <b class="${cls(net)}">${net>=0?'+':''}${short(net*n)}</b> · ${pctf(net/p.buy*100)}</div>
-    <div class="m">${sub}</div>${price < be ? `<div class="bad">below break-even (${fmt(be)})</div>` : ''}
+    ${profitHtml(p, price)}<div class="m">${sub}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
 function posCard(p, a){
@@ -930,7 +955,8 @@ function posCard(p, a){
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
       optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'price is already above its usual 72h level — quick is the best bet' : a.oddsDay!=null ? `reached in ${Math.round(a.oddsDay)}% of hours (72h)` : '72h 75th pct') +
-      optBox(p,'hold','Hold (days)', a.hold, a.hold===a.day ? 'no higher level in the last 7 days than the option on the left' : a.oddsHold!=null ? `reached in ${Math.round(a.oddsHold)}% of hours (7d)` : '7d 90th pct') + `</div>`;
+      optBox(p,'hold','Hold (days)', a.hold, a.hold===a.day ? 'no higher level in the last 7 days than the option on the left' : a.oddsHold!=null ? `reached in ${Math.round(a.oddsHold)}% of hours (7d)` : '7d 90th pct') +
+      customBox(p, a) + `</div>`;
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
     if(a.sc && a.sc.sellHours && a.sc.sellHours.length) extra.push(`priciest hours: ${hrs(a.sc.sellHours)}`);
@@ -944,8 +970,8 @@ function posCard(p, a){
       <button class="btn sec sm" data-act="del" data-id="${p.id}">Delete</button></div>`;
   if(sellOpen===p.id){
     const dflt = p.list || (a && a.quick) || '';
-    body += `<div class="sform"><label>Qty sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
-      <label>Sell price each<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+    body += `<div class="sform"><label>How many sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
+      <label>Sold for (each) — any price<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
       <button class="btn sm" data-act="sellsave" data-id="${p.id}">Save sale</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
   }
   if(editOpen===p.id){
@@ -998,7 +1024,8 @@ function renderPositions(){
 async function refreshPosAnalysis(){
   const items = [...new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item))];
   await Promise.allSettled(items.map(analysePos));
-  if(!sellOpen && !editOpen) renderPositions();   // don't wipe a form you're typing in
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#popen');
+  if(!sellOpen && !editOpen && !typing) renderPositions();   // don't wipe a field you're typing in
 }
 function startPositions(){ renderPositions(); refreshPosAnalysis(); if(SY.tok) syncNow();
   clearInterval(posTimer); posTimer = setInterval(()=>{ if(!document.hidden) refreshPosAnalysis(); }, 60e3); }
@@ -1013,7 +1040,11 @@ document.addEventListener('click', e => {
   const act = b.dataset.act, p = POS.pos.find(x=>x.id===b.dataset.id);
   if(act==='cancel'){ sellOpen = editOpen = null; renderPositions(); return; }
   if(!p) return;
-  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; savePos(p); }
+  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; delete customDraft[p.id]; savePos(p); }
+  else if(act==='listcustom'){
+    const inp = document.querySelector(`[data-custom="${p.id}"]`), v = parseGp(inp ? inp.value : '');
+    if(!(v>0)){ alert('Type a price first (e.g. 17,3m or 17300k).'); return; }
+    p.list = v; delete customDraft[p.id]; savePos(p); }
   else if(act==='sell'){ sellOpen = sellOpen===p.id ? null : p.id; editOpen = null; renderPositions(); }
   else if(act==='edit'){ editOpen = editOpen===p.id ? null : p.id; sellOpen = null; renderPositions(); }
   else if(act==='sellsave'){
