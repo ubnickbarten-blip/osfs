@@ -193,6 +193,7 @@
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min profit/ea<input id="fminea" data-gp inputmode="decimal" value="0" style="width:100px"></label>
+      <label>Backtest (last 2 weeks)<select id="fbt"><option value="ev">Proven: average result &gt; 0</option><option value="strong">Strong: also ≥60% sold at target</option><option value="any">Any (also untested / losing)</option></select></label>
       <label>Buy status<select id="fbuyst"><option value="all">Any</option><option value="now">At low now (bid right away)</option><option value="dip">Needs a dip (lowball)</option></select></label>
       <label>Items I hold<select id="fheld"><option value="show">Show (tagged)</option><option value="hide">Hide</option></select></label>
       <label>Risk (60-day check)<select id="frisk"><option value="hide">Hide risky</option><option value="all">Show all</option><option value="only">Only risky</option></select></label>
@@ -206,7 +207,7 @@
       <label>Min daily hit %<input type="number" id="fhit" value="0"></label>
       <span class="count" id="fcount"></span>
     </div>
-    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> and, once it has bought, a sell offer at <b>Sell at</b>. In <b>Day</b> mode each is a price that is reached within 24 hours on ~70% of days (Hold: within 3 days ~60%), at today's price level. These are prices for waiting, not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. "low +0.1%" = the price is at its dip now, so bid just above the current low to fill before the other buyers there (margin in Settings); "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
+    <div class="hint"><b>How to use:</b> put a buy offer at <b>Buy at</b> and, once it has bought, a sell offer at <b>Sell at</b>. In <b>Day</b> mode each is a price that is reached within 24 hours on ~70% of days (Hold: within 3 days ~60%), at today's price level. These are prices for waiting, not instant prices — for quick in-and-out flips use <b>Active flips</b>. <b>Fills/day</b> = how many to buy per day. <b>Backtest</b> = how this exact strategy did on this item over the last 2 weeks (computed without hindsight); <b>Exp/day</b> = expected profit per day including the chance of not filling or getting stuck — sorted on this by default. "low +0.1%" = the price is at its dip now, so bid just above the current low to fill before the other buyers there (margin in Settings); "peak now" = it is above its usual peak now, so the buy needs a dip first. Click a row for all details; Shift/Ctrl-click a name to open it in a new tab.</div>
     <div class="wrap"><table id="tflips"></table></div>
   </section>
 
@@ -366,7 +367,7 @@ document.body.classList.toggle('cardview', cardView());
 const TABS = ['flips','active','positions','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const sortState = {flips:{k:'xpd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
 
 // ---------- utils
 const fmt = n => n==null||isNaN(n) ? '–' : Math.round(n).toLocaleString('en-US');
@@ -610,7 +611,7 @@ const TIP = {
   sell:'Sell offer to put up after your buy filled: a peak that is reached within a day on ~70% of days (Hold: within 3 days ~60%), at today\'s price level, price rule applied. Same price as "Day" / "Hold" in Positions',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
-  cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
+  cap:'Gold tied up: fills/day × buy price',
   gap:'How far the current low is above your buy price. "at low" = the price is at your buy level already (you bid just above the low); higher = it needs a dip first',
   tr3d:'Price change over the last 3 days', trWin:'Price change over the whole window',
   dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
@@ -625,12 +626,15 @@ const TIP = {
   cv:'How regular the gaps are (lower = more predictable)', depth:'Typical move vs base (grey = deeper moves, 75th pct)', rec:'Typical hours until back at base',
   peakDays:'Weekdays it happens most', peakHours:'Hours (your time) it happens most', lastAgo:'Time since the last event', due:'Last event + typical gap',
   trend:'Events in the last 30 days vs the whole period (>1 = more often lately)', wk:'Expected profit per week: est/event × events/week',
+  btWinPct:'Backtest over the last ~2 weeks: how often the buy filled and then sold at the target ("8/9 sold"), the average result per attempt (incl. no fill = 0 and stuck = dumped at the low) and the worst attempt. Hover the cell for details',
+  xpd:'Expected profit per day: fills/day × the backtested average result per attempt. Unlike Profit/day it includes the chance of not filling or getting stuck',
+  pd:'Profit/day if everything fills at the suggested prices (best case): fills/day × profit/ea',
   vs60:'60-day check: today vs the 60-day median price. "above normal", "rally" or "falling" = an unusually big move for this item, measured against its own normal deviation: risky to buy into',
   low:'Current insta-sell price (low)', high:'Current insta-buy price (high)', d1:'Margin now vs the last hour', v5:'Volume last 5 minutes',
   v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
 };
 // default hidden columns on desktop (change with the Columns menu; saved in this browser)
-const COLDEF = {flips:['mode','cap','dailyEdge','hitRate','buyHours','sellHours','limit'],
+const COLDEF = {flips:['mode','cap','dailyEdge','hitRate','buyHours','sellHours','limit','roi','tr3d'],
   active:['v5','l1','cap','limit','v24'], spikes:['base','ratio','evol','stability','v24','limit'],
   recurring:['weeksHit','rec','peakHours','trend','eroi','qty','est','v24','limit','lowNow','highNow']};
 const COLPREF = (() => { try{ return JSON.parse(localStorage.getItem('osfsCols')||'{}'); }catch(e){ return {}; } })();
@@ -730,6 +734,13 @@ const volOk = (v, t) => t==='all' || (t==='low' ? v < S.volLo : t==='med' ? (v >
 const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item));
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 
+// backtest cell: sold at target / bought, average result per attempt, worst attempt
+function btCell(r){
+  const b = r.bt; if(!b) return '<span class="m" title="not enough history to test">untested</span>';
+  const tip = `Last ~2 weeks, ${b.n} test starts (prices computed without hindsight): buy filled ${b.fill}×, sold at target ${b.win}×, stuck & dumped ${b.stuck}×, no fill ${b.n-b.fill}×. Average result per attempt ${b.ev>0?'+':''}${b.ev}% of the buy price, worst ${b.worst}%.${b.hrs!=null?' Typical time to a completed flip: '+b.hrs+'h.':''}`;
+  return `<span title="${tip}">${b.win}/${b.fill} sold · <span class="${cls(b.ev)}">${b.ev>0?'+':''}${b.ev}%</span> <span class="m">worst ${b.worst}%</span></span>`;
+}
+
 // real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
 const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}${heldSet().has(r.id)?' <span class="tag dumping" title="you have an open position in this item">holding</span>':''}`;
 const heldSet = () => heldIds();
@@ -752,12 +763,15 @@ function flipCalc(r, m){
   const lim = r.limit ? r.limit*S.windows : Infinity;
   const rawF = Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy);   // expected fills per day
   const fills = rawF >= 0.5 ? Math.max(1, Math.round(rawF)) : 0;                  // slow, pricey items: one offer still has a fair chance
-  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now, peak,
+  // backtest: average result per attempt (% of buy, incl. no-fill = 0 and stuck = dumped) -> expected gp
+  const bt = m.bt || null, evGp = bt ? bt.ev / 100 * buy : null;
+  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now, peak, bt, evGp,
+          xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
 function renderFlips(){
   const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value,
-        tier=$('#ftier').value, minEa=parseGp($('#fminea').value)||0, bst=$('#fbuyst').value, held=heldIds(), hideHeld=$('#fheld').value==='hide';
+        tier=$('#ftier').value, minEa=parseGp($('#fminea').value)||0, btf=$('#fbt').value, bst=$('#fbuyst').value, held=heldIds(), hideHeld=$('#fheld').value==='hide';
   const minp=num('#fminp'), maxp=num('#fmaxp'), minv=num('#fminv'), roi=num('#froi'), pd=num('#fpd'),
         gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
   const rows = [];
@@ -776,11 +790,13 @@ function renderFlips(){
     if(mode!=='wide'){ const c=flipCalc(r,r.typ); if(c) cands.push({...c, mode:'typ'}); }
     if(mode!=='typ'){ const c=flipCalc(r,r.wide); if(c) cands.push({...c, mode:'wide'}); }
     if(!cands.length) continue;
-    const c = cands.sort((a,b)=>b.pd-a.pd)[0];
+    const c = cands.sort((a,b)=>((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd))[0];   // best expected value first
     if(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap)) continue;
     if(c.net < minEa) continue;
     if(bst==='now' && !c.now) continue;
     if(bst==='dip' && c.now) continue;
+    if(btf !== 'any' && !(c.bt && c.bt.ev > 0)) continue;
+    if(btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)) continue;
     rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id)});
   }
   $('#fcount').textContent = rows.length + ' items';
@@ -795,7 +811,9 @@ function renderFlips(){
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
-    {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
+    {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
+    {k:'btWinPct',h:'Backtest',f:btCell},
+    {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {k:'vs60',h:'Risk',f:riskCell},
@@ -807,7 +825,7 @@ function renderFlips(){
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
-['#fq','#fmode','#fmem','#ftier','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
+['#fq','#fmode','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
 async function loadActive(){

@@ -145,6 +145,13 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   Spikes come irregularly (every 2–7 days), so expect to hold.
 - GE tax: 2 % of the sell price, max 5m per item, nothing below 50 gp, bonds exempt.
 - Hourly averages smooth out single trades, so real spike prices can be a bit higher than shown.
+- **Backtest** (Flips): the same strategy replayed on the last ~2 weeks without hindsight. At each test start
+  (every 12 h) the buy/sell are computed from only the 5 days before; the buy must fill within 24 h (Hold: 48 h),
+  then the sell within 48 h (Hold: 96 h), otherwise the item counts as dumped at the insta-sell price.
+  "8/9 sold · +1.2% · worst −3%" = bought 9×, sold at target 8×, average result per attempt (no fill = 0)
+  and the worst attempt, as % of the buy price. **Exp/day** = fills/day × that average result: expected profit
+  including the chance of not filling or getting stuck. The Flips tab sorts on it and by default only shows
+  items with a positive backtest.
 - **Risk (60-day check)**: compares today's price with the 60-day median (from the 6 h data). *above normal*,
   *rally* (2 weeks) and *falling* (3 days / 2 weeks) = a move of 2× (rally and falling 2 weeks: 2.5×, falling 3 days: 1.5×) the item's own
   normal deviation from that median (minimum 5 % / 8 % / 4 % / 10 %), so volatile cheap items need a bigger move.

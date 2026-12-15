@@ -255,8 +255,60 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low):
     vb = sum(x.get("lowPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgLowPrice") and x["avgLowPrice"] / c <= qb) / days
     vs = sum(x.get("highPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgHighPrice") and x["avgHighPrice"] / c >= qs) / days
     net = sell - ge_tax(sell, item_id) - buy
-    return {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
-            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "reach": round(reach * 100)}
+    res = {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
+           "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "reach": round(reach * 100)}
+    if net > 0:
+        try:
+            res["bt"] = backtest(h, mids, length, step, reach, *BT_WAIT[length], item_id)
+        except Exception:
+            res["bt"] = None
+    return res
+
+
+BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h after; hold: 48h / 96h
+
+
+def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12):
+    """Walk-forward test of the strategy on the last ~2 weeks, without hindsight: at each start hour t0, compute
+    buy/sell from ONLY the `hist` hours before t0 (same method as band()), then replay what happened:
+      - buy fills if within `buy_wait` hours an hour traded at/below the buy (hourly avg insta-sell <= buy)
+      - then sell fills if within `sell_wait` hours an hour traded at/above the sell (avg insta-buy >= sell)
+      - not sold in time = stuck: dumped at the insta-sell price at the end (counted as the result)
+      - buy never filled = no trade (0)
+    Results are % of the buy price, so they compare with today's prices."""
+    n = len(h)
+    out = []
+    for t0 in range(hist, n - buy_wait - sell_wait + 1, every):
+        ws = windows(h[t0 - hist:t0], mids[t0 - hist:t0], length, step)
+        lv = [v for v in mids[t0 - 6:t0] if v]
+        if len(ws) < 6 or not lv:
+            continue
+        level = med(lv)
+        B = level * pct([w[1] for w in ws], reach)
+        S = level * pct([w[0] for w in ws], 1 - reach)
+        if S - ge_tax(S, item_id) - B <= 0:
+            continue                                   # strategy would not have suggested a trade
+        hb = next((i for i in range(t0, t0 + buy_wait) if h[i].get("avgLowPrice") and h[i]["avgLowPrice"] <= B), None)
+        if hb is None:
+            out.append(("nofill", 0.0, None))
+            continue
+        hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait))
+                   if h[i].get("avgHighPrice") and h[i]["avgHighPrice"] >= S), None)
+        if hs is not None:
+            out.append(("win", (S - ge_tax(S, item_id) - B) / B, hs - t0))
+        else:
+            end = min(n - 1, hb + sell_wait)
+            ex = next((h[i]["avgLowPrice"] for i in range(end, hb, -1) if h[i].get("avgLowPrice")), None) or B
+            out.append(("stuck", (ex - ge_tax(ex, item_id) - B) / B, end - t0))
+    if len(out) < 4:
+        return None
+    pnl = [o[1] for o in out]
+    wins = [o for o in out if o[0] == "win"]
+    return {"n": len(out), "fill": sum(o[0] != "nofill" for o in out), "win": len(wins),
+            "stuck": sum(o[0] == "stuck" for o in out),
+            "ev": round(statistics.fmean(pnl) * 100, 2),                 # avg result per attempt, % of buy
+            "worst": round(min(pnl) * 100, 2),                           # worst single attempt, % of buy
+            "hrs": round(med([o[2] for o in wins])) if wins else None}   # typical hours to a completed flip
 
 
 def daily_edge(h, item_id):
