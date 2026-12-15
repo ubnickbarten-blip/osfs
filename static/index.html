@@ -52,6 +52,21 @@
   .ilist div{padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--line);color:var(--txt);font-size:13px;display:flex;justify-content:space-between;gap:8px}
   .ilist div.on, .ilist div:hover{background:#2f3540}
   .ilist div .m{font-size:11px;white-space:nowrap}
+  .ttools{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0 6px;font-size:11px;flex-wrap:wrap}
+  .cmenu{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px}
+  .cmenu label{display:flex;gap:5px;align-items:center;font-size:12px;cursor:pointer;color:var(--txt)}
+  .cmenu .cmb{flex-basis:100%;margin-top:4px}
+  body.cardview .ttools{display:none}
+  tbody tr[data-i]{cursor:pointer}
+  tbody tr:nth-child(even of [data-i]) td{background:#1a1d22}
+  tbody tr:nth-child(even of [data-i]) td:first-child{background:#1a1d22}
+  tbody tr.open td{background:#2a2f38 !important}
+  tr.det td{position:static;background:#20242b !important;padding:10px 12px;white-space:normal;text-align:left}
+  tr.det .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}
+  tr.det .kv > div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
+  tr.det .kv .k{color:var(--mut);font-size:11px} tr.det .kv .v{white-space:nowrap}
+  tr.det .dacts{margin-top:8px} tr.det .dacts a.btn{display:inline-block;text-decoration:none;color:var(--txt)}
+  th{font-size:12px} td{font-variant-numeric:tabular-nums}
   .cardlist{display:none}
   body.cardview .cardlist{display:block}
   body.cardview .wrap > table{display:none}
@@ -71,7 +86,11 @@
   .rc .rx{margin-top:6px;font-size:12px}
   .posbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 8px}
   .posbar label{min-width:0} .posbar input, .posbar select{width:100%;box-sizing:border-box;min-width:0}
-  @media (min-width: 761px){ .posbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end} }
+  @media (min-width: 761px){ .posbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+    #padd{display:grid;grid-template-columns:minmax(220px,2fr) minmax(100px,.8fr) minmax(190px,1.4fr) minmax(190px,1.2fr) minmax(140px,1fr) auto;align-items:start;gap:10px 12px}
+    #padd input{width:100% !important;box-sizing:border-box}
+    #padd #padd_btn{margin-top:17px;padding:7px 16px} #padd #psync{grid-column:1/-1;margin:0}
+    .sform{align-items:start} .sform .btn{margin-top:17px} }
   .pos{background:var(--panel);border-radius:8px;padding:12px;margin-bottom:10px;border-left:3px solid var(--acc)}
   .pos.done{border-left-color:var(--good);opacity:.8}
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
@@ -85,6 +104,7 @@
   .optc .k{color:var(--mut);font-size:11px}
   .optc .v{font-size:17px;font-weight:700;margin:2px 0;cursor:copy}
   .optc .bad{color:var(--bad);font-size:11px}
+  .optc .est{font-size:12px;margin:2px 0;color:var(--blue)}
   .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:end}
   button.sm{padding:4px 9px;font-size:12px;font-weight:600}
   .sform{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px;background:var(--panel2);padding:8px;border-radius:6px}
@@ -237,7 +257,7 @@
       <button class="btn" id="padd_btn">Add position</button>
       <span class="count" id="psync"></span>
     </div>
-    <div class="hint">Suggestions use live prices + the last 7 days of hourly prices. <b>Quick</b> = just under the current insta-buy (usually fills within minutes–1h). <b>Day / overnight</b> = 75th percentile of the last 72h (fill % = share of hours that reached it). <b>Hold</b> = 90th percentile of the last 7 days. Prices follow your price rule; profit is after GE tax. Tap a price to copy it, “List at this” to remember what you put up. Saved in this browser — <a href="#settings" style="color:var(--blue)">set up sync</a> to share between phone and laptop.</div>
+    <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Day / overnight</b> = a price reached in ~25% of the last 72 hours · <b>Hold</b> = a price reached in ~10% of the last 7 days · <b>Custom</b> = your own price. Profit is after GE tax. <b>⏱</b> = estimated time to sell, based on how long it took the market to reach that price in the last week (and enough volume for all your items). Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
     <div class="posbar"><label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Search open<input id="posq" placeholder="item"></label>
       <label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Sort open<select id="poss">
         <option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option>
@@ -569,32 +589,106 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
   const poll = setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running){ clearInterval(poll); await loadData(); loadEvents(); } }, 3000); };
 
 // ---------- table helper
+// column explanations (hover a header; also shown in the Columns menu and in row details)
+const TIP = {
+  name:'Item — click for chart and details', mode:'Typical = 3-day 25th→75th percentile levels; Wide = 7-day 20th→80th (slower, bigger margin)',
+  lowNow:'Current insta-sell price (the low): where buy offers fill right now. Grey = how long ago it traded',
+  highNow:'Current insta-buy price (the high): where sell offers fill right now. Grey = how long ago it traded',
+  buy:'Price to put your buy offer at (price rule applied)', sell:'Price to put your sell offer at (price rule applied)',
+  net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
+  fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
+  cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
+  gap:'How far the current low is above your buy price. 0% or below = your buy offer should fill now; high = wait for a dip',
+  tr3d:'Price change over the last 3 days', trWin:'Price change over the whole window',
+  dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
+  buyHours:'Cheapest hours of the day (your time) — best moments for buys to fill', sellHours:'Priciest hours of the day (your time) — best for sells',
+  limit:'GE buy limit per 4 hours', vol:'24h volume (the lower of buys and sells)', v24:'24h volume (the lower of buys and sells)',
+  kind:'Dump = buy the dip, sell back at base; Spike = sell into the spike', state:'Is it dumping or spiking right now?',
+  base:'Normal price: median of the previous 48 hours', bid:'Buy offer price', lst:'Sell offer price', eroi:'Profit ÷ buy price',
+  days:'Days with a dump/spike in the last ~15 days (number of events)', ratio:'Typical size of the move vs base',
+  evol:'Market volume in a typical event hour', lastH:'Time since the last event', qty:'Items per event/4h with your settings',
+  est:'Expected profit per event', stability:'How much the base price drifted (low = stable)',
+  n:'Number of events in the period', perWeek:'Events per week', weeksHit:'Share of weeks with at least one event', mInt:'Typical gap between events',
+  cv:'How regular the gaps are (lower = more predictable)', depth:'Typical move vs base (grey = deeper moves, 75th pct)', rec:'Typical hours until back at base',
+  peakDays:'Weekdays it happens most', peakHours:'Hours (your time) it happens most', lastAgo:'Time since the last event', due:'Last event + typical gap',
+  trend:'Events in the last 30 days vs the whole period (>1 = more often lately)', wk:'Expected profit per week: est/event × events/week',
+  low:'Current insta-sell price (low)', high:'Current insta-buy price (high)', d1:'Margin now vs the last hour', v5:'Volume last 5 minutes',
+  v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
+};
+// default hidden columns on desktop (change with the Columns menu; saved in this browser)
+const COLDEF = {flips:['mode','cap','dailyEdge','hitRate','buyHours','sellHours','limit'],
+  active:['v5','l1','cap','limit','v24'], spikes:['base','ratio','evol','stability','v24','limit'],
+  recurring:['weeksHit','rec','peakHours','trend','eroi','qty','est','v24','limit','lowNow','highNow']};
+const COLPREF = (() => { try{ return JSON.parse(localStorage.getItem('osfsCols')||'{}'); }catch(e){ return {}; } })();
+const hiddenCols = key => (window.matchMedia('(max-width: 760px)').matches && S.allcols) ? new Set() : new Set(COLPREF[key] || COLDEF[key] || []);
+const DETOPEN = {};   // key -> open row id (desktop row details)
+const rowId = r => `${r.id ?? ''}|${r.kind ?? r.mode ?? ''}`;
+const txtOf = h => String(h).replace(/<[^>]*>/g,'');
+
 function table(el, cols, rows, key, rerender){
   const st = sortState[key];
   rows.sort((a,b)=>{ const x=a[st.k], y=b[st.k];
     if(typeof x==='string'||typeof y==='string') return st.d*String(x??'').localeCompare(String(y??''));
     return st.d*((x??-Infinity)-(y??-Infinity)); });
-  let h = '<thead><tr>' + cols.map(c=>`<th data-k="${c.k}" title="${c.t||''}"${c.opt?' class="opt"':''}>${c.h}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('') + '</tr></thead><tbody>';
-  for(const r of rows.slice(0,400)) h += '<tr>' + cols.map(c=>`<td${c.opt?' class="opt"':''}>${c.f?c.f(r):(r[c.k]??'–')}</td>`).join('') + '</tr>';
-  el.innerHTML = h + '</tbody>';
-  el.querySelectorAll('th').forEach(th => th.onclick = () => { const k=th.dataset.k;
-    sortState[key] = {k, d: st.k===k ? -st.d : -1}; rerender(); });
-  // phone: every row as a card with all fields, sort dropdown, "show more"
+  const cell = (c, r) => c.f ? c.f(r) : (r[c.k] ?? '–');
+
+  if(!document.body.classList.contains('cardview')){
+    // ---- desktop: chosen columns + click a row for all details
+    const hid = hiddenCols(key), vis = cols.filter((c,i) => i===0 || !c.h || !hid.has(c.k));
+    let h = '<thead><tr>' + vis.map(c=>`<th data-k="${c.k}" title="${esc(c.t||TIP[c.k]||'')}">${c.h}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('') + '</tr></thead><tbody>';
+    rows.slice(0,400).forEach((r,i) => {
+      const open = DETOPEN[key] === rowId(r);
+      h += `<tr data-i="${i}" class="${open?'open':''}">` + vis.map(c=>`<td>${cell(c,r)}</td>`).join('') + '</tr>';
+      if(open) h += `<tr class="det"><td colspan="${vis.length}"><div class="kv">` +
+        cols.slice(1).filter(c=>c.h).map(c=>`<div title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
+        `</div>${r.id!=null && ID2ITEM[r.id] ? `<div class="dacts"><a class="btn sec sm" href="${itemHref(r.id)}">Chart &amp; details</a> <button class="btn sec sm" data-addpos="${r.id}">+ I bought this</button></div>` : ''}</td></tr>`;
+    });
+    el.innerHTML = h + '</tbody>';
+    el.querySelectorAll('th').forEach(th => th.onclick = () => { const k=th.dataset.k;
+      sortState[key] = {k, d: st.k===k ? -st.d : -1}; rerender(); });
+    el.querySelectorAll('tbody tr[data-i]').forEach(tr => tr.onclick = e => {
+      if(e.target.closest('a,button,input,select')) return;
+      const id = rowId(rows[+tr.dataset.i]); DETOPEN[key] = DETOPEN[key]===id ? null : id; rerender(); });
+    el.querySelectorAll('[data-addpos]').forEach(b => b.onclick = () => {
+      const it = ID2ITEM[+b.dataset.addpos]; $('#pq').value = it ? it.name : ''; $('#pq').dispatchEvent(new Event('change')); go('#positions'); setTimeout(()=>$('#pqty').focus(), 50); });
+    colMenu(el, cols, key, rerender);
+    const cl = el.nextElementSibling; if(cl && cl.classList.contains('cardlist')) cl.innerHTML = '';
+    return;
+  }
+
+  // ---- phone: every row as a card with all fields, sort dropdown, "show more"
   let cl = el.nextElementSibling && el.nextElementSibling.classList.contains('cardlist') ? el.nextElementSibling : null;
-  if(!document.body.classList.contains('cardview')){ if(cl) cl.innerHTML = ''; return; }
   if(!cl){ cl = document.createElement('div'); cl.className = 'cardlist'; el.after(cl); }
-  const lim = CARDLIM[key] || 40, txt = h => String(h).replace(/<[^>]*>/g,'');
+  const lim = CARDLIM[key] || 40;
   const kv = cols.slice(1).filter(c=>c.h), extra = cols.filter(c=>!c.h);
-  cl.innerHTML = `<div class="csort"><select>${cols.filter(c=>c.h).map(c=>`<option value="${c.k}"${c.k===st.k?' selected':''}>Sort: ${txt(c.h)}</option>`).join('')}</select>
+  cl.innerHTML = `<div class="csort"><select>${cols.filter(c=>c.h).map(c=>`<option value="${c.k}"${c.k===st.k?' selected':''}>Sort: ${txtOf(c.h)}</option>`).join('')}</select>
       <button class="btn sec" data-sd>${st.d>0?'▲ low → high':'▼ high → low'}</button></div>` +
     (rows.length ? '' : '<div class="hint">Nothing matches the filters.</div>') +
-    rows.slice(0, lim).map(r => `<div class="rc"><div class="rt">${cols[0].f?cols[0].f(r):(r[cols[0].k]??'')}</div><div class="kv">` +
-      kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}"><span class="k">${c.h}</span><span class="v">${c.f?c.f(r):(r[c.k]??'–')}</span></div>`).join('') +
+    rows.slice(0, lim).map(r => `<div class="rc"><div class="rt">${cell(cols[0], r)}</div><div class="kv">` +
+      kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
       `</div>${extra.map(c=>`<div class="rx">${c.f(r)}</div>`).join('')}</div>`).join('') +
     (rows.length > lim ? `<button class="btn sec" data-more style="width:100%;margin-bottom:10px">Show more (${rows.length-lim} more)</button>` : '');
   cl.querySelector('select').onchange = e => { sortState[key] = {k:e.target.value, d:-1}; rerender(); };
   cl.querySelector('[data-sd]').onclick = () => { sortState[key] = {k:st.k, d:-st.d}; rerender(); };
   const mb = cl.querySelector('[data-more]'); if(mb) mb.onclick = () => { CARDLIM[key] = lim + 40; rerender(); };
+}
+// "Columns ▾" menu above a table (desktop)
+function colMenu(el, cols, key, rerender){
+  const wrap = el.closest('.wrap'); if(!wrap) return;
+  let bar = wrap.previousElementSibling;
+  if(!bar || !bar.classList.contains('ttools')){ bar = document.createElement('div'); bar.className = 'ttools'; wrap.before(bar); }
+  const hid = hiddenCols(key), open = bar.dataset.open === '1';
+  const shown = cols.filter((c,i)=>i>0 && c.h && !hid.has(c.k)).length, total = cols.filter((c,i)=>i>0 && c.h).length;
+  bar.innerHTML = `<span class="m">Click a row for all details · hover a column name for what it means</span>
+    <button class="btn sec sm" data-cm>Columns (${shown}/${total}) ${open?'▴':'▾'}</button>` +
+    (open ? `<div class="cmenu">${cols.map((c,i)=> i===0 || !c.h ? '' :
+      `<label title="${esc(c.t||TIP[c.k]||'')}"><input type="checkbox" data-ck="${c.k}"${hid.has(c.k)?'':' checked'}> ${c.h}</label>`).join('')}
+      <span class="cmb"><button class="btn sec sm" data-call>All</button> <button class="btn sec sm" data-cdef>Default</button></span></div>` : '');
+  const save = set => { COLPREF[key] = [...set]; localStorage.setItem('osfsCols', JSON.stringify(COLPREF)); rerender(); };
+  bar.querySelector('[data-cm]').onclick = () => { bar.dataset.open = open ? '0' : '1'; rerender(); };
+  bar.querySelectorAll('[data-ck]').forEach(cb => cb.onchange = () => { const h = hiddenCols(key); cb.checked ? h.delete(cb.dataset.ck) : h.add(cb.dataset.ck); save(h); });
+  const all = bar.querySelector('[data-call]'); if(all) all.onclick = () => save(new Set());
+  const def = bar.querySelector('[data-cdef]'); if(def) def.onclick = () => { delete COLPREF[key]; localStorage.setItem('osfsCols', JSON.stringify(COLPREF)); rerender(); };
 }
 const CARDLIM = {};
 // live current prices (Wiki /latest, straight from the browser; falls back to the scan's prices)
@@ -823,7 +917,7 @@ document.addEventListener('input', e => {
   const p = POS.pos.find(x=>x.id===i.dataset.custom); if(!p) return;
   customDraft[p.id] = i.value;
   const v = parseGp(i.value), el = document.querySelector(`[data-cprev="${p.id}"]`);
-  if(el) el.innerHTML = v>0 ? profitHtml(p, v) : '<span class="m">type a price to see the profit</span>';
+  if(el) el.innerHTML = v>0 ? profitHtml(p, v) + estHtml(p, v) : '<span class="m">type a price to see profit and sell time</span>';
 });
 // k / m / b buttons under gp fields (the iPhone number pad has no letters)
 document.addEventListener('pointerdown', e => { if(e.target.closest('[data-sfx]')) e.preventDefault(); });   // keep focus + keyboard
@@ -902,10 +996,66 @@ $('#lbought').onclick = async () => {
   go('#positions'); setTimeout(()=>$('#pqty').focus(), 50);
 };
 
+// ---- estimated time to sell at a price, from recent history
+// continuous series (one point per step, gaps = no trades): {hi: avg insta-buy price, hv: volume at the high side}
+function gridSeries(ts, step, span){
+  const now = Math.floor(Date.now()/1000/step)*step, m = new Map((ts||[]).map(x=>[x.timestamp, x])), out = [];
+  for(let t = now - span; t <= now; t += step){ const x = m.get(t); out.push(x ? {hi:x.avgHighPrice||null, hv:x.highPriceVolume||0} : {hi:null, hv:0}); }
+  return out;
+}
+// For every past starting point: steps until the market traded at/above `price` (first sale) and until enough
+// volume went through for `qty` (assumes you get half of the volume traded at or above your price, min 1 per step).
+// Median over all starting points; Infinity = not reached within `look` steps.
+function waitSteps(arr, price, qty, look){
+  if(!arr || arr.length < look + 12) return null;
+  const firsts = [], alls = [];
+  for(let s0 = 0; s0 + look < arr.length; s0++){
+    let got = 0, first = Infinity, all = Infinity;
+    for(let j = s0; j <= s0 + look; j++){
+      const x = arr[j];
+      if(x.hi && x.hi >= price){ if(first === Infinity) first = j - s0; got += Math.max(1, Math.round(x.hv*0.5)); if(got >= qty){ all = j - s0; break; } }
+    }
+    firsts.push(first); alls.push(all);
+  }
+  return {first: median(firsts), all: median(alls)};
+}
+function estSell(a, price, qty){
+  if(!a || !price) return null;
+  const h = waitSteps(a.H, price, qty, 72);           // hourly, look up to 3 days ahead
+  if(!h) return null;
+  let first = h.first, all = h.all;                     // hours (0 = within the same hour)
+  if(first === 0 || all === 0){                         // "within the hour": refine with 5-minute data (max 1h)
+    const m = waitSteps(a.M, price, qty, 144);          // 5 min steps, look up to 12 h ahead
+    const f = x => Math.min(1, (x + 0.5) * 5 / 60);
+    if(m){ if(first === 0) first = isFinite(m.first) ? f(m.first) : 0.5;
+           if(all === 0) all = isFinite(m.all) ? Math.max(first, f(m.all)) : Math.max(first, 0.5); }
+  }
+  // the market is buying at/above this price right now: first sale soon, rest at the current volume pace
+  const l = a.l || {};
+  if(l.high && l.high >= price){
+    first = Math.min(first, 0.25);
+    const last24 = a.H.slice(-24), perH = last24.reduce((t,x)=>t+x.hv,0) / 24 * 0.5;
+    if(perH > 0) all = Math.min(all, Math.max(first, qty / perH));
+  }
+  return {first, all};
+}
+function fmtWait(h){
+  if(h == null || isNaN(h)) return '–';
+  if(!isFinite(h)) return '> 3 days';
+  if(h < 1) return '~' + Math.max(5, Math.round(h*60/5)*5) + ' min';
+  if(h < 48) return '~' + Math.round(h) + 'h';
+  return '~' + (h/24).toFixed(1) + ' days';
+}
+function estHtml(p, price){
+  const a = posAna[p.item], n = left(p) || p.qty, e = estSell(a, price, n);
+  if(!e) return '';
+  return `<div class="est">⏱ first sale ${fmtWait(e.first)}${n > 1 ? ` · all ${fmt(n)} ${fmtWait(e.all)}` : ''}</div>`;
+}
+
 // sell suggestions for one item (cached 60 s)
 async function analysePos(item){
   const c = posAna[item]; if(c && Date.now()-c.at < 60e3) return c;
-  const [info, ts] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[])]);
+  const [info, ts, ts5] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[]), API.ts(item,'5m').catch(()=>[])]);
   const l = (info && info.latest) || {}, now = Date.now()/1000;
   const hi = (h) => ts.filter(x => x.timestamp >= now-h*3600 && x.avgHighPrice).map(x=>x.avgHighPrice);
   const h72 = hi(72), h168 = hi(168);
@@ -915,7 +1065,8 @@ async function analysePos(item){
   if(quick!=null){ day = day!=null ? Math.max(day, quick) : quick; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
   const r = x => x==null ? null : ruleSell(Math.round(x));
-  const out = {at:Date.now(), l, quick:r(quick), day:r(day), hold:r(hold), h72, h168, sc: DATA.find(d=>d.id===item)||null};
+  const out = {at:Date.now(), l, quick:r(quick), day:r(day), hold:r(hold), h72, h168, sc: DATA.find(d=>d.id===item)||null,
+               H: gridSeries(ts, 3600, 168*3600), M: gridSeries(ts5, 300, 24*3600)};
   out.oddsDay = out.day!=null && h72.length ? h72.filter(v=>v>=out.day).length/h72.length*100 : null;
   out.oddsHold = out.hold!=null && h168.length ? h168.filter(v=>v>=out.hold).length/h168.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
@@ -937,7 +1088,7 @@ function customBox(p, a){
   const v = parseGp(val);
   return `<div class="optc cust${isCustom?' sel':''}"><div class="k">Custom price</div>
     <label><input data-gp data-custom="${p.id}" inputmode="decimal" placeholder="your price, e.g. 17,3m" value="${esc(val)}"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button><button type="button" data-sfx="gp" title="write it out as a full number">gp</button></div></label>
-    <div data-cprev="${p.id}" style="margin-top:4px">${v>0 ? profitHtml(p, v) : '<span class="m">type a price to see the profit</span>'}</div>
+    <div data-cprev="${p.id}" style="margin-top:4px">${v>0 ? profitHtml(p, v) + estHtml(p, v) : '<span class="m">type a price to see profit and sell time</span>'}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="listcustom" data-id="${p.id}">${isCustom?'✓ listed':'List at this'}</button></div></div>`;
 }
 function optBox(p, key, title, price, sub){
@@ -945,7 +1096,7 @@ function optBox(p, key, title, price, sub){
   const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
   return `<div class="optc${p.list===price?' sel':''}"><div class="k">${title}</div>
     <div class="v" data-copy="${price}" title="tap to copy">${fmt(price)}</div>
-    ${profitHtml(p, price)}<div class="m">${sub}</div>
+    ${profitHtml(p, price)}${estHtml(p, price)}<div class="m">${sub}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
 function posCard(p, a){
@@ -960,7 +1111,7 @@ function posCard(p, a){
   else {
     const instNet = l.low ? l.low - tax(l.low,p.item) - p.buy : null;
     body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
-      ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}` : ''}</div>`;
+      ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
       optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'price is already above its usual 72h level — quick is the best bet' : a.oddsDay!=null ? `reached in ${Math.round(a.oddsDay)}% of hours (72h)` : '72h 75th pct') +
