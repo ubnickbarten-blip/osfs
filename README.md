@@ -11,7 +11,8 @@ same analyses we did in chat, and shows them in your browser with filters.
 | **Flips (overnight / day)** | Buy/sell levels per item in two modes: *typical* (3-day 25th/75th percentile of hourly prices) and *wide spread* (7-day 20th/80th percentile). Profit after 2% GE tax, ROI, expected fills/day (buy limit × volume actually traded at your prices × your share), capital, profit/day, gap between current price and your buy level, 3-day trend, daily low→high edge + hit rate, and the cheapest/priciest hours of the day in your timezone. |
 | **Active flips (live)** | Live margins for **every** traded item (not limited by the scan pool): buy at insta-sell + 1, sell at insta-buy − 1, margin after tax, ROI, trade freshness, 5 min / 1 h volume, Δ vs last-hour margin, qty per 4h and potential profit per 4h. Auto-refreshes every 30/60/120 s while the tab is open. |
 | **Spikes & dumps** | Short spikes/dumps (default ±10 %) that **return to the 48 h base within 12 h**. Pumps and crashes (level shifts, like the Summer pie) are filtered out. Shows bid/list prices, how many days it happened in the last ~15 days, typical size, volume per event hour, hours since the last event, and whether the item is spiking or dumping *right now*. Split into a **high-volume** and **low-volume** table (threshold adjustable, default 1,000 trades/24h). |
-| **Item lookup** | Current insta-buy/insta-sell, margin after tax, buy limit, 24 h volume, scan stats, and a chart (5 min ≈ 30 h, 1 h ≈ 15 days, 6 h ≈ 90 days, 24 h ≈ 1 year, or the full GE guide-price history) with a "show last X" range filter and min/max/avg stats. |
+| **Recurring** | Long-term analysis of items that dump (or spike) **again and again**, like the Wilderness crabs teleport. Every scan adds the short dumps/spikes it finds to a permanent event log (`events.json`), and a 6 h backfill adds ~90 days of history right away. Per item: number of events in the period, events per week, % of weeks with an event, typical gap ("every 3d"), how regular that gap is, typical depth, recovery time, peak weekdays and hours, last event, **next expected**, trend (more/less often lately), bid/list at today's base and estimated profit per event and per week. Filters for period (30 d → everything logged), min depth, min events, regularity, state, volume split. |
+| **Item lookup** | Current insta-buy/insta-sell, margin after tax, buy limit, 24 h volume, scan stats, and a chart (5 min ≈ 30 h, 1 h ≈ 15 days, 6 h ≈ 90 days, 24 h ≈ 1 year, or the full GE guide-price history) with a "show last X" range filter and min/max/avg stats. Logged dumps/spikes are marked on the chart (red/purple triangles), and below it the recurring pattern: weekday and hour heat strips plus the last 12 events. |
 | **Settings** | Your volume share %, buy windows per day, budget per slot, and the price rule (`,000` → buy `,505` / sell `,495`; multiples of 100k → ±5,505). Saved in your browser. |
 
 The backend rescans automatically (default every 15 min) and caches everything, so you only hit the
@@ -106,6 +107,9 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
 | `CONCURRENCY` | 4 | Parallel API requests. Keep it low — be nice to the Wiki. |
 | `TIMESERIES_TTL_MIN` | 55 | Cache time for hourly series. |
 | `SPIKE_PCT` | 0.10 | Spike/dump threshold vs the 48 h base (0.10 = 10 %). |
+| `EVENT_LOG_PCT` | 0.06 | Smallest move stored in the long-term event log (the Recurring tab filters on depth itself). |
+| `BACKFILL_PER_RUN` | 400 | Items per scan that get their 90-day (6 h) backfill; every item is refreshed about once a day. |
+| `EVENT_KEEP_DAYS` | 730 | How long events stay in the log. |
 | `DISPLAY_TZ` | Europe/Amsterdam | Timezone for "buy hours / sell hours". |
 | `OSRS_MOCK` | 0 | `1` = synthetic data, for testing without internet. |
 
@@ -119,6 +123,7 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
 - `GET /api/item/{id}` – live price, 24 h stats, scan record
 - `GET /api/timeseries/{id}?timestep=5m|1h|6h|24h` – Wiki time series (cached)
 - `GET /api/history/{id}?span=all|last90d` – Weird Gloop GE guide-price history
+- `GET /api/events` – the long-term spike/dump log
 
 ## How to read the numbers
 
@@ -129,6 +134,23 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   Spikes come irregularly (every 2–7 days), so expect to hold.
 - GE tax: 2 % of the sell price, max 5m per item, nothing below 50 gp, bonds exempt.
 - Hourly averages smooth out single trades, so real spike prices can be a bit higher than shown.
+- **Recurring**: moves less than 12 h apart count as one event. *Every* = median gap between events.
+  *Regularity* = how much the gaps vary (regular < 0.35 < semi < 0.8 < random). *Next* = last event +
+  typical gap, so it is a rough expectation, not a promise. Depth and bid come from hourly events when
+  there are at least 3; otherwise from 6 h averages (marked "6h"), which understate the real depth.
+
+## The long-term event log
+
+Each scan detects short dumps/spikes (≥ 6 % by default) in the hourly data of every scanned item and
+stores them in `data/events.json` (server) or `data/events.json` on the website (GitHub Pages).
+The hourly data only goes back ~15 days, so the log is what makes months of history possible: it keeps
+growing as long as the scans run. To get started faster, every item also gets a backfill from the 6 h
+data (~90 days, ~400 items per scan, refreshed daily).
+
+- Laptop/server: the log lives in `data/events.json`. Don't delete it.
+- GitHub Pages: each hourly run continues from the `events.json` on the live site; once a week the log
+  is also committed to the repo as `history/events.json` (backup). If the site is ever lost, the next run
+  continues from that backup. The last 15 days (hourly) and 90 days (6 h) can always be rebuilt from the API.
 
 ## Chart.js
 
@@ -189,4 +211,5 @@ straight from the Wiki API. Free, no card, works on your phone anywhere.
 
 Notes: the scan runs hourly (GitHub may start it a few minutes late). The "Rescan now" button is hidden in
 this mode; use *Actions → Run workflow* instead. A weekly keep-alive commit stops GitHub from pausing the
-schedule. To update the site, upload changed files again (or push with git).
+schedule; the same weekly job also backs up the event log to `history/events.json`. To update the site,
+upload changed files again (or push with git).

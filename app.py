@@ -68,6 +68,9 @@ CFG = {
     "concurrency": _int("CONCURRENCY", 4),                  # parallel API calls
     "timeseries_ttl_min": _int("TIMESERIES_TTL_MIN", 55),   # 1h series only change hourly
     "spike_pct": _float("SPIKE_PCT", 0.10),                 # spike/dump threshold vs local base
+    "event_log_pct": _float("EVENT_LOG_PCT", 0.06),         # smallest move kept in the long-term event log
+    "backfill_per_run": _int("BACKFILL_PER_RUN", 400),      # items per scan that get their 90-day (6h) backfill
+    "event_keep_days": _int("EVENT_KEEP_DAYS", 730),        # how long events stay in the log
     "tz": os.getenv("DISPLAY_TZ", "Europe/Amsterdam"),
     "mock": os.getenv("OSRS_MOCK", "0") == "1",             # synthetic data for testing
 }
@@ -299,6 +302,88 @@ def events(h, mids, item_id, base_now):
     return summary(spikes, "spike"), summary(dumps, "dump")
 
 
+def detect(h, step_h, thr):
+    """Raw short-lived dumps/spikes for the long-term log, same rules as events() but for any timestep:
+    base = median of the prior 48h, the price must be back within 5% of base within 12h.
+    Returns (first timestamp where detection was possible, [(ts, kind, ratio, vol, recovery_h, price)])."""
+    nb, nf = 48 // step_h, 12 // step_h
+    cool = max(1, 6 // step_h)
+    min_b, min_f, tail = max(3, int(nb * 0.62)), max(1, 4 // step_h), max(1, 3 // step_h)
+    mids = [mid_of(x) for x in h]
+    n = len(h)
+    if n <= nb:
+        return None, []
+    out, last = [], {"d": -99, "s": -99}
+    for i in range(nb, n):
+        win = [v for v in mids[i - nb:i] if v]
+        if len(win) < min_b:
+            continue
+        base = med(win)
+        fut = [v for v in mids[i + 1:i + 1 + nf] if v]
+        if len(fut) < min_f and i < n - tail:
+            continue
+        if abs((med(fut) if fut else base) / base - 1) >= 0.05:
+            continue
+
+        def recovery():
+            for j in range(i + 1, min(n, i + 1 + nf * 2)):
+                if mids[j] and abs(mids[j] / base - 1) < 0.05:
+                    return (j - i) * step_h
+            return -1
+
+        x = h[i]
+        lp, hp = x.get("avgLowPrice"), x.get("avgHighPrice")
+        if lp and lp <= base * (1 - thr) and i - last["d"] >= cool:
+            out.append((x["timestamp"], 0, lp / base, x.get("lowPriceVolume") or 0, recovery(), lp))
+            last["d"] = i
+        if hp and hp >= base * (1 + thr) and i - last["s"] >= cool:
+            out.append((x["timestamp"], 1, hp / base, x.get("highPriceVolume") or 0, recovery(), hp))
+            last["s"] = i
+    return h[nb]["timestamp"], out
+
+
+# ----------------------------------------------------------------------------- long-term event log
+# items[id] = {"n": name, "h": [...hourly events], "h0": first covered hour, "ht": last update hour,
+#              "q": [...6h backfill events], "q0": first covered hour, "qt": last backfill hour}
+# event = [hour index (unix ts // 3600), kind 0=dump 1=spike, price/base x1000, volume, recovery h (-1 = n/a), price]
+EVENTS_FILE = DATA / "events.json"
+LOG = {"v": 1, "updated": None, "items": {}}
+
+
+def log_load(obj):
+    if isinstance(obj, dict) and isinstance(obj.get("items"), dict):
+        LOG.update(v=1, updated=obj.get("updated"), items=obj["items"])
+        return True
+    return False
+
+
+def log_merge(item_id, name, step_h, win_start, evs):
+    """Replace the events inside the freshly scanned window, keep the older ones."""
+    if win_start is None:
+        return
+    rec = LOG["items"].setdefault(str(item_id), {})
+    rec["n"] = name
+    key = "h" if step_h == 1 else "q"
+    ws = int(win_start // 3600)
+    kept = [e for e in rec.get(key, []) if e[0] < ws]
+    new = [[int(ts // 3600), k, round(r * 1000), int(v), int(rh), round(p)] for ts, k, r, v, rh, p in evs]
+    cut = int(time.time() // 3600) - CFG["event_keep_days"] * 24
+    rec[key] = [e for e in kept + new if e[0] >= cut]
+    rec[key + "0"] = max(min(rec.get(key + "0", ws), ws), cut)
+    rec[key + "t"] = int(time.time() // 3600)
+
+
+def log_prune():
+    cut = int(time.time() // 3600) - CFG["event_keep_days"] * 24
+    for k in [k for k, r in LOG["items"].items() if max(r.get("ht", 0), r.get("qt", 0)) < cut]:
+        del LOG["items"][k]
+
+
+def log_dump():
+    LOG["updated"] = time.time()
+    return json.dumps(LOG, separators=(",", ":"))
+
+
 def analyse(meta, live, d24, h):
     if len(h) < 120:
         return None
@@ -360,7 +445,7 @@ def analyse(meta, live, d24, h):
 
 # ----------------------------------------------------------------------------- scan job
 STATE = {"results": [], "scanned_at": None, "duration": None, "running": False, "error": None,
-         "pool": 0, "analysed": 0, "eligible": 0}
+         "pool": 0, "analysed": 0, "eligible": 0, "logged": 0, "backfilled": 0}
 SCAN_FILE = DATA / "scan.json"
 
 
@@ -412,9 +497,32 @@ async def run_scan():
                 r = None
             if r:
                 results.append(r)
+            try:
+                log_merge(c[0]["id"], c[0]["name"], 1, *detect(s, 1, CFG["event_log_pct"]))
+            except Exception:
+                pass
+
+        # 90-day backfill from 6h data: items without one first, then the oldest; each item ~once a day
+        now_h = int(time.time() // 3600)
+        todo = [c for c in pool if now_h - LOG["items"].get(str(c[0]["id"]), {}).get("qt", -10**9) >= 20]
+        todo.sort(key=lambda c: LOG["items"].get(str(c[0]["id"]), {}).get("qt", -10**9))
+        todo = todo[:max(0, CFG["backfill_per_run"])]
+        series6 = await asyncio.gather(*[api.timeseries(c[0]["id"], "6h") for c in todo], return_exceptions=True)
+        for c, s in zip(todo, series6):
+            if isinstance(s, Exception) or not s:
+                continue
+            try:
+                log_merge(c[0]["id"], c[0]["name"], 6, *detect(s, 6, CFG["event_log_pct"]))
+            except Exception:
+                pass
+        log_prune()
+        STATE["backfilled"] = len(todo)
+        STATE["logged"] = len(LOG["items"])
+
         STATE.update(results=results, scanned_at=time.time(), duration=round(time.time() - t0, 1),
                      analysed=len(results), error=None)
         SCAN_FILE.write_text(json.dumps({k: STATE[k] for k in ("results", "scanned_at", "duration", "pool", "analysed", "eligible")}))
+        EVENTS_FILE.write_text(log_dump())
     except Exception as e:
         STATE["error"] = repr(e)
     finally:
@@ -433,6 +541,12 @@ async def lifespan(_app):
     if SCAN_FILE.exists():
         try:
             STATE.update(json.loads(SCAN_FILE.read_text()))
+        except Exception:
+            pass
+    if EVENTS_FILE.exists():
+        try:
+            log_load(json.loads(EVENTS_FILE.read_text()))
+            STATE["logged"] = len(LOG["items"])
         except Exception:
             pass
     task = asyncio.create_task(scan_loop())
@@ -459,12 +573,20 @@ async def status():
             "analysed": STATE["analysed"], "eligible": STATE.get("eligible", 0),
             "pool_size_cfg": CFG["pool_size"], "min_volume": CFG["pool_min_volume"],
             "api_calls": api.calls, "mock": CFG["mock"],
-            "tz": CFG["tz"], "spike_pct": CFG["spike_pct"], "interval_min": CFG["scan_interval_min"]}
+            "tz": CFG["tz"], "spike_pct": CFG["spike_pct"], "interval_min": CFG["scan_interval_min"],
+            "logged": STATE.get("logged", 0), "backfilled": STATE.get("backfilled", 0),
+            "event_log_pct": CFG["event_log_pct"]}
 
 
 @app.get("/api/scan")
 async def scan():
     return {"scanned_at": STATE["scanned_at"], "results": STATE["results"]}
+
+
+@app.get("/api/events")
+async def events_log():
+    """Long-term spike/dump log (see the event log section above for the format)."""
+    return LOG
 
 
 @app.post("/api/rescan")
@@ -548,7 +670,8 @@ def _mock_items():
             _MOCK_ITEMS.append({"id": 1000 + i, "name": nm if i < len(names) else f"{nm} #{i}",
                                 "members": rnd.random() > 0.2, "limit": rnd.choice([8, 70, 2000, 13000, None]),
                                 "value": base // 2, "highalch": base // 3, "base": base,
-                                "spiky": rnd.random() < 0.4, "trend": rnd.uniform(-0.002, 0.002)})
+                                "spiky": rnd.random() < 0.4, "trend": rnd.uniform(-0.002, 0.002),
+                                "recur": i % 3 == 0, "period": rnd.choice([24, 72, 168]), "phase": rnd.randint(0, 23)})
     return _MOCK_ITEMS
 
 
@@ -565,6 +688,10 @@ def _mock_series(it, step):
             hi *= 1.18
         if it["spiky"] and rnd.random() < 0.010:
             lo *= 0.84
+        if it["recur"]:  # recurring dump, e.g. every Tuesday ~03:00
+            hours = range(ts // 3600, ts // 3600 + max(1, sec // 3600))
+            if any((hh - it["phase"]) % it["period"] == 0 for hh in hours):
+                lo *= 0.80 if sec <= 3600 else 0.90
         out.append({"timestamp": ts, "avgHighPrice": round(hi), "avgLowPrice": round(lo),
                     "highPriceVolume": rnd.randint(5, 400), "lowPriceVolume": rnd.randint(5, 400)})
     return out

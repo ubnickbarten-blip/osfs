@@ -6,10 +6,11 @@ name: OSFS scan + deploy
 on:
   schedule:
     - cron: "7 * * * *"     # hourly scan (GitHub may start it a few minutes late)
-    - cron: "41 4 * * 1"    # weekly keep-alive commit (GitHub pauses schedules after 60 days without commits)
+    - cron: "41 4 * * 1"    # weekly: back up the event log + keep-alive commit (schedules pause after 60 days without commits)
   workflow_dispatch:         # "Run workflow" button
   push:
     branches: [main]
+    paths-ignore: ["history/**", ".github/keepalive"]   # the weekly backup commit doesn't need a rebuild
 
 permissions:
   contents: write
@@ -41,6 +42,8 @@ jobs:
           POOL_SIZE: ${{ vars.POOL_SIZE || '0' }}
           SCAN_INTERVAL_MIN: "60"
           DISPLAY_TZ: Europe/Amsterdam
+          # long-term spike/dump log: continue from the copy on the live site (falls back to history/events.json)
+          PREV_EVENTS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/events.json
         run: python scan_once.py site
 
       - name: Assemble site
@@ -65,14 +68,24 @@ jobs:
         uses: actions/deploy-pages@v4
 
   keepalive:
-    if: github.event_name == 'schedule' && github.event.schedule == '41 4 * * 1'
+    if: always() && github.event_name == 'schedule' && github.event.schedule == '41 4 * * 1'   # also when the scan failed
+    needs: deploy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - name: Back up the event log + keep-alive
+        run: |
+          mkdir -p history
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/events.json"
+          url="${url,,}"
+          if curl -fsSL "$url?t=$(date +%s)" -o /tmp/events.json && python3 -c "import json,sys; d=json.load(open('/tmp/events.json')); sys.exit(0 if d.get('items') else 1)"; then
+            cp /tmp/events.json history/events.json
+          else
+            echo "event log not reachable, only writing keep-alive"
+          fi
           date -u > .github/keepalive
           git config user.name "osfs-bot"
           git config user.email "osfs-bot@users.noreply.github.com"
-          git add .github/keepalive
-          git commit -m "keep-alive $(date -u +%F)" || exit 0
+          git add .github/keepalive history
+          git commit -m "weekly event-log backup + keep-alive $(date -u +%F)" || exit 0
           git push

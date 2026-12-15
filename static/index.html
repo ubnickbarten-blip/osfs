@@ -46,6 +46,12 @@
   .wrap.half{max-height:calc(50vh - 120px);min-height:120px;margin-bottom:6px}
   h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
   .ftoggle{display:none}
+  .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
+  .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
+  #lrec .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  #lrec .box{background:var(--panel);border-radius:6px;padding:10px}
+  #lrec table{background:transparent}
+  @media (max-width: 760px){ #lrec .grid2{grid-template-columns:1fr} .strip span{min-width:22px;font-size:10px} }
   td:first-child,th:first-child{position:sticky;left:0;z-index:2}
   td:first-child{background:var(--panel)} th:first-child{background:var(--panel2);z-index:3}
   tr:hover td:first-child{background:#262b34}
@@ -88,6 +94,7 @@
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
   <a href="#active" data-tab="active">Active flips (live)</a>
   <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
+  <a href="#recurring" data-tab="recurring">Recurring</a>
   <a href="#lookup" data-tab="lookup">Item lookup</a>
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
@@ -157,6 +164,31 @@
     <div class="wrap half"><table id="tspikesLo"></table></div>
   </section>
 
+  <!-- RECURRING -->
+  <section id="recurring">
+    <div class="bar">
+      <label>Search<input id="rq" placeholder="item name"></label>
+      <label>Type<select id="rtype"><option value="dump">Dumps (bid dump, sell base)</option><option value="spike">Spikes (buy base, sell spike)</option><option value="both">Both</option></select></label>
+      <label>Members<select id="rmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Period<select id="rper"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">1 year</option><option value="0">Everything logged</option></select></label>
+      <label>Min depth %<input type="number" id="rdepth" value="10" step="1" title="how far below (dump) / above (spike) the 48h base"></label>
+      <label>Min events<input type="number" id="rmin" value="4" title="separate events in the period (moves within 12h of each other count once)"></label>
+      <label>Min weeks hit %<input type="number" id="rweeks" value="0" title="share of weeks in the period with at least one event"></label>
+      <label>Regularity<select id="rreg"><option value="any">Any</option><option value="semi">Semi-regular or better</option><option value="reg">Regular only</option></select></label>
+      <label>Max days since last<input type="number" id="rlast" value="0" title="0 = any"></label>
+      <label>Min est/week<input type="number" id="rest" value="0"></label>
+      <label>6h backfill<select id="rbf"><option value="1">Include (90+ days right away)</option><option value="0">Hourly log only</option></select></label>
+      <label>State<select id="rstate"><option value="all">Any</option><option value="normal">At base</option><option value="dumping">Dumping now</option><option value="spiking">Spiking now</option></select></label>
+      <label>High-volume threshold (trades/24h)<input type="number" id="rvolth" value="1000"></label>
+      <span class="count" id="rcount"></span>
+    </div>
+    <div class="hint">Long-term log of short dumps/spikes (price back at its 48h base within 12h). The hourly log grows with every scan; the 6h backfill adds ~90 days of history straight away (6h averages blur short dumps, so 6h events only need 60% of the min depth and have no hour/recovery data). Moves within 12h count as one event. <b>Every</b> = median gap between events; <b>Regularity</b> from how much those gaps vary. <b>Next</b> = last event + typical gap. Bid/list use today's base × the typical move. Est/week = est/event × events per week.</div>
+    <h3 class="sub">High volume <span class="m" id="rhcount"></span></h3>
+    <div class="wrap half"><table id="trecHi"></table></div>
+    <h3 class="sub">Low volume <span class="m" id="rlcount"></span></h3>
+    <div class="wrap half"><table id="trecLo"></table></div>
+  </section>
+
   <!-- LOOKUP -->
   <section id="lookup">
     <div class="bar">
@@ -177,6 +209,7 @@
     <div class="cards" id="lcards"></div>
     <div id="chartBox"><canvas id="chart"></canvas></div>
     <div class="cards" id="lstats" style="margin-top:10px"></div>
+    <div id="lrec"></div>
   </section>
 
   <!-- SETTINGS -->
@@ -197,10 +230,10 @@
 const $ = s => document.querySelector(s);
 const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 document.body.classList.toggle('allcols', !!S.allcols);
-const TABS = ['flips','active','spikes','lookup','settings'];
+const TABS = ['flips','active','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
-let currentItem = null;
-const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}};
+let currentItem = null, EVENTS = null, LASTSCAN = null;
+const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}};
 
 // ---------- utils
 const fmt = n => n==null||isNaN(n) ? '–' : Math.round(n).toLocaleString('en-US');
@@ -254,6 +287,7 @@ const API = {
   item:   id => MODE==='server' ? j('api/item/'+id) : staticItem(id),
   ts:     (id,step) => MODE==='server' ? j(`api/timeseries/${id}?timestep=${step}`) : cj(`${WIKI}timeseries?timestep=${step}&id=${id}`,60).then(x=>x.data),
   hist:   id => MODE==='server' ? j(`api/history/${id}?span=all`) : cj(`${WG}all?id=${id}`,3600).then(x=>x[String(id)]||[]),
+  events: () => MODE==='server' ? j('api/events') : j('data/events.json?'+(LASTSCAN||Date.now())),
 };
 
 // ---------- browser-tab titles
@@ -284,7 +318,7 @@ function setTitle(){
 }
 
 // ---------- routing (hash based, works with back/forward and new tabs)
-// #flips | #active | #spikes | #settings | #lookup/<id>/<step>/<range>
+// #flips | #active | #spikes | #recurring | #settings | #lookup/<id>/<step>/<range>
 function parseRoute(){
   const [tab, id, step, range] = location.hash.replace(/^#/,'').split('/');
   return {tab: TABS.includes(tab) ? tab : 'flips', id: +id || null, step: step || null, range: range || null};
@@ -294,7 +328,8 @@ const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}
 window.addEventListener('hashchange', route);
 
 function activateTab(t){
-  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on', a.dataset.tab===t));
+  document.querySelectorAll('nav a').forEach(a=>{ a.classList.toggle('on', a.dataset.tab===t);
+    if(a.dataset.tab===t && a.parentElement.scrollWidth > a.parentElement.clientWidth) a.scrollIntoView({block:'nearest', inline:'nearest'}); });
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===t));
 }
 async function route(){
@@ -326,20 +361,26 @@ async function loadStatus(){
       (s.running?' · scanning…':'') + (s.error?' · ERROR: '+s.error:'') + (s.mock?' · MOCK DATA':'') +
       (MODE==='static' ? ` · scanned hourly by GitHub Actions` : ` · auto every ${s.interval_min} min`);
     $('#cinfo').innerHTML = `Display timezone: ${s.tz} · spike/dump threshold ±${Math.round(s.spike_pct*100)}% · eligible = items with ≥${s.min_volume} trades/24h on both sides, traded in the last 12h · API calls since start: ${s.api_calls}<br>
+      Long-term event log: ${s.logged??0} items, moves ≥ ±${Math.round((s.event_log_pct??0.06)*100)}% logged, ${s.backfilled??0} items got their 6h backfill in the last scan<br>
       Browser tab number: ${tabNum===0?'OSFS (main)':tabNum}`;
     return s;
   }catch(e){ $('#status').textContent = 'backend unreachable: '+e.message; }
 }
-async function loadData(){ const d = await API.scan(); DATA = d.results||[]; renderFlips(); renderSpikes(); }
+async function loadData(){ const d = await API.scan(); DATA = d.results||[]; LASTSCAN = d.scanned_at||null; renderFlips(); renderSpikes(); renderRecurring(); }
+async function loadEvents(){
+  try{ EVENTS = await API.events(); }catch(e){ EVENTS = {items:{}}; console.warn('event log:', e); }
+  renderRecurring();
+  if(parseRoute().tab==='lookup' && currentItem) renderItemRecurring(currentItem);
+}
 async function loadItems(){
   ITEMS = await API.items(); NAME2ID = {}; ID2ITEM = {};
   const frag = document.createDocumentFragment();
   ITEMS.forEach(i => { NAME2ID[i.name.toLowerCase()] = i.id; ID2ITEM[i.id] = i; const o=document.createElement('option'); o.value=i.name; frag.appendChild(o); });
   $('#itemlist').innerHTML = ''; $('#itemlist').appendChild(frag);
 }
-$('#btnReload').onclick = async () => { await loadStatus(); await loadData(); if(parseRoute().tab==='active') loadActive(); };
+$('#btnReload').onclick = async () => { await loadStatus(); await loadData(); await loadEvents(); if(parseRoute().tab==='active') loadActive(); };
 $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $('#status').textContent='scan started…';
-  const poll = setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running){ clearInterval(poll); loadData(); } }, 3000); };
+  const poll = setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running){ clearInterval(poll); await loadData(); loadEvents(); } }, 3000); };
 
 // ---------- table helper
 function table(el, cols, rows, key, rerender){
@@ -533,6 +574,176 @@ function spikeTable(el, rows){
 }
 ['#sq','#stype','#smem','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
 
+// ---------- recurring dumps / spikes (long-term event log)
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const median = a => { if(!a.length) return null; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2 ? s[m] : (s[m-1]+s[m])/2; };
+const quant = (a,p) => { if(!a.length) return null; const s=[...a].sort((x,y)=>x-y); return s[Math.floor((s.length-1)*p)]; };
+const dur = h => h==null||isNaN(h) ? '–' : Math.abs(h)<48 ? Math.round(h)+'h' : (h/24).toFixed(Math.abs(h)<240?1:0)+'d';
+const regLabel = cv => cv==null ? '–' : cv<0.35 ? 'regular' : cv<0.8 ? 'semi' : 'random';
+function recOpts(){ return {period:+$('#rper').value, depth:num('#rdepth')/100, bf:$('#rbf').value==='1'}; }
+
+// merge moves less than 12h apart into one event, keep the deepest
+function episodes(evs){
+  const out = [];
+  for(const e of evs){
+    const l = out[out.length-1];
+    if(l && e.h - l.end <= 12){
+      l.end = e.h; l.vol = Math.max(l.vol, e.vol);
+      if(e.depth > l.depth){ l.depth=e.depth; l.ratio=e.ratio; l.price=e.price; }
+    } else out.push({...e, end:e.h});
+  }
+  return out;
+}
+function recStats(rec, kind, o){
+  if(!rec) return null;
+  const nowH = Date.now()/3600e3, k = kind==='dump' ? 0 : 1;
+  const h0 = rec.h0 ?? Infinity, useQ = o.bf && rec.q;
+  const c0 = Math.min(h0, useQ ? (rec.q0 ?? Infinity) : Infinity);
+  if(!isFinite(c0)) return null;
+  const ps = o.period ? Math.max(c0, nowH - o.period*24) : c0, spanH = nowH - ps;
+  if(spanH < 72) return null;
+  const conv = (e,res) => ({h:e[0], ratio:e[2]/1000, depth: k ? e[2]/1000-1 : 1-e[2]/1000, vol:e[3]/res, rec:e[4], price:e[5], res});
+  let evs = (rec.h||[]).filter(e => e[1]===k && e[0]>=ps).map(e=>conv(e,1)).filter(e => e.depth >= o.depth);
+  if(useQ) evs = evs.concat(rec.q.filter(e => e[1]===k && e[0]>=ps && e[0]<h0).map(e=>conv(e,6)).filter(e => e.depth >= o.depth*0.6));
+  evs.sort((a,b)=>a.h-b.h);
+  const ep = episodes(evs), n = ep.length;
+  if(!n) return null;
+  const ints = []; for(let i=1;i<n;i++) ints.push((ep[i].h-ep[i-1].h)/24);
+  let cv = null;
+  if(ints.length >= 2){ const m = ints.reduce((s,x)=>s+x,0)/ints.length;
+    cv = Math.sqrt(ints.reduce((s,x)=>s+(x-m)**2,0)/ints.length)/m; }
+  const mInt = median(ints);
+  const dow = Array(7).fill(0), hrc = Array(24).fill(0);
+  let n1 = 0;
+  for(const e of ep){ const d = new Date(e.h*3600e3); dow[(d.getDay()+6)%7]++; if(e.res===1){ hrc[d.getHours()]++; n1++; } }
+  const peakDays = dow.map((c,i)=>[c,i]).filter(([c]) => c>=2 && c >= 1.6*n/7).sort((a,b)=>b[0]-a[0]).map(([,i])=>DOW[i]);
+  const peakHours = hrc.map((c,i)=>[c,i]).filter(([c]) => c>=2 && c >= 1.6*n1/24).sort((a,b)=>b[0]-a[0]).slice(0,3).map(([,i])=>String(i).padStart(2,'0'));
+  const last = ep[n-1].h, next = (mInt!=null && n>=3) ? last + mInt*24 : null;
+  const weeks = Math.max(1, Math.ceil(spanH/168));
+  const wkHit = new Set(ep.map(e => Math.floor((e.h-ps)/168))).size;
+  const n30 = ep.filter(e => e.h >= nowH-720).length;
+  const trend = spanH >= 60*24 ? (n30/30) / (n/(spanH/24)) : null;
+  const vols = ep.filter(e=>e.res===1).map(e=>e.vol);
+  const recs = ep.filter(e=>e.res===1 && e.rec>=0).map(e=>e.rec);
+  // price levels from hourly events when there are enough (6h averages understate the real depth)
+  const hEp = ep.filter(e=>e.res===1), lvl = hEp.length >= 3 ? hEp : ep;
+  return {n, spanD: spanH/24, perWeek: n/(spanH/168), weeksHit: wkHit/weeks*100, mInt, cv, lvlFrom6h: lvl!==hEp,
+          ratio: median(lvl.map(e=>e.ratio)), depth: median(lvl.map(e=>e.depth)), deep: quant(lvl.map(e=>e.depth), 0.75),
+          rec: median(recs), vol: median(vols.length ? vols : ep.map(e=>e.vol)), dow, hrc, peakDays, peakHours,
+          lastAgo: nowH-last, due: next!=null ? next-nowH : null, trend, n30, ep, res6: ep.filter(e=>e.res===6).length};
+}
+function recTrade(r, kind, st){
+  const base = r.base;
+  let bid, lst;
+  if(kind==='dump'){ bid = ruleBuy(Math.round(base*st.ratio)); lst = ruleSell(Math.round(base*1.01)); }
+  else { bid = ruleBuy(Math.round(base*0.99)); lst = ruleSell(Math.round(base*st.ratio)); }
+  const net = lst - tax(lst, r.id) - bid;
+  const lim = r.limit ? r.limit*S.windows : Infinity;
+  const qty = Math.max(0, Math.floor(Math.min(lim, Math.max(1, S.share/100*(st.vol||0)*3), S.budget/bid)));
+  return {bid, lst, net, eroi: net/bid*100, qty, est: qty*net, wk: qty*net*st.perWeek};
+}
+function renderRecurring(){
+  if(!EVENTS){ $('#rcount').textContent = 'loading event log…'; return; }
+  const q=$('#rq').value.toLowerCase(), type=$('#rtype').value, mem=$('#rmem').value, minEv=num('#rmin'),
+        wks=num('#rweeks'), reg=$('#rreg').value, lastD=num('#rlast'), minWk=num('#rest'), stf=$('#rstate').value, o=recOpts();
+  const rows = [];
+  for(const r of DATA){
+    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(!memOk(r.members,mem)) continue;
+    if(stf!=='all' && r.state!==stf) continue;
+    if(r.id===13190) continue;  // bond: excluded
+    const rec = EVENTS.items[String(r.id)]; if(!rec) continue;
+    for(const kind of ['dump','spike']){
+      if(type!=='both' && type!==kind) continue;
+      const st = recStats(rec, kind, o);
+      if(!st || st.n < minEv || st.weeksHit < wks) continue;
+      if(reg==='semi' && !(st.cv!=null && st.cv<0.8)) continue;
+      if(reg==='reg' && !(st.cv!=null && st.cv<0.35)) continue;
+      if(lastD && st.lastAgo > lastD*24) continue;
+      const t = recTrade(r, kind, st);
+      if(t.net<=0 || t.wk < minWk) continue;
+      rows.push({...r, kind, ...st, ...t, v24: Math.min(r.volHigh24, r.volLow24)});
+    }
+  }
+  const th = num('#rvolth');
+  const hi = rows.filter(r => r.v24 >= th), lo = rows.filter(r => r.v24 < th);
+  const logged = Object.keys(EVENTS.items).length;
+  $('#rcount').textContent = `${rows.length} setups · ${logged} items in log`;
+  $('#rhcount').textContent = `(${hi.length} · ≥ ${fmt(th)} trades/24h)`;
+  $('#rlcount').textContent = `(${lo.length} · < ${fmt(th)} trades/24h)`;
+  recTable($('#trecHi'), hi); recTable($('#trecLo'), lo);
+}
+function recTable(el, rows){
+  table(el, [
+    {k:'name',h:'Item',f:nameCell},
+    {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
+    {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
+    {k:'n',h:'Events',t:'events in the period (days covered)',f:r=>`${r.n} <span class="m">/ ${Math.round(r.spanD)}d</span>`},
+    {k:'perWeek',h:'/week',f:r=>r.perWeek.toFixed(1)},
+    {opt:1,k:'weeksHit',h:'Weeks hit',t:'share of weeks with at least one event',f:r=>Math.round(r.weeksHit)+'%'},
+    {k:'mInt',h:'Every',t:'median gap between events',f:r=>r.mInt==null?'–':dur(r.mInt*24)},
+    {k:'cv',h:'Regularity',t:'variation of the gaps (lower = more predictable)',f:r=>`${regLabel(r.cv)}${r.cv!=null?` <span class="m">${r.cv.toFixed(2)}</span>`:''}`},
+    {k:'depth',h:'Depth',t:'median move vs base (75th pct deeper moves in grey)',f:r=>`${pctf(r.depth*100,0)} <span class="m">${pctf(r.deep*100,0)}${r.lvlFrom6h?' (6h)':''}</span>`},
+    {opt:1,k:'rec',h:'Recovery',t:'median hours until back near base (hourly events)',f:r=>r.rec==null?'–':r.rec+'h'},
+    {opt:1,k:'peakDays',h:'Peak days',f:r=>r.peakDays.join(', ')||'<span class="m">spread</span>'},
+    {opt:1,k:'peakHours',h:'Peak hrs',t:'local time, hourly events only',f:r=>r.peakHours.join(', ')||'<span class="m">spread</span>'},
+    {k:'lastAgo',h:'Last',f:r=>dur(r.lastAgo)+' ago'},
+    {k:'due',h:'Next',t:'last event + typical gap',f:r=>r.due==null?'–':r.due<0?`<span class="a">overdue ${dur(-r.due)}</span>`:r.due<24?`<span class="g">in ${dur(r.due)}</span>`:'in '+dur(r.due)},
+    {opt:1,k:'trend',h:'Trend',t:'event rate last 30d vs the whole period (>1 = more often lately)',f:r=>r.trend==null?'–':`<span class="${r.trend>=1.2?'g':r.trend<=0.6?'b':''}">${r.trend.toFixed(1)}×</span>`},
+    {k:'bid',h:'Bid',f:r=>`<b>${fmt(r.bid)}</b>`},
+    {k:'lst',h:'List',f:r=>`<b>${fmt(r.lst)}</b>`},
+    {k:'net',h:'Profit/ea',f:r=>`<span class="g">${fmt(r.net)}</span>`},
+    {opt:1,k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
+    {opt:1,k:'qty',h:'Qty',f:r=>fmt(r.qty)},
+    {opt:1,k:'est',h:'Est/event',f:r=>short(r.est)},
+    {k:'wk',h:'Est/week',f:r=>`<b class="g">${short(r.wk)}</b>`},
+    {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+  ], rows, 'recurring', renderRecurring);
+}
+['#rq','#rtype','#rmem','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth'].forEach(s=>$(s).addEventListener('input', renderRecurring));
+
+// item page: recurring pattern panel
+function strip(labels, counts, color){
+  const mx = Math.max(1, ...counts);
+  return `<div class="strip">${counts.map((c,i)=>`<span title="${labels[i]}: ${c}"${c?` style="background:rgba(${color},${(0.2+0.8*c/mx).toFixed(2)})"`:''}>${labels[i]}</span>`).join('')}</div>`;
+}
+function renderItemRecurring(id){
+  const el = $('#lrec'); if(!el) return;
+  const rec = EVENTS && EVENTS.items[String(id)];
+  if(!EVENTS){ el.innerHTML = ''; return; }
+  if(!rec){ el.innerHTML = `<h3 class="sub">Recurring pattern</h3><div class="hint">Not in the event log yet (it is filled by the scan; items need enough volume to be scanned).</div>`; return; }
+  const o = recOpts(), sc = DATA.find(r=>r.id===id);
+  const perLabel = o.period ? `last ${o.period} days` : 'everything logged';
+  let html = `<h3 class="sub">Recurring pattern <span class="m">(${perLabel}, min depth ${Math.round(o.depth*100)}% — set on the Recurring tab)</span></h3><div class="grid2">`;
+  for(const kind of ['dump','spike']){
+    const st = recStats(rec, kind, o);
+    html += `<div class="box"><b class="${kind==='dump'?'g':'a'}">${kind==='dump'?'Dumps':'Spikes'}</b>`;
+    if(!st){ html += `<div class="hint">none in this period</div></div>`; continue; }
+    const t = sc ? recTrade(sc, kind, st) : null;
+    html += `<div class="cards" style="margin-top:6px">` +
+      card('Events', `${st.n} <span class="m" style="font-size:11px">/ ${Math.round(st.spanD)}d</span>`) + card('Per week', st.perWeek.toFixed(1)) +
+      card('Every', st.mInt==null?'–':dur(st.mInt*24)) + card('Regularity', regLabel(st.cv)) +
+      card('Typical depth', pctf(st.depth*100,0)+(st.lvlFrom6h?' <span class="m" style="font-size:11px">6h avg</span>':'')) + card('Recovery', st.rec==null?'–':st.rec+'h') +
+      card('Last', dur(st.lastAgo)+' ago') + card('Next', st.due==null?'–':st.due<0?'overdue '+dur(-st.due):'in '+dur(st.due)) +
+      (t ? card('Bid → list', `${short(t.bid)} → ${short(t.lst)}`) + card('Est/week', short(t.wk), 'g') : '') +
+      `</div><div class="k m">Day of week</div>${strip(DOW, st.dow, kind==='dump'?'63,178,127':'224,165,38')}` +
+      `<div class="k m">Hour of day (local, hourly events)</div>${strip([...Array(24).keys()].map(h=>String(h).padStart(2,'0')), st.hrc, kind==='dump'?'63,178,127':'224,165,38')}`;
+    const recent = st.ep.slice(-12).reverse();
+    html += `<table><thead><tr><th>When</th><th>Move</th><th>Price</th><th>Vol/h</th><th>Back in</th></tr></thead><tbody>` +
+      recent.map(e=>`<tr><td>${new Date(e.h*3600e3).toLocaleString(undefined,{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${e.res===6?' <span class="m">(6h)</span>':''}</td>
+        <td>${pctf((e.ratio-1)*100,0)}</td><td>${fmt(e.price)}</td><td>${short(e.vol)}</td><td>${e.res===1&&e.rec>=0?e.rec+'h':'–'}</td></tr>`).join('') +
+      `</tbody></table></div>`;
+  }
+  el.innerHTML = html + '</div>';
+}
+function eventMarkers(id){
+  const rec = EVENTS && EVENTS.items[String(id)]; if(!rec) return null;
+  const o = {...recOpts(), period:0}, out = {};
+  for(const kind of ['dump','spike']){ const st = recStats(rec, kind, o); out[kind] = st ? st.ep.map(e=>({x:e.h*3600e3, y:e.price})) : []; }
+  return out;
+}
+
 // ---------- lookup
 function lookupFromControls(){ const id = NAME2ID[$('#lq').value.trim().toLowerCase()]; if(id) go(itemHref(id)); }
 $('#lgo').onclick = lookupFromControls;
@@ -567,6 +778,7 @@ async function showItem(id){
       card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`);
   }
   $('#lcards').innerHTML = cards;
+  renderItemRecurring(id);
 
   let pts = [];
   try{
@@ -579,7 +791,7 @@ async function showItem(id){
     }
   }catch(e){ $('#lstats').innerHTML = card('Chart data error', e.message); return; }
   if(range) { const cut = Date.now() - range*3600*1000; pts = pts.filter(p=>p.t>=cut); }
-  drawChart(m.name, pts, step==='hist');
+  drawChart(m.name, pts, step==='hist', eventMarkers(id));
 
   const lows = pts.map(p=>p.lo).filter(Boolean), highs = pts.map(p=>p.hi).filter(Boolean);
   const all = lows.concat(highs);
@@ -591,7 +803,7 @@ async function showItem(id){
   } else $('#lstats').innerHTML = card('No data in range','–');
 }
 
-function drawChart(name, pts, hist){
+function drawChart(name, pts, hist, marks){
   if(typeof Chart==='undefined'){ $('#chartBox').innerHTML='Chart.js failed to load (see README: put chart.umd.min.js in static/)'; return; }
   const spanMs = pts.length ? pts[pts.length-1].t - pts[0].t : 0;
   const tick = v => { const d=new Date(v); return spanMs > 3*86400e3 ? d.toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year: spanMs>300*86400e3?'2-digit':undefined})
@@ -600,6 +812,12 @@ function drawChart(name, pts, hist){
     {label: hist?'GE guide price':'Insta-sell (low)', data: pts.filter(p=>p.lo).map(p=>({x:p.t,y:p.lo})), borderColor:'#3fb27f', backgroundColor:'#3fb27f', pointRadius:0, borderWidth:1.5, yAxisID:'y', type:'line', spanGaps:true},
   ];
   if(!hist) ds.push({label:'Insta-buy (high)', data: pts.filter(p=>p.hi).map(p=>({x:p.t,y:p.hi})), borderColor:'#e0a526', backgroundColor:'#e0a526', pointRadius:0, borderWidth:1.5, yAxisID:'y', type:'line', spanGaps:true});
+  if(marks && pts.length){
+    const t0 = pts[0].t, t1 = pts[pts.length-1].t + 3600e3, inR = m => m.x >= t0 && m.x <= t1;
+    const d = marks.dump.filter(inR), sp = marks.spike.filter(inR);
+    if(d.length) ds.push({label:'Logged dumps', data:d, type:'scatter', yAxisID:'y', pointStyle:'triangle', rotation:180, pointRadius:6, pointHoverRadius:8, backgroundColor:'#e05a5a', borderColor:'#e05a5a'});
+    if(sp.length) ds.push({label:'Logged spikes', data:sp, type:'scatter', yAxisID:'y', pointStyle:'triangle', pointRadius:6, pointHoverRadius:8, backgroundColor:'#c77dff', borderColor:'#c77dff'});
+  }
   ds.push({label:'Volume', data: pts.map(p=>({x:p.t,y:p.v})), backgroundColor:'rgba(90,160,224,.25)', yAxisID:'y1', type:'bar', barPercentage:1, categoryPercentage:1});
   if(chart) chart.destroy();
   chart = new Chart($('#chart'), {
@@ -619,7 +837,7 @@ function drawChart(name, pts, hist){
 // ---------- settings
 function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value=String(S.allcols||0); }
 $('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.allcols=+$('#callcols').value; document.body.classList.toggle('allcols', !!S.allcols);
-  localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive();
+  localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
 
 // ---------- phone: collapsible filters
@@ -643,7 +861,9 @@ document.querySelectorAll('section .bar').forEach(bar => {
   const res = await Promise.allSettled([loadItems(), loadData()]);
   res.filter(r=>r.status==='rejected').forEach(r=>console.warn('load failed:', r.reason));
   route();
-  setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running) loadData(); }, 60000);
+  loadEvents();
+  // reload scan + event log only when a newer scan exists
+  setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running && s.scanned_at && s.scanned_at !== LASTSCAN){ await loadData(); loadEvents(); } }, 60000);
 })();
 </script>
 </body>
