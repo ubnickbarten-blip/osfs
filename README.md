@@ -14,6 +14,7 @@ same analyses we did in chat, and shows them in your browser with filters.
 | **Spikes & dumps** | Short spikes/dumps (default ±10 %) that **return to the 48 h base within 12 h**. Pumps and crashes (level shifts, like the Summer pie) are filtered out. Shows bid/list prices, how many days it happened in the last ~15 days, typical size, volume per event hour, hours since the last event, and whether the item is spiking or dumping *right now*. Split into a **high-volume** and **low-volume** table (threshold adjustable, default 1,000 trades/24h). |
 | **Recurring** | Long-term analysis of items that dump (or spike) **again and again**, like the Wilderness crabs teleport. Every scan adds the short dumps/spikes it finds to a permanent event log (`events.json`), and a 6 h backfill adds ~90 days of history right away. Per item: number of events in the period, events per week, % of weeks with an event, typical gap ("every 3d"), how regular that gap is, typical depth, recovery time, peak weekdays and hours, last event, **next expected**, trend (more/less often lately), bid/list at today's base and estimated profit per event and per week. Filters for period (30 d → everything logged), min depth, min events, regularity, state, volume split. |
 | **Item lookup** | Current insta-buy/insta-sell, margin after tax, buy limit, 24 h volume, scan stats, and a chart (5 min ≈ 30 h, 1 h ≈ 15 days, 6 h ≈ 90 days, 24 h ≈ 1 year, or the full GE guide-price history) with a "show last X" range filter and min/max/avg stats. Logged dumps/spikes are marked on the chart (red/purple triangles), and below it the recurring pattern: weekday and hour heat strips plus the last 12 events. |
+| **Phone** | Every table turns into cards with all fields per item, a sort dropdown (+ direction) and "show more". Settings → Phone layout switches back to a table if you prefer. |
 | **Settings** | Your volume share %, buy windows per day, budget per slot, and the price rule (`,000` → buy `,505` / sell `,495`; multiples of 100k → ±5,505). Saved in your browser. |
 
 The backend rescans automatically (default every 15 min) and caches everything, so you only hit the
@@ -145,9 +146,9 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
 Positions are stored in your browser (localStorage), separately per browser/device. To use the same
 positions on your phone and laptop:
 
-1. github.com → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** →
-   Generate new token. Give it an expiry, Repository access *Public repositories*, and under Account
-   permissions only **Gists: Read and write**.
+1. Open the pre-filled token page (also linked under OSFS → Settings):
+   <https://github.com/settings/personal-access-tokens/new?name=OSFS%20positions%20sync&description=Lets%20the%20OSFS%20site%20sync%20positions%20to%20a%20secret%20gist&expires_in=366&gists=write>
+   — name, 1-year expiry and **Gists: Read and write** are already set. Click *Generate token* and copy it.
 2. On the first device: OSFS → Settings → paste the token, leave Gist ID empty → *Save & sync now*.
    A secret gist `osfs-positions.json` is created and its ID is filled in.
 3. On the other device: paste the same token **and** that Gist ID → *Save & sync now*.
