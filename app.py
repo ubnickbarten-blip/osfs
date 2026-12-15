@@ -220,7 +220,7 @@ def current_level(mids, live):
     return med(w) if w else None
 
 
-def band(h, cm, hours, bp, sp, item_id, level, live_low):
+def band(h, cm, hours, bp, sp, item_id, level, live_low, live_high=None, high_fresh=False):
     """Buy/sell levels from intraday swings: the bp-percentile of (hourly insta-sell avg / level of that day)
     and the sp-percentile of (hourly insta-buy avg / level of that day), applied to today's level.
     Volumes = traded per day in hours that reached those relative levels."""
@@ -233,15 +233,18 @@ def band(h, cm, hours, bp, sp, item_id, level, live_low):
         return None
     qb, qs = pct([r for r, _ in lr], bp), pct([r for r, _ in hr], sp)
     buy, sell = round(level * qb), round(level * qs)
+    cap = round(level * pct([r for r, _ in hr], 0.92))   # highest "normal" peak; above this = a spike
     now_fill = False
-    if live_low and buy > live_low:       # never bid above what sellers already accept: that fills right now
+    if live_low and buy >= live_low:      # never bid above the current low
         buy, now_fill = live_low, True
+    if high_fresh and live_high and live_high - 1 > sell:   # buyers pay more right now: never list below that
+        sell = max(sell, min(live_high - 1, cap))
     days = len(seg) / 24
     vb = sum(v for r, v in lr if r <= qb) / days
     vs = sum(v for r, v in hr if r >= qs) / days
     net = sell - ge_tax(sell, item_id) - buy
     return {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
-            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill}
+            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "cap": cap}
 
 
 def daily_edge(h, item_id):
@@ -430,6 +433,7 @@ def analyse(meta, live, d24, h):
     now = time.time()
     cm = centered_mids(mids)
     level = current_level(mids, live)
+    high_fresh = bool(live.get("highTime") and now - live["highTime"] < 3600)
 
     # daily-median stability over the window (how much the level itself moves)
     dm = []
@@ -469,8 +473,8 @@ def analyse(meta, live, d24, h):
         "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
         "level": round(level) if level else None,
-        "typ": band(h, cm, 72, 0.25, 0.75, iid, level, low),
-        "wide": band(h, cm, 168, 0.15, 0.85, iid, level, low),
+        "typ": band(h, cm, 72, 0.25, 0.75, iid, level, low, high, high_fresh),
+        "wide": band(h, cm, 168, 0.15, 0.85, iid, level, low, high, high_fresh),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,

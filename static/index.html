@@ -595,7 +595,7 @@ const TIP = {
   lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
   highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
   buy:'Buy offer price: today\'s price level × how far the price usually dips within a day. Never above the current low; "at low" = the price is already there, so bid at the current low',
-  sell:'Sell offer price: today\'s price level × how far the price usually peaks within a day (price rule applied)',
+  sell:'Sell offer price: today\'s price level × how far the price usually peaks within a day (price rule applied). Never below a recent high within the normal range; "at high" = raised to just under the current high',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
   cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
@@ -715,12 +715,15 @@ function flipCalc(r, m){
   const lo = nowPx(r).lo;
   let rawBuy = m.buy, now = false;
   if(lo && rawBuy >= lo){ rawBuy = lo; now = true; }         // never bid above the current low (re-checked with live prices)
-  const buy = ruleBuy(rawBuy), sell = ruleSell(m.sell);
+  // never list below what buyers pay right now (recent trade, within the normal range: capped at the usual top)
+  const px = nowPx(r); let rawSell = m.sell, up = false;
+  if(px.hi && px.hiAge != null && px.hiAge <= 60 && px.hi - 1 > rawSell){ rawSell = Math.max(rawSell, Math.min(px.hi - 1, m.cap || rawSell)); up = rawSell > m.sell; }
+  const buy = ruleBuy(rawBuy), sell = ruleSell(rawSell);
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
   const lim = r.limit ? r.limit*S.windows : Infinity;
   const fills = Math.max(0, Math.floor(Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy)));
-  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now,
+  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now, up,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
 function renderFlips(){
@@ -750,7 +753,7 @@ function renderFlips(){
     {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'typical':'wide'},
     ...nowCols,
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="The price is already at or below its usual dip: bid at the current low. You join the buyers there and fill when sellers insta-sell (usually soon on busy items)">at low</span>':''}`},
-    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>${r.up?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now, so the target is raised to just under the current high">at high</span>':''}`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
