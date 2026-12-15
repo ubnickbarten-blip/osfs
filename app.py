@@ -271,8 +271,8 @@ BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h 
 def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12):
     """Walk-forward test of the strategy on the last ~2 weeks, without hindsight: at each start hour t0, compute
     buy/sell from ONLY the `hist` hours before t0 (same method as band()), then replay what happened:
-      - buy fills if within `buy_wait` hours an hour traded at/below the buy (hourly avg insta-sell <= buy)
-      - then sell fills if within `sell_wait` hours an hour traded at/above the sell (avg insta-buy >= sell)
+      - buy fills if within `buy_wait` hours an hour traded at/below the buy (hourly avg insta-sell <= buy, >= 2 trades)
+      - then sell fills if within `sell_wait` hours an hour traded at/above the sell (avg insta-buy >= sell, >= 2 trades)
       - not sold in time = stuck: dumped at the insta-sell price at the end (counted as the result)
       - buy never filled = no trade (0)
     Results are % of the buy price, so they compare with today's prices."""
@@ -288,12 +288,14 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
         S = level * pct([w[0] for w in ws], 1 - reach)
         if S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
-        hb = next((i for i in range(t0, t0 + buy_wait) if h[i].get("avgLowPrice") and h[i]["avgLowPrice"] <= B), None)
+        # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour
+        hb = next((i for i in range(t0, t0 + buy_wait) if h[i].get("avgLowPrice") and h[i]["avgLowPrice"] <= B
+                   and (h[i].get("lowPriceVolume") or 0) >= 2), None)
         if hb is None:
             out.append(("nofill", 0.0, None))
             continue
         hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait))
-                   if h[i].get("avgHighPrice") and h[i]["avgHighPrice"] >= S), None)
+                   if h[i].get("avgHighPrice") and h[i]["avgHighPrice"] >= S and (h[i].get("highPriceVolume") or 0) >= 2), None)
         if hs is not None:
             out.append(("win", (S - ge_tax(S, item_id) - B) / B, hs - t0))
         else:
