@@ -229,8 +229,9 @@ def windows(h, mids, length, step):
         if len(m) < length * 0.5:
             continue
         c = med(m)
-        his = [x["avgHighPrice"] for x in h[i:i + length] if x.get("avgHighPrice")]
-        los = [x["avgLowPrice"] for x in h[i:i + length] if x.get("avgLowPrice")]
+        # only hours with real trading on that side (>= 2 trades): single junk trades (1 gp dumps) don't count
+        his = [x["avgHighPrice"] for x in h[i:i + length] if x.get("avgHighPrice") and (x.get("highPriceVolume") or 0) >= 2]
+        los = [x["avgLowPrice"] for x in h[i:i + length] if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
         if his and los:
             out.append((max(his) / c, min(los) / c))
     return out
@@ -248,6 +249,8 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low):
     qs = pct([w[0] for w in ws], 1 - reach)   # peak reached in `reach` of the windows
     qb = pct([w[1] for w in ws], reach)       # dip reached in `reach` of the windows
     buy, sell = round(level * qb), round(level * qs)
+    if buy <= 0 or sell > buy * 3:                # not a realistic flip (junk prices on a thin item)
+        return None
     now_fill = False
     if live_low and buy >= live_low:          # never bid above the current low
         buy, now_fill = live_low, True
@@ -286,7 +289,7 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
         level = med(lv)
         B = level * pct([w[1] for w in ws], reach)
         S = level * pct([w[0] for w in ws], 1 - reach)
-        if S - ge_tax(S, item_id) - B <= 0:
+        if B <= 0 or S > B * 3 or S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
         # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour
         hb = next((i for i in range(t0, t0 + buy_wait) if h[i].get("avgLowPrice") and h[i]["avgLowPrice"] <= B
