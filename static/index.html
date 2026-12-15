@@ -46,6 +46,28 @@
   .wrap.half{max-height:calc(50vh - 120px);min-height:120px;margin-bottom:6px}
   h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
   .ftoggle{display:none}
+  .gpv{font-size:11px;min-height:13px}
+  .pos{background:var(--panel);border-radius:8px;padding:12px;margin-bottom:10px;border-left:3px solid var(--acc)}
+  .pos.done{border-left-color:var(--good);opacity:.8}
+  .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
+  .pos .ph a{font-size:15px;font-weight:600}
+  .pos .pl{margin-top:6px;font-size:12px}
+  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .optc{background:var(--panel2);border-radius:6px;padding:8px 10px;border:1px solid transparent}
+  .optc.sel{border-color:var(--acc)}
+  .optc .k{color:var(--mut);font-size:11px}
+  .optc .v{font-size:17px;font-weight:700;margin:2px 0;cursor:copy}
+  .optc .bad{color:var(--bad);font-size:11px}
+  .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:end}
+  button.sm{padding:4px 9px;font-size:12px;font-weight:600}
+  .sform{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px;background:var(--panel2);padding:8px;border-radius:6px}
+  .sform label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px}
+  .tot{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+  .pos a, #tpclosed a{color:var(--blue);text-decoration:none}
+  @media (max-width: 760px){ .opts{grid-template-columns:1fr} .pos{padding:10px}
+    #padd label{flex:1 1 45%;min-width:0} #padd label:first-child{flex-basis:100%}
+    #padd input{width:100% !important;box-sizing:border-box;min-width:0} #padd .btn{flex:1 1 100%}
+    .sform label{flex:1 1 45%;min-width:0} .sform input{width:100% !important;box-sizing:border-box;min-width:0} }
   .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
   .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
   #lrec .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -93,6 +115,7 @@
 <nav>
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
   <a href="#active" data-tab="active">Active flips (live)</a>
+  <a href="#positions" data-tab="positions">Positions</a>
   <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
   <a href="#recurring" data-tab="recurring">Recurring</a>
   <a href="#lookup" data-tab="lookup">Item lookup</a>
@@ -164,6 +187,27 @@
     <div class="wrap half"><table id="tspikesLo"></table></div>
   </section>
 
+  <!-- POSITIONS -->
+  <section id="positions">
+    <div class="bar" id="padd">
+      <label>Item<input id="pq" list="itemlist" placeholder="item you bought" style="width:240px"></label>
+      <label>Qty<input id="pqty" data-gp inputmode="decimal" placeholder="e.g. 5000" style="width:90px"></label>
+      <label>Buy price each<input id="pbuy" data-gp inputmode="decimal" placeholder="12,222 / 14050k / 294,1m" style="width:140px"></label>
+      <label>Bought at<input id="pt" type="datetime-local"></label>
+      <label>Note<input id="pnote" placeholder="optional" style="width:140px"></label>
+      <button class="btn" id="padd_btn">Add position</button>
+      <span class="count" id="psync"></span>
+    </div>
+    <div class="hint">Suggestions use live prices + the last 7 days of hourly prices. <b>Quick</b> = just under the current insta-buy (usually fills within minutes–1h). <b>Day / overnight</b> = 75th percentile of the last 72h (fill % = share of hours that reached it). <b>Hold</b> = 90th percentile of the last 7 days. Prices follow your price rule; profit is after GE tax. Tap a price to copy it, “List at this” to remember what you put up. Saved in this browser — set up sync under Settings to share between phone and laptop.</div>
+    <div class="tot" id="ptot"></div>
+    <h3 class="sub">Open <span class="m" id="pocount"></span></h3>
+    <div id="popen"></div>
+    <h3 class="sub">Finished <span class="m" id="pccount"></span></h3>
+    <div class="bar"><label>Search<input id="phq" placeholder="item"></label><label>Period<select id="phper"><option value="1">Today</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="0">All</option></select></label>
+      <button class="btn sec sm" id="pexport">Export JSON</button><label class="btn sec sm" style="cursor:pointer;flex-direction:row;color:var(--txt)">Import JSON<input type="file" id="pimport" accept=".json,application/json" style="display:none"></label></div>
+    <div class="wrap"><table id="tpclosed"></table></div>
+  </section>
+
   <!-- RECURRING -->
   <section id="recurring">
     <div class="bar">
@@ -205,6 +249,7 @@
         <option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option>
         <option value="2160">90 days</option><option value="8760">1 year</option></select></label>
       <button class="btn" id="lgo">Show</button>
+      <button class="btn sec" id="lbought" title="add this item to Positions">+ I bought this</button>
     </div>
     <div class="cards" id="lcards"></div>
     <div id="chartBox"><canvas id="chart"></canvas></div>
@@ -222,6 +267,15 @@
       <label>Phone: show all table columns<select id="callcols"><option value="0">No (compact)</option><option value="1">Yes</option></select></label>
       <button class="btn" id="csave">Save</button>
     </div>
+    <h3 class="sub">Sync positions between devices (optional, free)</h3>
+    <div class="bar">
+      <label>GitHub token (fine-grained, only "Gists: read and write")<input id="sytok" type="password" autocomplete="off" style="width:280px" placeholder="github_pat_…"></label>
+      <label>Gist ID (filled in automatically on the first device; paste it on the others)<input id="sygist" style="width:260px" placeholder="leave empty on the first device"></label>
+      <button class="btn" id="sysave">Save &amp; sync now</button>
+      <button class="btn sec" id="syoff">Turn sync off on this device</button>
+      <span class="count" id="systat"></span>
+    </div>
+    <div class="hint">Your positions are kept in a <b>secret gist</b> on your own GitHub account (not listed anywhere, only reachable with its link). The token is stored only in this browser and can only touch your gists. Create it at github.com → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token: set an expiry, Repository access “Public repositories”, Account permissions → <b>Gists: Read and write</b>, nothing else. Use the same token and Gist ID on your phone.</div>
     <div class="hint" id="cinfo"></div>
   </section>
 </main>
@@ -230,10 +284,10 @@
 const $ = s => document.querySelector(s);
 const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 document.body.classList.toggle('allcols', !!S.allcols);
-const TABS = ['flips','active','spikes','recurring','lookup','settings'];
+const TABS = ['flips','active','positions','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}};
+const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
 
 // ---------- utils
 const fmt = n => n==null||isNaN(n) ? '–' : Math.round(n).toLocaleString('en-US');
@@ -345,6 +399,7 @@ async function route(){
     } else if(currentItem){ history.replaceState(null,'',itemHref(currentItem)); return route(); }
   }
   if(r.tab === 'active') startActive(); else stopActive();
+  if(r.tab === 'positions') startPositions(); else stopPositions();
   setTitle();
 }
 // nav: plain links, so Shift/Ctrl/middle-click open a new tab natively
@@ -573,6 +628,293 @@ function spikeTable(el, rows){
   ], rows, 'spikes', renderSpikes);
 }
 ['#sq','#stype','#smem','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
+
+// ---------- positions (what you bought, how to sell it, realised profit)
+// stored in localStorage 'osfsPos'; optional sync to a secret GitHub gist.
+// position = {id, item, name, qty, buy, t, note, list, sales:[{qty, price, t}], done, doneT, upd, del}
+const POSKEY = 'osfsPos', SYNCKEY = 'osfsSync', GISTFILE = 'osfs-positions.json';
+let POS = (() => { try{ return JSON.parse(localStorage.getItem(POSKEY)||'{"v":1,"pos":[]}'); }catch(e){ return {v:1,pos:[]}; } })();
+const SY = Object.assign({tok:'', gist:'', last:null}, JSON.parse(localStorage.getItem(SYNCKEY)||'{}'));
+let posTimer = null, posAna = {}, syncTimer = null, syncBusy = false, sellOpen = null, editOpen = null;
+
+// accepts 12222, 12,222, 12.222, 14050k, 14,050k, 14.8m, 294,1m, 1.2b, 1.234,5m
+function parseGp(v){
+  const s = String(v||'').trim().toLowerCase().replace(/[\s_]/g,'').replace(/gp$/,'');
+  const m = s.match(/^(\d[\d.,]*)([kmb])?$/); if(!m) return NaN;
+  let n = m[1];
+  const seps = n.match(/[.,]/g) || [];
+  if(seps.length){
+    const last = Math.max(n.lastIndexOf('.'), n.lastIndexOf(',')), after = n.length - last - 1;
+    const decimal = new Set(seps).size === 2 ? true      // 1.234,5 / 1,234.5
+                  : seps.length > 1 ? false              // 1,234,567
+                  : after !== 3;                         // 294,1m / 1.5m = decimal; 12,222 / 14,050k = thousands
+    n = decimal ? n.slice(0, last).replace(/[.,]/g,'') + '.' + n.slice(last+1) : n.replace(/[.,]/g,'');
+  }
+  const x = parseFloat(n);
+  return isNaN(x) ? NaN : Math.round(x * ({k:1e3, m:1e6, b:1e9}[m[2]] || 1));
+}
+// live preview "= 294,100,000" under every gp field
+document.addEventListener('input', e => {
+  const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
+  let pv = i.parentElement.querySelector('.gpv');
+  if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; i.parentElement.appendChild(pv); }
+  const v = parseGp(i.value);
+  pv.textContent = i.value.trim() === '' ? '' : isNaN(v) ? '?' : '= ' + fmt(v);
+  pv.style.color = isNaN(v) ? 'var(--bad)' : 'var(--mut)';
+});
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+const sold = p => (p.sales||[]).reduce((s,x)=>s+x.qty, 0);
+const left = p => Math.max(0, p.qty - sold(p));
+const saleNet = (x, p) => (x.price - tax(x.price, p.item) - p.buy) * x.qty;
+const realised = p => (p.sales||[]).reduce((s,x)=>s+saleNet(x,p), 0);
+function breakEven(buy, id){
+  if(id===13190 || buy < 50) return buy;
+  let p = Math.ceil(buy/0.98);
+  if(Math.floor(p*0.02) > 5e6) p = buy + 5e6;
+  while(p - tax(p,id) < buy) p++;
+  return p;
+}
+const dtLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset()*60000); return d.toISOString().slice(0,16); };
+const since = ms => dur((Date.now()-ms)/3600e3);
+
+function savePos(touched){
+  if(touched) touched.upd = Date.now();
+  localStorage.setItem(POSKEY, JSON.stringify(POS));
+  renderPositions();
+  if(SY.tok){ clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
+}
+function addPosition(item, qty, buy, t, note){
+  const it = ID2ITEM[item];
+  const p = {id:uid(), item, name: it ? it.name : String(item), qty, buy, t: t||Date.now(), note: note||'', list:null, sales:[], done:false, doneT:null, upd:Date.now()};
+  POS.pos.push(p); savePos(p); refreshPosAnalysis();
+}
+$('#pt').value = dtLocal(Date.now());
+$('#padd_btn').onclick = () => {
+  const id = NAME2ID[$('#pq').value.trim().toLowerCase()], qty = parseGp($('#pqty').value), buy = parseGp($('#pbuy').value);
+  if(!id){ alert('Pick an item from the list.'); return; }
+  if(!(qty>0) || !(buy>0)){ alert('Fill in quantity and buy price (e.g. 5000 and 12,222 or 14.8m).'); return; }
+  const t = $('#pt').value ? new Date($('#pt').value).getTime() : Date.now();
+  addPosition(id, qty, buy, t, $('#pnote').value.trim());
+  ['#pq','#pqty','#pbuy','#pnote'].forEach(x=>$(x).value=''); $('#pt').value = dtLocal(Date.now());
+  document.querySelectorAll('#padd .gpv').forEach(x=>x.textContent='');
+};
+$('#pq').addEventListener('change', async () => {   // prefill the current insta-sell as buy price
+  const id = NAME2ID[$('#pq').value.trim().toLowerCase()];
+  if(id && !$('#pbuy').value){ try{ const i = await API.item(id); if(i.latest && i.latest.low) $('#pbuy').placeholder = 'now ~'+fmt(i.latest.low); }catch(e){} }
+});
+$('#lbought').onclick = async () => {
+  if(!currentItem) return;
+  $('#pq').value = ID2ITEM[currentItem] ? ID2ITEM[currentItem].name : '';
+  try{ const i = await API.item(currentItem); if(i.latest && i.latest.low) $('#pbuy').value = fmt(i.latest.low); }catch(e){}
+  go('#positions'); setTimeout(()=>$('#pqty').focus(), 50);
+};
+
+// sell suggestions for one item (cached 60 s)
+async function analysePos(item){
+  const c = posAna[item]; if(c && Date.now()-c.at < 60e3) return c;
+  const [info, ts] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[])]);
+  const l = (info && info.latest) || {}, now = Date.now()/1000;
+  const hi = (h) => ts.filter(x => x.timestamp >= now-h*3600 && x.avgHighPrice).map(x=>x.avgHighPrice);
+  const h72 = hi(72), h168 = hi(168);
+  const lastHi = h72.length ? h72[h72.length-1] : null;
+  let quick = l.high ? l.high - 1 : lastHi;
+  let day = quant(h72, 0.75), hold = quant(h168, 0.9);
+  if(quick!=null){ day = day!=null ? Math.max(day, quick) : quick; }
+  if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
+  const r = x => x==null ? null : ruleSell(Math.round(x));
+  const out = {at:Date.now(), l, quick:r(quick), day:r(day), hold:r(hold), h72, h168, sc: DATA.find(d=>d.id===item)||null};
+  out.oddsDay = out.day!=null && h72.length ? h72.filter(v=>v>=out.day).length/h72.length*100 : null;
+  out.oddsHold = out.hold!=null && h168.length ? h168.filter(v=>v>=out.hold).length/h168.length*100 : null;
+  // recurring spike target (from the long-term log), if this item spikes regularly
+  const rec = EVENTS && EVENTS.items[String(item)];
+  if(rec && out.sc){ const st = recStats(rec, 'spike', {period:90, depth:0.1, bf:true});
+    if(st && st.n >= 3) out.spike = {price: ruleSell(Math.round(out.sc.base*st.ratio)), every: st.mInt, due: st.due, reg: regLabel(st.cv)}; }
+  posAna[item] = out; return out;
+}
+
+function optBox(p, key, title, price, sub){
+  if(price==null) return `<div class="optc"><div class="k">${title}</div><div class="v m">–</div><div class="m">no data</div></div>`;
+  const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
+  return `<div class="optc${p.list===price?' sel':''}"><div class="k">${title}</div>
+    <div class="v" data-copy="${price}" title="tap to copy">${fmt(price)}</div>
+    <div><span class="${cls(net)}">${net>=0?'+':''}${fmt(net)}/ea</span> · <b class="${cls(net)}">${net>=0?'+':''}${short(net*n)}</b> · ${pctf(net/p.buy*100)}</div>
+    <div class="m">${sub}</div>${price < be ? `<div class="bad">below break-even (${fmt(be)})</div>` : ''}
+    <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
+}
+function posCard(p, a){
+  const n = left(p), cost = p.buy*p.qty, be = breakEven(p.buy, p.item), now = Date.now()/1000, l = (a&&a.l)||{};
+  const head = `<div class="ph"><a href="${itemHref(p.item)}">${esc(p.name)}</a>
+    <span>${fmt(p.qty)} × ${fmt(p.buy)} = <b>${short(cost)}</b></span>
+    <span class="m">bought ${since(p.t)} ago${p.note?' · '+esc(p.note):''}</span>
+    ${sold(p) ? `<span class="a">${fmt(sold(p))} sold, ${fmt(n)} left · realised <b class="${cls(realised(p))}">${short(realised(p))}</b></span>` : ''}</div>`;
+  if(p.done) return `<div class="pos done" data-id="${p.id}">${head}</div>`;
+  let body = '';
+  if(!a){ body = `<div class="pl m">loading prices…</div>`; }
+  else {
+    const instNet = l.low ? l.low - tax(l.low,p.item) - p.buy : null;
+    body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
+      ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}` : ''}</div>`;
+    body += `<div class="opts">` +
+      optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
+      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'price is already above its usual 72h level — quick is the best bet' : a.oddsDay!=null ? `reached in ${Math.round(a.oddsDay)}% of hours (72h)` : '72h 75th pct') +
+      optBox(p,'hold','Hold (days)', a.hold, a.hold===a.day ? 'no higher level in the last 7 days than the option on the left' : a.oddsHold!=null ? `reached in ${Math.round(a.oddsHold)}% of hours (7d)` : '7d 90th pct') + `</div>`;
+    const extra = [];
+    if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
+    if(a.sc && a.sc.sellHours && a.sc.sellHours.length) extra.push(`priciest hours: ${hrs(a.sc.sellHours)}`);
+    if(a.spike) extra.push(`recurring spikes (${a.spike.reg}, every ${dur(a.spike.every*24)}) to ~<b>${fmt(a.spike.price)}</b>${a.spike.due!=null ? (a.spike.due<0 ? ' · overdue' : ' · next in '+dur(a.spike.due)) : ''}`);
+    if(extra.length) body += `<div class="pl m">${extra.join(' · ')}</div>`;
+  }
+  body += `<div class="acts">
+      <button class="btn sm" data-act="sell" data-id="${p.id}">Sold…</button>
+      <button class="btn sec sm" data-act="done" data-id="${p.id}" title="close it (e.g. kept or used the rest)">✓ Finished</button>
+      <button class="btn sec sm" data-act="edit" data-id="${p.id}">Edit</button>
+      <button class="btn sec sm" data-act="del" data-id="${p.id}">Delete</button></div>`;
+  if(sellOpen===p.id){
+    const dflt = p.list || (a && a.quick) || '';
+    body += `<div class="sform"><label>Qty sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
+      <label>Sell price each<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"></label>
+      <button class="btn sm" data-act="sellsave" data-id="${p.id}">Save sale</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
+  }
+  if(editOpen===p.id){
+    body += `<div class="sform"><label>Qty<input id="efq" data-gp inputmode="decimal" value="${p.qty}" style="width:90px"></label>
+      <label>Buy price each<input id="efb" data-gp inputmode="decimal" value="${fmt(p.buy)}" style="width:130px"></label>
+      <label>Bought at<input id="eft" type="datetime-local" value="${dtLocal(p.t)}"></label>
+      <label>Note<input id="efn" value="${esc(p.note||'')}"></label>
+      <button class="btn sm" data-act="editsave" data-id="${p.id}">Save</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
+  }
+  if((p.sales||[]).length) body += `<div class="pl m">Sales: ${p.sales.map((x,i)=>`${fmt(x.qty)} @ ${fmt(x.price)} <span class="${cls(saleNet(x,p))}">(${short(saleNet(x,p))})</span> <a href="#" data-act="unsale" data-id="${p.id}" data-i="${i}" title="remove this sale">✕</a>`).join(' · ')}</div>`;
+  return `<div class="pos" data-id="${p.id}">${head}${body}</div>`;
+}
+
+function renderPositions(){
+  if(!$('#popen')) return;
+  const live = POS.pos.filter(p=>!p.del), open = live.filter(p=>!p.done).sort((a,b)=>b.t-a.t);
+  $('#pocount').textContent = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items)`;
+  $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
+  // totals of realised profit (every sale, also partial sales of open positions)
+  const all = live.flatMap(p => (p.sales||[]).map(x => ({t:x.t, net:saleNet(x,p), cost:p.buy*x.qty})));
+  const sinceDays = d => { const c = d===1 ? new Date().setHours(0,0,0,0) : Date.now()-d*86400e3; return all.filter(x=>x.t>=c); };
+  const tot = arr => arr.reduce((s,x)=>s+x.net,0), cap = arr => arr.reduce((s,x)=>s+x.cost,0);
+  const tcard = (k, arr) => card(k, `<span class="${cls(tot(arr))}">${short(tot(arr))}</span> <span class="m" style="font-size:11px">${arr.length?pctf(tot(arr)/cap(arr)*100):''}</span>`);
+  $('#ptot').innerHTML = tcard('Realised today', sinceDays(1)) + tcard('Last 7 days', sinceDays(7)) + tcard('Last 30 days', sinceDays(30)) + tcard('All time', all) +
+    card('Open (cost)', short(open.reduce((s,p)=>s+left(p)*p.buy,0)));
+  // finished
+  const q = $('#phq').value.toLowerCase(), per = +$('#phper').value, cut = per===1 ? new Date().setHours(0,0,0,0) : per ? Date.now()-per*86400e3 : 0;
+  const rows = live.filter(p => p.done && (p.doneT||p.upd) >= cut && (!q || p.name.toLowerCase().includes(q))).map(p => {
+    const sq = sold(p), rev = (p.sales||[]).reduce((s,x)=>s+x.price*x.qty,0), net = realised(p);
+    return {...p, sq, avgSell: sq ? rev/sq : null, net, roi: sq ? net/(p.buy*sq)*100 : null, held: ((p.doneT||p.upd) - p.t)/3600e3, ct: p.doneT||p.upd};
+  });
+  $('#pccount').textContent = `(${rows.length} · ${short(rows.reduce((s,r)=>s+r.net,0))})`;
+  table($('#tpclosed'), [
+    {k:'name',h:'Item',f:r=>`<a href="${itemHref(r.item)}">${esc(r.name)}</a>`},
+    {k:'sq',h:'Sold',f:r=>`${fmt(r.sq)}${r.sq<r.qty?` <span class="m">/ ${fmt(r.qty)}</span>`:''}`},
+    {k:'buy',h:'Buy',f:r=>fmt(r.buy)},
+    {k:'avgSell',h:'Avg sell',f:r=>fmt(r.avgSell)},
+    {k:'net',h:'Profit',f:r=>`<b class="${cls(r.net)}">${short(r.net)}</b>`},
+    {k:'roi',h:'ROI',f:r=>pctf(r.roi)},
+    {opt:1,k:'held',h:'Held',f:r=>dur(r.held)},
+    {k:'ct',h:'Finished',f:r=>new Date(r.ct).toLocaleString(undefined,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})},
+    {k:'x',h:'',f:r=>`<a href="#" data-act="reopen" data-id="${r.id}">reopen</a> · <a href="#" data-act="del" data-id="${r.id}">delete</a>`},
+  ], rows, 'closed', renderPositions);
+}
+async function refreshPosAnalysis(){
+  const items = [...new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item))];
+  await Promise.allSettled(items.map(analysePos));
+  if(!sellOpen && !editOpen) renderPositions();   // don't wipe a form you're typing in
+}
+function startPositions(){ renderPositions(); refreshPosAnalysis(); if(SY.tok) syncNow();
+  clearInterval(posTimer); posTimer = setInterval(()=>{ if(!document.hidden) refreshPosAnalysis(); }, 60e3); }
+function stopPositions(){ clearInterval(posTimer); posTimer = null; }
+['#phq','#phper'].forEach(x=>$(x).addEventListener('input', renderPositions));
+
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-copy]');
+  if(c){ navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy).then(()=>{ const o=c.textContent; c.textContent='copied'; setTimeout(()=>c.textContent=o, 700); }).catch(()=>{}); return; }
+  const b = e.target.closest('[data-act]'); if(!b || !b.closest('#positions')) return;
+  e.preventDefault();
+  const act = b.dataset.act, p = POS.pos.find(x=>x.id===b.dataset.id);
+  if(act==='cancel'){ sellOpen = editOpen = null; renderPositions(); return; }
+  if(!p) return;
+  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; savePos(p); }
+  else if(act==='sell'){ sellOpen = sellOpen===p.id ? null : p.id; editOpen = null; renderPositions(); }
+  else if(act==='edit'){ editOpen = editOpen===p.id ? null : p.id; sellOpen = null; renderPositions(); }
+  else if(act==='sellsave'){
+    const q = parseGp($('#sfq').value), pr = parseGp($('#sfp').value);
+    if(!(q>0) || !(pr>0)){ alert('Fill in quantity and sell price.'); return; }
+    p.sales = p.sales || []; p.sales.push({qty: Math.min(q, left(p)), price: pr, t: Date.now()});
+    if(left(p) === 0){ p.done = true; p.doneT = Date.now(); }
+    sellOpen = null; savePos(p);
+  }
+  else if(act==='editsave'){
+    const q = parseGp($('#efq').value), pr = parseGp($('#efb').value);
+    if(!(q>0) || !(pr>0)){ alert('Fill in quantity and buy price.'); return; }
+    Object.assign(p, {qty:q, buy:pr, t: $('#eft').value ? new Date($('#eft').value).getTime() : p.t, note: $('#efn').value.trim()});
+    if(left(p) === 0 && !p.done){ p.done = true; p.doneT = Date.now(); }
+    editOpen = null; savePos(p);
+  }
+  else if(act==='unsale'){ p.sales.splice(+b.dataset.i, 1); if(p.done && left(p)>0){ p.done=false; p.doneT=null; } savePos(p); }
+  else if(act==='done'){
+    const msg = left(p) ? `Close ${p.name}? ${fmt(left(p))} unsold will not count as profit or loss.` : `Close ${p.name}?`;
+    if(confirm(msg)){ p.done = true; p.doneT = Date.now(); savePos(p); } }
+  else if(act==='reopen'){ p.done = false; p.doneT = null; savePos(p); }
+  else if(act==='del'){ if(confirm(`Delete ${p.name} (${fmt(p.qty)} × ${fmt(p.buy)}) and its sales?`)){ p.del = true; savePos(p); } }
+});
+
+// export / import
+$('#pexport').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(POS, null, 1)], {type:'application/json'}));
+  a.download = `osfs-positions-${new Date().toISOString().slice(0,10)}.json`; a.click();
+};
+$('#pimport').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  try{ const d = JSON.parse(await f.text()); if(!Array.isArray(d.pos)) throw new Error('not an OSFS positions file');
+       POS = mergePos(POS, d); savePos(); alert(`Imported ${d.pos.length} positions.`); }
+  catch(err){ alert('Import failed: '+err.message); }
+  e.target.value = '';
+};
+
+// ---------- sync via a secret GitHub gist (last change per position wins)
+function mergePos(a, b){
+  const m = new Map();
+  for(const p of [...(a.pos||[]), ...(b.pos||[])]){ const o = m.get(p.id); if(!o || (p.upd||0) > (o.upd||0)) m.set(p.id, p); }
+  return {v:1, pos:[...m.values()]};
+}
+const ghHeaders = () => ({Authorization:'Bearer '+SY.tok, Accept:'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'});
+function syncStatus(t, bad){ ['#psync','#systat'].forEach(x => { const el=$(x); if(el){ el.textContent=t; el.className='count '+(bad?'b':''); } }); }
+async function syncNow(){
+  if(!SY.tok || syncBusy) return;
+  syncBusy = true; syncStatus('syncing…');
+  try{
+    let remote = {v:1, pos:[]};
+    if(SY.gist){
+      const r = await fetch('https://api.github.com/gists/'+SY.gist, {headers:ghHeaders(), cache:'no-store'});
+      if(!r.ok) throw new Error('reading gist: HTTP '+r.status+(r.status===404?' (wrong Gist ID or token can\'t see it)':''));
+      const g = await r.json(), f = g.files && g.files[GISTFILE];
+      if(f) remote = JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content);
+    }
+    const merged = mergePos(POS, remote), body = JSON.stringify(merged);
+    const changedLocal = body !== JSON.stringify(mergePos(POS, {pos:[]})), changedRemote = body !== JSON.stringify(mergePos(remote, {pos:[]}));
+    POS = merged; localStorage.setItem(POSKEY, JSON.stringify(POS));
+    if(changedRemote || !SY.gist){
+      const r = await fetch('https://api.github.com/gists'+(SY.gist?'/'+SY.gist:''), {method: SY.gist?'PATCH':'POST', headers:ghHeaders(),
+        body: JSON.stringify({description:'OSFS positions (synced by the OSFS site)', ...(SY.gist?{}:{public:false}), files:{[GISTFILE]:{content: body}}})});
+      if(!r.ok) throw new Error('writing gist: HTTP '+r.status+(r.status===403||r.status===401?' (token needs Gists: read and write)':''));
+      if(!SY.gist){ SY.gist = (await r.json()).id; $('#sygist').value = SY.gist; }
+    }
+    SY.last = Date.now(); localStorage.setItem(SYNCKEY, JSON.stringify(SY));
+    syncStatus('synced '+new Date(SY.last).toLocaleTimeString());
+    if(changedLocal) renderPositions();
+  }catch(e){ syncStatus('sync failed: '+e.message, true); console.warn(e); }
+  finally{ syncBusy = false; }
+}
+$('#sytok').value = SY.tok; $('#sygist').value = SY.gist;
+$('#sysave').onclick = () => { SY.tok = $('#sytok').value.trim(); SY.gist = $('#sygist').value.trim().replace(/^.*\//,'');
+  localStorage.setItem(SYNCKEY, JSON.stringify(SY)); if(SY.tok) syncNow(); else syncStatus('no token'); };
+$('#syoff').onclick = () => { if(!confirm('Remove the token and Gist ID from this browser? Your positions stay here and in the gist.')) return;
+  SY.tok = ''; SY.gist = ''; localStorage.setItem(SYNCKEY, JSON.stringify(SY)); $('#sytok').value=''; $('#sygist').value=''; syncStatus('sync off'); };
+if(SY.tok) syncStatus(SY.last ? 'last sync '+new Date(SY.last).toLocaleTimeString() : 'sync on');
+window.addEventListener('focus', () => { if(SY.tok && parseRoute().tab==='positions') syncNow(); });
 
 // ---------- recurring dumps / spikes (long-term event log)
 const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -843,10 +1185,11 @@ $('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.
 // ---------- phone: collapsible filters
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
 document.querySelectorAll('section .bar').forEach(bar => {
+  if(['lookup','settings','positions'].includes(bar.parentElement.id)) return;   // forms that must stay visible
   const b = document.createElement('button');
   b.className = 'btn sec ftoggle'; b.type = 'button';
   const label = () => b.textContent = (bar.classList.contains('collapsed') ? 'Show filters ▾' : 'Hide filters ▴');
-  if(isPhone() && bar.parentElement.id !== 'lookup' && bar.parentElement.id !== 'settings') bar.classList.add('collapsed');
+  if(isPhone()) bar.classList.add('collapsed');
   b.onclick = () => { bar.classList.toggle('collapsed'); label(); };
   label(); bar.parentElement.insertBefore(b, bar);
 });

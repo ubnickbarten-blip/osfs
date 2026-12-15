@@ -10,6 +10,7 @@ same analyses we did in chat, and shows them in your browser with filters.
 |---|---|
 | **Flips (overnight / day)** | Buy/sell levels per item in two modes: *typical* (3-day 25th/75th percentile of hourly prices) and *wide spread* (7-day 20th/80th percentile). Profit after 2% GE tax, ROI, expected fills/day (buy limit × volume actually traded at your prices × your share), capital, profit/day, gap between current price and your buy level, 3-day trend, daily low→high edge + hit rate, and the cheapest/priciest hours of the day in your timezone. |
 | **Active flips (live)** | Live margins for **every** traded item (not limited by the scan pool): buy at insta-sell + 1, sell at insta-buy − 1, margin after tax, ROI, trade freshness, 5 min / 1 h volume, Δ vs last-hour margin, qty per 4h and potential profit per 4h. Auto-refreshes every 30/60/120 s while the tab is open. |
+| **Positions** | Enter what you bought (item, qty, buy price — `12,222`, `14050k`, `14.8m` and `294,1m` all work) and get four ways to sell it: **Quick** (just under the current insta-buy), **Day / overnight** (72 h 75th percentile, with how often that price was reached), **Hold** (7-day 90th percentile) and the **instant exit**, each with profit after tax, ROI and a break-even warning. Also shows the priciest hours and, if the item spikes regularly, the spike target. Log (partial) sales; a position is checked off automatically once everything is sold, or close it by hand. Finished positions with realised profit, totals for today / 7 / 30 days / all time, export/import as JSON. Saved in your browser; optional sync between devices via a secret GitHub gist (Settings). “+ I bought this” on an item page fills in the form. |
 | **Spikes & dumps** | Short spikes/dumps (default ±10 %) that **return to the 48 h base within 12 h**. Pumps and crashes (level shifts, like the Summer pie) are filtered out. Shows bid/list prices, how many days it happened in the last ~15 days, typical size, volume per event hour, hours since the last event, and whether the item is spiking or dumping *right now*. Split into a **high-volume** and **low-volume** table (threshold adjustable, default 1,000 trades/24h). |
 | **Recurring** | Long-term analysis of items that dump (or spike) **again and again**, like the Wilderness crabs teleport. Every scan adds the short dumps/spikes it finds to a permanent event log (`events.json`), and a 6 h backfill adds ~90 days of history right away. Per item: number of events in the period, events per week, % of weeks with an event, typical gap ("every 3d"), how regular that gap is, typical depth, recovery time, peak weekdays and hours, last event, **next expected**, trend (more/less often lately), bid/list at today's base and estimated profit per event and per week. Filters for period (30 d → everything logged), min depth, min events, regularity, state, volume split. |
 | **Item lookup** | Current insta-buy/insta-sell, margin after tax, buy limit, 24 h volume, scan stats, and a chart (5 min ≈ 30 h, 1 h ≈ 15 days, 6 h ≈ 90 days, 24 h ≈ 1 year, or the full GE guide-price history) with a "show last X" range filter and min/max/avg stats. Logged dumps/spikes are marked on the chart (red/purple triangles), and below it the recurring pattern: weekday and hour heat strips plus the last 12 events. |
@@ -138,6 +139,21 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   *Regularity* = how much the gaps vary (regular < 0.35 < semi < 0.8 < random). *Next* = last event +
   typical gap, so it is a rough expectation, not a promise. Depth and bid come from hourly events when
   there are at least 3; otherwise from 6 h averages (marked "6h"), which understate the real depth.
+
+## Positions and sync between devices
+
+Positions are stored in your browser (localStorage), separately per browser/device. To use the same
+positions on your phone and laptop:
+
+1. github.com → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** →
+   Generate new token. Give it an expiry, Repository access *Public repositories*, and under Account
+   permissions only **Gists: Read and write**.
+2. On the first device: OSFS → Settings → paste the token, leave Gist ID empty → *Save & sync now*.
+   A secret gist `osfs-positions.json` is created and its ID is filled in.
+3. On the other device: paste the same token **and** that Gist ID → *Save & sync now*.
+
+It syncs after every change, when you open the Positions tab and when you switch back to it. If both
+devices changed the same position, the latest change wins. Use *Export JSON* now and then as a backup.
 
 ## The long-term event log
 
