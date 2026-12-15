@@ -155,6 +155,15 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   typical gap, so it is a rough expectation, not a promise. Depth and bid come from hourly events when
   there are at least 3; otherwise from 6 h averages (marked "6h"), which understate the real depth.
 
+## Filters
+
+- **Volume (trades/24h)** on Flips, Active flips, Spikes & dumps and Recurring: *Low* (< 1,000, e.g. Inquisitor's
+  mace, BGS), *Medium* (1,000–100,000, e.g. Wilderness crabs teleport), *High* (100,000+, e.g. teleport
+  tablets, sharks). Boundaries in Settings.
+- Flips also: **Min profit/ea**, **Buy status** (*at low now* = bid right away / *needs a dip* = lowball),
+  **Items I hold** (tagged "holding" from your open Positions, or hidden) and **Risk**.
+- Filter values are remembered per tab in this browser; **Reset filters** puts the defaults back.
+
 ## Positions and sync between devices
 
 Positions are stored in your browser (localStorage), separately per browser/device. To use the same

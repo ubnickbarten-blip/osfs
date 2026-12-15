@@ -191,6 +191,10 @@
         <option value="typ">Day / overnight (fills within ~a day)</option>
         <option value="wide">Hold 2–3 days (bigger margin)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
+      <label>Min profit/ea<input id="fminea" data-gp inputmode="decimal" value="0" style="width:100px"></label>
+      <label>Buy status<select id="fbuyst"><option value="all">Any</option><option value="now">At low now (bid right away)</option><option value="dip">Needs a dip (lowball)</option></select></label>
+      <label>Items I hold<select id="fheld"><option value="show">Show (tagged)</option><option value="hide">Hide</option></select></label>
       <label>Risk (60-day check)<select id="frisk"><option value="hide">Hide risky</option><option value="all">Show all</option><option value="only">Only risky</option></select></label>
       <label>Min price<input type="number" id="fminp" value="0"></label>
       <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
@@ -211,6 +215,7 @@
     <div class="bar">
       <label>Search<input id="aq" placeholder="item name"></label>
       <label>Members<select id="amem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Volume (trades/24h)<select id="atier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min price<input type="number" id="aminp" value="1000"></label>
       <label>Max price<input type="number" id="amaxp" value="0" title="0 = no max"></label>
       <label>Min margin (gp)<input type="number" id="amarg" value="1"></label>
@@ -233,6 +238,7 @@
       <label>Search<input id="sq" placeholder="item name"></label>
       <label>Type<select id="stype"><option value="both">Spikes + dumps</option><option value="spike">Spikes (buy base, sell spike)</option><option value="dump">Dumps (bid dump, sell base)</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
       <label>Min ROI %<input type="number" id="sroi" value="5" step="0.5"></label>
       <label>Max base drift %<input type="number" id="sstab" value="25" title="max/min of daily medians over the window"></label>
@@ -279,6 +285,7 @@
       <label>Search<input id="rq" placeholder="item name"></label>
       <label>Type<select id="rtype"><option value="dump">Dumps (bid dump, sell base)</option><option value="spike">Spikes (buy base, sell spike)</option><option value="both">Both</option></select></label>
       <label>Members<select id="rmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Volume (trades/24h)<select id="rtier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Period<select id="rper"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">1 year</option><option value="0">Everything logged</option></select></label>
       <label>Min depth %<input type="number" id="rdepth" value="10" step="1" title="how far below (dump) / above (spike) the 48h base"></label>
       <label>Min events<input type="number" id="rmin" value="4" title="separate events in the period (moves within 12h of each other count once)"></label>
@@ -329,6 +336,8 @@
       <label>Buy windows / day (4h limit resets you actually use)<input type="number" id="cwin" value="4"></label>
       <label>Budget per slot (gp)<input type="number" id="cbudget" value="400000000" style="width:130px"></label>
       <label>Apply price rule (,000→,505 buy / ,495 sell; round 100k ±5,505)<select id="crule"><option value="1">On</option><option value="0">Off</option></select></label>
+      <label>Volume tiers: Low below (trades/24h)<input type="number" id="cvollo" value="1000" style="width:100px"></label>
+      <label>High from (trades/24h)<input type="number" id="cvolhi" value="100000" style="width:110px"></label>
       <label>Outbid the low by % (when the buy price is "at low")<input type="number" id="coutbid" value="0.1" step="0.05" min="0" style="width:90px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
@@ -350,7 +359,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
@@ -717,10 +726,13 @@ const RISKTIP = {'above normal':'Today\'s price is far above its 60-day median (
 const riskCell = r => (r.risk && r.risk.length)
   ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}">${x}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median (normal deviation ±${r.ltv??'?'}%)">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
   : (r.vs60!=null ? `<span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '<span class="m" title="no 60-day data yet">–</span>');
+const volOk = (v, t) => t==='all' || (t==='low' ? v < S.volLo : t==='med' ? (v >= S.volLo && v < S.volHi) : v >= S.volHi);
+const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item));
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 
 // real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
-const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}`;
+const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}${heldSet().has(r.id)?' <span class="tag dumping" title="you have an open position in this item">holding</span>':''}`;
+const heldSet = () => heldIds();
 
 // ---------- flips
 function flipCalc(r, m){
@@ -744,7 +756,8 @@ function flipCalc(r, m){
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
 function renderFlips(){
-  const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value;
+  const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value,
+        tier=$('#ftier').value, minEa=parseGp($('#fminea').value)||0, bst=$('#fbuyst').value, held=heldIds(), hideHeld=$('#fheld').value==='hide';
   const minp=num('#fminp'), maxp=num('#fmaxp'), minv=num('#fminv'), roi=num('#froi'), pd=num('#fpd'),
         gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
   const rows = [];
@@ -757,13 +770,18 @@ function renderFlips(){
     if(tr && r.tr3d!=null && Math.abs(r.tr3d) > tr) continue;
     if(hit && (r.hitRate??0) < hit) continue;
     if(!riskOk(r, rk)) continue;
+    if(!volOk(vol, tier)) continue;
+    if(hideHeld && held.has(r.id)) continue;
     const cands = [];
     if(mode!=='wide'){ const c=flipCalc(r,r.typ); if(c) cands.push({...c, mode:'typ'}); }
     if(mode!=='typ'){ const c=flipCalc(r,r.wide); if(c) cands.push({...c, mode:'wide'}); }
     if(!cands.length) continue;
     const c = cands.sort((a,b)=>b.pd-a.pd)[0];
     if(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap)) continue;
-    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd});
+    if(c.net < minEa) continue;
+    if(bst==='now' && !c.now) continue;
+    if(bst==='dip' && c.now) continue;
+    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id)});
   }
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
@@ -789,7 +807,7 @@ function renderFlips(){
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
-['#fq','#fmode','#fmem','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
+['#fq','#fmode','#fmem','#ftier','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
 async function loadActive(){
@@ -818,6 +836,7 @@ function renderActive(){
   for(const r of ACTIVE.rows){
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.mem,mem)) continue;
+    if(!volOk(Math.min(r.lv24, r.hv24), $('#atier').value)) continue;
     if(r.low < minp || (maxp && r.low > maxp)) continue;
     const lowAge = r.lowT ? (now-r.lowT)/60 : 1e9, highAge = r.highT ? (now-r.highT)/60 : 1e9;
     if(age && (lowAge > age || highAge > age)) continue;
@@ -858,7 +877,7 @@ function renderActive(){
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
   ], rows, 'active', renderActive);
 }
-['#aq','#amem','#aminp','#amaxp','#amarg','#aroi','#aroimax','#avol','#aage','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
+['#aq','#amem','#atier','#aminp','#amaxp','#amarg','#aroi','#aroimax','#avol','#aage','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
 function renderSpikes(){
@@ -868,6 +887,7 @@ function renderSpikes(){
   for(const r of DATA){
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
+    if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
     if(stab && r.stability!=null && r.stability > stab) continue;
     if(stf!=='all' && r.state!==stf) continue;
     for(const kind of ['spike','dump']){
@@ -912,7 +932,7 @@ function spikeTable(el, rows){
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
   ], rows, 'spikes', renderSpikes);
 }
-['#sq','#stype','#smem','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
+['#sq','#stype','#smem','#stier','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
 
 // ---------- positions (what you bought, how to sell it, realised profit)
 // stored in localStorage 'osfsPos'; optional sync to a secret GitHub gist.
@@ -1419,6 +1439,7 @@ function renderRecurring(){
   for(const r of DATA){
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
+    if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#rtier').value)) continue;
     if(stf!=='all' && r.state!==stf) continue;
     if(r.id===13190) continue;  // bond: excluded
     const rec = EVENTS.items[String(r.id)]; if(!rec) continue;
@@ -1472,7 +1493,7 @@ function recTable(el, rows){
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
   ], rows, 'recurring', renderRecurring);
 }
-['#rq','#rtype','#rmem','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth'].forEach(s=>$(s).addEventListener('input', renderRecurring));
+['#rq','#rtype','#rmem','#rtier','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth'].forEach(s=>$(s).addEventListener('input', renderRecurring));
 
 // item page: recurring pattern panel
 function strip(labels, counts, color){
@@ -1606,11 +1627,31 @@ function drawChart(name, pts, hist, marks){
 }
 
 // ---------- settings
-function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; }
-$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
   localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
+
+// ---------- remember filter values per tab (this browser) + "Reset filters"
+const FKEY = 'osfsFilters';
+const FSECS = ['flips','active','spikes','recurring'];
+const FDEF = {};
+(function(){
+  let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
+  for(const sec of FSECS){
+    const bar = document.querySelector(`#${sec} .bar`); if(!bar) continue;
+    const fields = [...bar.querySelectorAll('input[id],select[id]')];
+    FDEF[sec] = Object.fromEntries(fields.map(f=>[f.id, f.value]));
+    for(const f of fields){ if(saved[f.id] != null) f.value = saved[f.id];
+      f.addEventListener('input', () => { const cur = JSON.parse(localStorage.getItem(FKEY)||'{}'); cur[f.id] = f.value; localStorage.setItem(FKEY, JSON.stringify(cur)); }); }
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sec sm'; b.textContent = 'Reset filters';
+    b.onclick = () => { const cur = JSON.parse(localStorage.getItem(FKEY)||'{}');
+      for(const f of fields){ f.value = FDEF[sec][f.id]; delete cur[f.id]; f.dispatchEvent(new Event('input')); }
+      localStorage.setItem(FKEY, JSON.stringify(cur)); };
+    bar.appendChild(b);
+  }
+})();
 
 // ---------- phone: collapsible filters
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
