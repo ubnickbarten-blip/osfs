@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDG Unibouw - OSFS</title>
+<script src="static/chart.umd.min.js"
+        onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';document.head.appendChild(s)"></script>
+<style>
+  :root{--bg:#14161a;--panel:#1d2026;--panel2:#242830;--line:#323743;--txt:#e6e8ec;--mut:#8b93a3;
+        --acc:#e0a526;--good:#3fb27f;--bad:#e05a5a;--blue:#5aa0e0}
+  *{box-sizing:border-box}
+  body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;align-items:center;gap:16px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:16px;margin:0;color:var(--acc)}
+  #status{color:var(--mut);flex:1}
+  nav{display:flex;gap:4px;padding:8px 16px 0;background:var(--panel);flex-wrap:wrap}
+  nav a{color:var(--mut);padding:8px 14px;border-bottom:2px solid transparent;font-size:13px;text-decoration:none}
+  nav a.on{color:var(--txt);border-color:var(--acc)}
+  main{padding:12px 16px}
+  section{display:none}section.on{display:block}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--panel);padding:10px;border-radius:6px;margin-bottom:10px}
+  .bar label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px}
+  input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:5px 7px;border-radius:4px;font-size:12px}
+  input[type=number]{width:96px}
+  button.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
+  button.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px;overflow:hidden}
+  th,td{padding:6px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+  th{background:var(--panel2);color:var(--mut);font-weight:600;cursor:pointer;position:sticky;top:0;user-select:none;z-index:1}
+  th:first-child,td:first-child{text-align:left}
+  tr:hover td{background:#262b34}
+  td a{color:var(--blue);cursor:pointer;text-decoration:none}
+  td a:hover{text-decoration:underline}
+  .g{color:var(--good)}.b{color:var(--bad)}.m{color:var(--mut)}.a{color:var(--acc)}
+  .tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;background:var(--panel2)}
+  .tag.spiking{background:#3a2f12;color:var(--acc)}.tag.dumping{background:#123a2a;color:var(--good)}
+  .wrap{max-height:calc(100vh - 230px);overflow:auto;border-radius:6px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-bottom:10px}
+  .card{background:var(--panel);padding:10px;border-radius:6px}
+  .card .k{color:var(--mut);font-size:11px}.card .v{font-size:16px;font-weight:600;margin-top:2px}
+  #chartBox{background:var(--panel);border-radius:6px;padding:10px;height:440px}
+  .hint{color:var(--mut);font-size:12px;margin:6px 0 10px}
+  .count{color:var(--mut);margin-left:auto}
+  .fresh{color:var(--good)}.stale{color:var(--bad)}
+  .wrap.half{max-height:calc(50vh - 120px);min-height:120px;margin-bottom:6px}
+  h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
+  .ftoggle{display:none}
+  td:first-child,th:first-child{position:sticky;left:0;z-index:2}
+  td:first-child{background:var(--panel)} th:first-child{background:var(--panel2);z-index:3}
+  tr:hover td:first-child{background:#262b34}
+  @media (max-width: 760px){
+    body{font-size:12px}
+    header{padding:8px 10px;gap:8px}
+    header h1{font-size:14px;width:100%}
+    #status{font-size:11px;flex-basis:100%;order:3}
+    header .btn{padding:5px 9px;font-size:12px}
+    nav{padding:4px 6px 0;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+    nav a{padding:10px 10px;font-size:12px}
+    main{padding:8px}
+    .ftoggle{display:block;width:100%;margin-bottom:8px;text-align:left}
+    .bar{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .bar.collapsed{display:none}
+    .bar label{font-size:10px}
+    .bar input,.bar select{width:100%;font-size:14px;padding:7px}
+    .bar input[type=number]{width:100%}
+    .bar .count{grid-column:1/-1;margin:0}
+    .hint{font-size:11px}
+    th,td{padding:7px 6px;font-size:12px}
+    .wrap{max-height:calc(100vh - 150px)}
+    .wrap.half{max-height:60vh}
+    body:not(.allcols) .opt{display:none}
+    .cards{grid-template-columns:repeat(2,1fr);gap:6px}
+    .card{padding:8px}.card .v{font-size:14px}
+    #chartBox{height:320px;padding:6px}
+    #lq{width:100% !important}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>OSFS · OSRS GE Flip Scanner</h1>
+  <span id="status">loading…</span>
+  <button class="btn sec" id="btnReload">Reload data</button>
+  <button class="btn" id="btnRescan">Rescan now</button>
+</header>
+<nav>
+  <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
+  <a href="#active" data-tab="active">Active flips (live)</a>
+  <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
+  <a href="#lookup" data-tab="lookup">Item lookup</a>
+  <a href="#settings" data-tab="settings">Settings</a>
+</nav>
+<main>
+  <!-- FLIPS -->
+  <section id="flips">
+    <div class="bar">
+      <label>Search<input id="fq" placeholder="item name"></label>
+      <label>Mode<select id="fmode">
+        <option value="best">Best of both</option>
+        <option value="typ">Typical (3d 25/75%)</option>
+        <option value="wide">Wide spread (7d 20/80%)</option></select></label>
+      <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Min price<input type="number" id="fminp" value="0"></label>
+      <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
+      <label>Min vol/24h<input type="number" id="fminv" value="50"></label>
+      <label>Min ROI %<input type="number" id="froi" value="1.5" step="0.1"></label>
+      <label>Min profit/day<input type="number" id="fpd" value="0"></label>
+      <label>Max gap % (now vs buy)<input type="number" id="fgap" value="2" step="0.5"></label>
+      <label>Max |trend 3d| %<input type="number" id="ftr" value="6" step="0.5"></label>
+      <label>Min daily hit %<input type="number" id="fhit" value="0"></label>
+      <span class="count" id="fcount"></span>
+    </div>
+    <div class="hint">Buy/sell = price levels from hourly averages. Fills/day = min(buy limit × windows/day, volume share × volume traded at those prices, budget ÷ buy). Click a name for its chart; Shift/Ctrl/middle-click opens it in a new browser tab.</div>
+    <div class="wrap"><table id="tflips"></table></div>
+  </section>
+
+  <!-- ACTIVE -->
+  <section id="active">
+    <div class="bar">
+      <label>Search<input id="aq" placeholder="item name"></label>
+      <label>Members<select id="amem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Min price<input type="number" id="aminp" value="1000"></label>
+      <label>Max price<input type="number" id="amaxp" value="0" title="0 = no max"></label>
+      <label>Min margin (gp)<input type="number" id="amarg" value="1"></label>
+      <label>Min ROI %<input type="number" id="aroi" value="0.5" step="0.1"></label>
+      <label>Max ROI %<input type="number" id="aroimax" value="15" step="1" title="hide manipulated / stale spreads"></label>
+      <label>Min vol 1h<input type="number" id="avol" value="20" title="lower of insta-buy / insta-sell volume in the last hour"></label>
+      <label>Max trade age (min)<input type="number" id="aage" value="10" title="both last insta-buy and insta-sell must be this fresh"></label>
+      <label>Min potential/4h<input type="number" id="apot" value="0"></label>
+      <label>Auto-refresh<select id="aref"><option value="0">Off</option><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">2 min</option></select></label>
+      <button class="btn sec" id="anow">Refresh</button>
+      <span class="count" id="acount"></span>
+    </div>
+    <div class="hint">Live margins for <b>all</b> traded items (not limited by the scan pool). Buy = insta-sell + 1, Sell = insta-buy − 1, after GE tax. Qty/4h = min(buy limit, budget ÷ buy, volume share × 4 × last-hour volume). Δ1h = margin now vs the last-hour average margin (negative = margin is shrinking).</div>
+    <div class="wrap"><table id="tactive"></table></div>
+  </section>
+
+  <!-- SPIKES -->
+  <section id="spikes">
+    <div class="bar">
+      <label>Search<input id="sq" placeholder="item name"></label>
+      <label>Type<select id="stype"><option value="both">Spikes + dumps</option><option value="spike">Spikes (buy base, sell spike)</option><option value="dump">Dumps (bid dump, sell base)</option></select></label>
+      <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Min event days<input type="number" id="sdays" value="3"></label>
+      <label>Min ROI %<input type="number" id="sroi" value="5" step="0.5"></label>
+      <label>Max base drift %<input type="number" id="sstab" value="25" title="max/min of daily medians over the window"></label>
+      <label>Max hours since last<input type="number" id="slast" value="0" title="0 = any"></label>
+      <label>State<select id="sstate"><option value="all">Any</option><option value="normal">At base (buyable)</option><option value="spiking">Spiking now</option><option value="dumping">Dumping now</option></select></label>
+      <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
+      <span class="count" id="scount"></span>
+    </div>
+    <div class="hint">An event only counts if it is short and the price returns to its 48h base within 12h, so pumps and crashes (level shifts) are excluded. Qty = your volume share × typical volume per event hour × ~3 hours (min 1), capped by buy limit and budget. Est/event = qty × profit/ea.</div>
+    <h3 class="sub">High volume <span class="m" id="shcount"></span></h3>
+    <div class="wrap half"><table id="tspikesHi"></table></div>
+    <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
+    <div class="wrap half"><table id="tspikesLo"></table></div>
+  </section>
+
+  <!-- LOOKUP -->
+  <section id="lookup">
+    <div class="bar">
+      <label>Item<input id="lq" list="itemlist" placeholder="type an item name" style="width:280px"></label>
+      <datalist id="itemlist"></datalist>
+      <label>Data<select id="lstep">
+        <option value="5m">5 min (≈30 h)</option>
+        <option value="1h" selected>1 hour (≈15 d)</option>
+        <option value="6h">6 hours (≈90 d)</option>
+        <option value="24h">24 hours (≈1 y)</option>
+        <option value="hist">GE guide price history (all)</option></select></label>
+      <label>Show last<select id="lrange">
+        <option value="0">All loaded</option><option value="6">6 hours</option><option value="24">24 hours</option>
+        <option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option>
+        <option value="2160">90 days</option><option value="8760">1 year</option></select></label>
+      <button class="btn" id="lgo">Show</button>
+    </div>
+    <div class="cards" id="lcards"></div>
+    <div id="chartBox"><canvas id="chart"></canvas></div>
+    <div class="cards" id="lstats" style="margin-top:10px"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settings">
+    <div class="bar">
+      <label>Volume share % (your share of volume at your prices)<input type="number" id="cshare" value="10" step="1"></label>
+      <label>Buy windows / day (4h limit resets you actually use)<input type="number" id="cwin" value="4"></label>
+      <label>Budget per slot (gp)<input type="number" id="cbudget" value="400000000" style="width:130px"></label>
+      <label>Apply price rule (,000→,505 buy / ,495 sell; round 100k ±5,505)<select id="crule"><option value="1">On</option><option value="0">Off</option></select></label>
+      <label>Phone: show all table columns<select id="callcols"><option value="0">No (compact)</option><option value="1">Yes</option></select></label>
+      <button class="btn" id="csave">Save</button>
+    </div>
+    <div class="hint" id="cinfo"></div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+document.body.classList.toggle('allcols', !!S.allcols);
+const TABS = ['flips','active','spikes','lookup','settings'];
+let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
+let currentItem = null;
+const sortState = {flips:{k:'pd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}};
+
+// ---------- utils
+const fmt = n => n==null||isNaN(n) ? '–' : Math.round(n).toLocaleString('en-US');
+const short = n => { if(n==null||isNaN(n)) return '–'; const a=Math.abs(n);
+  return a>=1e9?(n/1e9).toFixed(2)+'b':a>=1e6?(n/1e6).toFixed(2)+'m':a>=1e4?(n/1e3).toFixed(1)+'k':Math.round(n).toString(); };
+const pctf = (n,d=1) => n==null||isNaN(n) ? '–' : n.toFixed(d)+'%';
+const cls = n => n>0?'g':n<0?'b':'';
+const tax = (p,id) => (id===13190||p<50) ? 0 : Math.min(Math.floor(p*0.02), 5e6);
+function ruleBuy(p){ if(!S.rule) return p; if(p%100000===0) return p+5505; if(p%1000===0) return p+505; return p; }
+function ruleSell(p){ if(!S.rule) return p; if(p%100000===0) return p-5505; if(p%1000===0) return p-505; return p; }
+const memOk = (mem,v) => v==='all' || (v==='p2p'?mem:!mem);
+const ago = m => m==null?'–':m<60?m+'m':Math.round(m/60)+'h';
+const hrs = a => (a||[]).map(h=>String(h).padStart(2,'0')).join(', ') || '–';
+const num = id => parseFloat($(id).value)||0;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function j(url, opt){ const r = await fetch(url, opt); if(!r.ok) throw new Error(url+' '+r.status); return r.json(); }
+
+// ---------- data layer
+// server mode: own backend (api/...). static mode (GitHub Pages etc.): data/*.json from the scheduled scan,
+// live data straight from the Wiki API (it allows browser requests from other sites).
+const WIKI = 'https://prices.runescape.wiki/api/v1/osrs/', WG = 'https://api.weirdgloop.org/exchange/history/osrs/';
+let MODE = 'server';
+const _cache = {};
+async function cj(url, ttlSec){ const c = _cache[url]; if(c && Date.now()-c.t < ttlSec*1000) return c.d;
+  const d = await j(url); _cache[url] = {t:Date.now(), d}; return d; }
+async function detectMode(){
+  try{ const r = await fetch('api/status', {cache:'no-store'});
+       if(r.ok && (r.headers.get('content-type')||'').includes('json')){ MODE='server'; return; } }catch(e){}
+  MODE = 'static';
+}
+async function staticActive(){
+  const [map, lat, m5, h1, d24] = await Promise.all([cj(WIKI+'mapping',21600), j(WIKI+'latest'), cj(WIKI+'5m',30), cj(WIKI+'1h',120), cj(WIKI+'24h',300)]);
+  const L=lat.data, A5=m5.data, A1=h1.data, D=d24.data, rows=[];
+  for(const m of map){ const k=String(m.id), l=L[k]; if(!l||!l.low||!l.high) continue;
+    const a5=A5[k]||{}, a1=A1[k]||{}, a24=D[k]||{}; if(!A1[k] && !D[k]) continue;
+    rows.push([m.id,m.name,m.members?1:0,m.limit??null,l.low,l.lowTime,l.high,l.highTime,
+      a5.avgLowPrice??null,a5.lowPriceVolume||0,a5.avgHighPrice??null,a5.highPriceVolume||0,
+      a1.avgLowPrice??null,a1.lowPriceVolume||0,a1.avgHighPrice??null,a1.highPriceVolume||0,a24.lowPriceVolume||0,a24.highPriceVolume||0]); }
+  return {t:Date.now()/1000, cols:['id','name','mem','limit','low','lowT','high','highT','l5','lv5','h5','hv5','l1','lv1','h1','hv1','lv24','hv24'], rows};
+}
+async function staticItem(id){
+  const [map, lat, d24] = await Promise.all([cj(WIKI+'mapping',21600), j(WIKI+'latest?id='+id), cj(WIKI+'24h',300)]);
+  const meta = map.find(m=>m.id===id); if(!meta) throw new Error('unknown item');
+  return {meta, latest:(lat.data||{})[String(id)]||null, day24:d24.data[String(id)]||null, scan: DATA.find(r=>r.id===id)||null};
+}
+const API = {
+  status: () => MODE==='server' ? j('api/status') : j('data/status.json?'+Date.now()),
+  scan:   () => MODE==='server' ? j('api/scan')   : j('data/scan.json?'+Date.now()),
+  items:  async () => MODE==='server' ? j('api/items') : (await cj(WIKI+'mapping',21600)).map(m=>({id:m.id,name:m.name,limit:m.limit,members:m.members})),
+  active: () => MODE==='server' ? j('api/active') : staticActive(),
+  item:   id => MODE==='server' ? j('api/item/'+id) : staticItem(id),
+  ts:     (id,step) => MODE==='server' ? j(`api/timeseries/${id}?timestep=${step}`) : cj(`${WIKI}timeseries?timestep=${step}&id=${id}`,60).then(x=>x.data),
+  hist:   id => MODE==='server' ? j(`api/history/${id}?span=all`) : cj(`${WG}all?id=${id}`,3600).then(x=>x[String(id)]||[]),
+};
+
+// ---------- browser-tab titles
+// Item pages: "VDG Unibouw - IM" (initials). Other pages: first open tab "OSFS", extra tabs 1, 2, 3 ...
+function initials(name){
+  return name.replace(/\(.*?\)/g,' ').split(/[\s\-]+/).map(w=>w.replace(/[^A-Za-z0-9]/g,''))
+    .filter(Boolean).map(w=>/^\d+$/.test(w)?w:w[0].toUpperCase()).join('') || name.slice(0,3).toUpperCase();
+}
+const TAB_REG = 'osfsTabs';
+const SID = sessionStorage.getItem('osfsSid') || (Math.random().toString(36).slice(2));
+sessionStorage.setItem('osfsSid', SID);
+let tabNum = 0;
+function readReg(){ const r = JSON.parse(localStorage.getItem(TAB_REG)||'{}'); const now = Date.now();
+  for(const k in r) if(now - r[k].ts > 15000) delete r[k]; return r; }
+function claimTabNum(){
+  const r = readReg();
+  let mine = Object.keys(r).find(k => r[k].sid === SID);
+  if(mine === undefined){ let n = 0; while(r[n]) n++; mine = String(n); }
+  tabNum = +mine; r[mine] = {sid:SID, ts:Date.now()}; localStorage.setItem(TAB_REG, JSON.stringify(r));
+}
+claimTabNum();
+setInterval(claimTabNum, 5000);
+window.addEventListener('pagehide', () => { const r = readReg(); if(r[tabNum] && r[tabNum].sid===SID){ delete r[tabNum]; localStorage.setItem(TAB_REG, JSON.stringify(r)); } });
+function setTitle(){
+  const route = parseRoute();
+  const it = route.tab==='lookup' && route.id ? ID2ITEM[route.id] : null;
+  document.title = 'VDG Unibouw - ' + (it ? initials(it.name) : (tabNum===0 ? 'OSFS' : tabNum));
+}
+
+// ---------- routing (hash based, works with back/forward and new tabs)
+// #flips | #active | #spikes | #settings | #lookup/<id>/<step>/<range>
+function parseRoute(){
+  const [tab, id, step, range] = location.hash.replace(/^#/,'').split('/');
+  return {tab: TABS.includes(tab) ? tab : 'flips', id: +id || null, step: step || null, range: range || null};
+}
+function go(hash){ if(location.hash !== hash) location.hash = hash; else route(); }
+const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}`;
+window.addEventListener('hashchange', route);
+
+function activateTab(t){
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on', a.dataset.tab===t));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===t));
+}
+async function route(){
+  const r = parseRoute();
+  activateTab(r.tab);
+  if(r.tab === 'lookup'){
+    if(r.id){
+      if(r.step) $('#lstep').value = r.step;
+      if(r.range) $('#lrange').value = r.range;
+      if(ID2ITEM[r.id]) $('#lq').value = ID2ITEM[r.id].name;
+      currentItem = r.id;
+      showItem(r.id);
+    } else if(currentItem){ history.replaceState(null,'',itemHref(currentItem)); return route(); }
+  }
+  if(r.tab === 'active') startActive(); else stopActive();
+  setTitle();
+}
+// nav: plain links, so Shift/Ctrl/middle-click open a new tab natively
+document.querySelectorAll('nav a').forEach(a => a.addEventListener('click', e => {
+  if(a.dataset.tab==='lookup' && currentItem && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.button===0){ e.preventDefault(); go(itemHref(currentItem)); }
+}));
+
+// ---------- status / data
+async function loadStatus(){
+  try{ const s = await API.status();
+    const t = s.scanned_at ? new Date(s.scanned_at*1000).toLocaleTimeString() : 'never';
+    const cap = s.pool_size_cfg > 0 ? `cap ${s.pool_size_cfg}+spread` : 'no cap';
+    $('#status').textContent = `Last scan ${t} · ${s.analysed} analysed / ${s.pool} scanned / ${s.eligible} eligible (${cap}) · ${s.duration??'–'}s` +
+      (s.running?' · scanning…':'') + (s.error?' · ERROR: '+s.error:'') + (s.mock?' · MOCK DATA':'') +
+      (MODE==='static' ? ` · scanned hourly by GitHub Actions` : ` · auto every ${s.interval_min} min`);
+    $('#cinfo').innerHTML = `Display timezone: ${s.tz} · spike/dump threshold ±${Math.round(s.spike_pct*100)}% · eligible = items with ≥${s.min_volume} trades/24h on both sides, traded in the last 12h · API calls since start: ${s.api_calls}<br>
+      Browser tab number: ${tabNum===0?'OSFS (main)':tabNum}`;
+    return s;
+  }catch(e){ $('#status').textContent = 'backend unreachable: '+e.message; }
+}
+async function loadData(){ const d = await API.scan(); DATA = d.results||[]; renderFlips(); renderSpikes(); }
+async function loadItems(){
+  ITEMS = await API.items(); NAME2ID = {}; ID2ITEM = {};
+  const frag = document.createDocumentFragment();
+  ITEMS.forEach(i => { NAME2ID[i.name.toLowerCase()] = i.id; ID2ITEM[i.id] = i; const o=document.createElement('option'); o.value=i.name; frag.appendChild(o); });
+  $('#itemlist').innerHTML = ''; $('#itemlist').appendChild(frag);
+}
+$('#btnReload').onclick = async () => { await loadStatus(); await loadData(); if(parseRoute().tab==='active') loadActive(); };
+$('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $('#status').textContent='scan started…';
+  const poll = setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running){ clearInterval(poll); loadData(); } }, 3000); };
+
+// ---------- table helper
+function table(el, cols, rows, key, rerender){
+  const st = sortState[key];
+  rows.sort((a,b)=>{ const x=a[st.k], y=b[st.k];
+    if(typeof x==='string'||typeof y==='string') return st.d*String(x??'').localeCompare(String(y??''));
+    return st.d*((x??-Infinity)-(y??-Infinity)); });
+  let h = '<thead><tr>' + cols.map(c=>`<th data-k="${c.k}" title="${c.t||''}"${c.opt?' class="opt"':''}>${c.h}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('') + '</tr></thead><tbody>';
+  for(const r of rows.slice(0,400)) h += '<tr>' + cols.map(c=>`<td${c.opt?' class="opt"':''}>${c.f?c.f(r):(r[c.k]??'–')}</td>`).join('') + '</tr>';
+  el.innerHTML = h + '</tbody>';
+  el.querySelectorAll('th').forEach(th => th.onclick = () => { const k=th.dataset.k;
+    sortState[key] = {k, d: st.k===k ? -st.d : -1}; rerender(); });
+}
+// real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
+const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}`;
+
+// ---------- flips
+function flipCalc(r, m){
+  if(!m || m.net<=0) return null;
+  const lim = r.limit ? r.limit*S.windows : Infinity;
+  const fills = Math.max(0, Math.floor(Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/m.buy)));
+  const buy = ruleBuy(m.buy), sell = ruleSell(m.sell);
+  const net = sell - tax(sell, r.id) - buy;
+  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, gap: r.low ? (r.low-m.buy)/m.buy*100 : null};
+}
+function renderFlips(){
+  const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value;
+  const minp=num('#fminp'), maxp=num('#fmaxp'), minv=num('#fminv'), roi=num('#froi'), pd=num('#fpd'),
+        gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
+  const rows = [];
+  for(const r of DATA){
+    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(!memOk(r.members,mem)) continue;
+    const vol = Math.min(r.volHigh24, r.volLow24);
+    if(vol < minv) continue;
+    if(r.low < minp || (maxp && r.low > maxp)) continue;
+    if(tr && r.tr3d!=null && Math.abs(r.tr3d) > tr) continue;
+    if(hit && (r.hitRate??0) < hit) continue;
+    const cands = [];
+    if(mode!=='wide'){ const c=flipCalc(r,r.typ); if(c) cands.push({...c, mode:'typ'}); }
+    if(mode!=='typ'){ const c=flipCalc(r,r.wide); if(c) cands.push({...c, mode:'wide'}); }
+    if(!cands.length) continue;
+    const c = cands.sort((a,b)=>b.pd-a.pd)[0];
+    if(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap)) continue;
+    rows.push({...r, ...c, vol, score:c.pd});
+  }
+  $('#fcount').textContent = rows.length + ' items';
+  table($('#tflips'), [
+    {k:'name',h:'Item',f:nameCell},
+    {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'typical':'wide'},
+    {opt:1,k:'low',h:'Insta-sell / buy now',f:r=>`${fmt(r.low)} / ${fmt(r.high)} <span class="m">(${ago(r.lowAge)})</span>`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
+    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
+    {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
+    {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
+    {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
+    {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
+    {k:'gap',h:'Gap now',t:'insta-sell now vs your buy level; negative = cheaper than your buy',f:r=>`<span class="${r.gap<=0?'g':''}">${pctf(r.gap)}</span>`},
+    {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
+    {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
+    {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
+    {opt:1,k:'buyHours',h:'Buy hrs',t:'cheapest local hours',f:r=>hrs(r.buyHours)},
+    {opt:1,k:'sellHours',h:'Sell hrs',t:'priciest local hours',f:r=>hrs(r.sellHours)},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
+  ], rows, 'flips', renderFlips);
+}
+['#fq','#fmode','#fmem','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
+
+// ---------- active flips (live, all items)
+async function loadActive(){
+  try{
+    const d = await API.active();
+    const c = d.cols;
+    ACTIVE = {t:d.t, rows: d.rows.map(a => Object.fromEntries(c.map((k,i)=>[k,a[i]])))};
+    renderActive();
+  }catch(e){ $('#acount').textContent = 'error: '+e.message; }
+}
+function startActive(){
+  stopActive();
+  if(!ACTIVE || Date.now()/1000 - ACTIVE.t > 20) loadActive(); else renderActive();
+  const sec = +$('#aref').value;
+  if(sec) activeTimer = setInterval(()=>{ if(!document.hidden) loadActive(); }, sec*1000);
+}
+function stopActive(){ if(activeTimer){ clearInterval(activeTimer); activeTimer = null; } }
+$('#aref').addEventListener('change', () => { if(parseRoute().tab==='active') startActive(); });
+$('#anow').onclick = loadActive;
+
+function renderActive(){
+  if(!ACTIVE) return;
+  const q=$('#aq').value.toLowerCase(), mem=$('#amem').value, minp=num('#aminp'), maxp=num('#amaxp'),
+        marg=num('#amarg'), roi=num('#aroi'), roimax=num('#aroimax'), vol=num('#avol'), age=num('#aage'), pot=num('#apot');
+  const now = Date.now()/1000, rows = [];
+  for(const r of ACTIVE.rows){
+    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(!memOk(r.mem,mem)) continue;
+    if(r.low < minp || (maxp && r.low > maxp)) continue;
+    const lowAge = r.lowT ? (now-r.lowT)/60 : 1e9, highAge = r.highT ? (now-r.highT)/60 : 1e9;
+    if(age && (lowAge > age || highAge > age)) continue;
+    const v1 = Math.min(r.lv1, r.hv1);
+    if(v1 < vol) continue;
+    const buy = ruleBuy(r.low + 1), sell = ruleSell(r.high - 1);
+    const net = sell - tax(sell, r.id) - buy;
+    if(net < marg) continue;
+    const rr = net/buy*100;
+    if(rr < roi || (roimax && rr > roimax)) continue;
+    const qty = Math.max(0, Math.floor(Math.min(r.limit || Infinity, S.budget/buy, S.share/100*4*v1)));
+    const potential = qty*net;
+    if(potential < pot) continue;
+    const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
+    rows.push({id:r.id, name:r.name, members:!!r.mem, low:r.low, high:r.high, lowAge, highAge, buy, sell, net, roi:rr,
+               v5:Math.min(r.lv5,r.hv5), lv5:r.lv5, hv5:r.hv5, v1, lv1:r.lv1, hv1:r.hv1, l1:r.l1, h1:r.h1,
+               d1: avgNet1!=null ? net-avgNet1 : null, limit:r.limit, qty, pot:potential, cap:qty*buy, v24:Math.min(r.lv24,r.hv24)});
+  }
+  const ageS = Math.round(now - ACTIVE.t);
+  $('#acount').innerHTML = `${rows.length} items · data ${ageS}s old`;
+  const fr = m => `<span class="${m<=5?'fresh':m>30?'stale':''}">${m<1?'<1m':Math.round(m)+'m'}</span>`;
+  table($('#tactive'), [
+    {k:'name',h:'Item',f:nameCell},
+    {opt:1,k:'low',h:'Insta-sell',f:r=>`${fmt(r.low)} ${fr(r.lowAge)}`},
+    {opt:1,k:'high',h:'Insta-buy',f:r=>`${fmt(r.high)} ${fr(r.highAge)}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
+    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'net',h:'Margin',t:'after GE tax',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
+    {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
+    {k:'d1',h:'Δ1h',t:'margin now minus last-hour average margin',f:r=>`<span class="${cls(r.d1)}">${r.d1==null?'–':fmt(r.d1)}</span>`},
+    {opt:1,k:'v5',h:'Vol 5m',t:'insta-sell / insta-buy volume last 5 min',f:r=>`${short(r.lv5)} / ${short(r.hv5)}`},
+    {k:'v1',h:'Vol 1h',t:'insta-sell / insta-buy volume last hour',f:r=>`${short(r.lv1)} / ${short(r.hv1)}`},
+    {opt:1,k:'l1',h:'Avg 1h',t:'avg insta-sell / insta-buy last hour',f:r=>`${short(r.l1)} / ${short(r.h1)}`},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {k:'qty',h:'Qty/4h',f:r=>fmt(r.qty)},
+    {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
+    {k:'pot',h:'Potential/4h',f:r=>`<b class="g">${short(r.pot)}</b>`},
+    {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
+  ], rows, 'active', renderActive);
+}
+['#aq','#amem','#aminp','#amaxp','#amarg','#aroi','#aroimax','#avol','#aage','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
+
+// ---------- spikes / dumps
+function renderSpikes(){
+  const q=$('#sq').value.toLowerCase(), type=$('#stype').value, mem=$('#smem').value, days=num('#sdays'),
+        roi=num('#sroi'), stab=num('#sstab'), last=num('#slast'), stf=$('#sstate').value;
+  const rows=[];
+  for(const r of DATA){
+    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(!memOk(r.members,mem)) continue;
+    if(stab && r.stability!=null && r.stability > stab) continue;
+    if(stf!=='all' && r.state!==stf) continue;
+    for(const kind of ['spike','dump']){
+      if(type!=='both' && type!==kind) continue;
+      const e = r[kind]; if(!e || !e.events || e.days < days) continue;
+      const bid = ruleBuy(e.bid), lst = ruleSell(e.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
+      if(eroi < roi || net<=0) continue;
+      if(last && e.lastH > last) continue;
+      const lim = r.limit ? r.limit*S.windows : Infinity;
+      const qty = Math.max(0, Math.floor(Math.min(lim, Math.max(1, S.share/100*e.vol*3), S.budget/bid)));
+      rows.push({...r, kind, events:e.events, days:e.days, ratio:e.ratio, evol:e.vol, lastH:e.lastH,
+                 bid, lst, net, eroi, qty, est: qty*net, score: e.days*qty*net, v24: Math.min(r.volHigh24, r.volLow24)});
+    }
+  }
+  const th = num('#svolth');
+  const hi = rows.filter(r => r.v24 >= th), lo = rows.filter(r => r.v24 < th);
+  $('#scount').textContent = rows.length + ' setups';
+  $('#shcount').textContent = `(${hi.length} · ≥ ${fmt(th)} trades/24h)`;
+  $('#slcount').textContent = `(${lo.length} · < ${fmt(th)} trades/24h)`;
+  spikeTable($('#tspikesHi'), hi);
+  spikeTable($('#tspikesLo'), lo);
+}
+function spikeTable(el, rows){
+  table(el, [
+    {k:'name',h:'Item',f:nameCell},
+    {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
+    {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
+    {opt:1,k:'low',h:'Insta-sell / buy',f:r=>`${fmt(r.low)} / ${fmt(r.high)}`},
+    {opt:1,k:'base',h:'Base 48h',f:r=>fmt(r.base)},
+    {k:'bid',h:'Bid',f:r=>`<b>${fmt(r.bid)}</b>`},
+    {k:'lst',h:'List',f:r=>`<b>${fmt(r.lst)}</b>`},
+    {k:'net',h:'Profit/ea',f:r=>`<span class="g">${fmt(r.net)}</span>`},
+    {k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
+    {k:'days',h:'Days (15)',t:'distinct days with an event in the window',f:r=>`${r.days} <span class="m">(${r.events}×)</span>`},
+    {opt:1,k:'ratio',h:'Typical move',f:r=>pctf((r.ratio-1)*100)},
+    {opt:1,k:'evol',h:'Vol/event hr',t:'typical market volume in a spike/dump hour',f:r=>short(r.evol)},
+    {k:'lastH',h:'Last',f:r=>r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
+    {k:'qty',h:'Qty',f:r=>fmt(r.qty)},
+    {k:'est',h:'Est/event',f:r=>`<b class="g">${short(r.est)}</b>`},
+    {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
+    {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+  ], rows, 'spikes', renderSpikes);
+}
+['#sq','#stype','#smem','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
+
+// ---------- lookup
+function lookupFromControls(){ const id = NAME2ID[$('#lq').value.trim().toLowerCase()]; if(id) go(itemHref(id)); }
+$('#lgo').onclick = lookupFromControls;
+$('#lq').addEventListener('change', lookupFromControls);
+$('#lstep').addEventListener('change', lookupFromControls);
+$('#lrange').addEventListener('change', lookupFromControls);
+
+function card(k,v,c=''){ return `<div class="card"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`; }
+
+async function showItem(id){
+  const step = $('#lstep').value, range = +$('#lrange').value;
+  let info;
+  try{ info = await API.item(id); }catch(e){ $('#lcards').innerHTML = card('Error', e.message); return; }
+  const l = info.latest||{}, d = info.day24||{}, m = info.meta, sc = info.scan;
+  $('#lq').value = m.name; setTitle();
+  const now = Date.now()/1000;
+  const net = (l.high && l.low) ? l.high - tax(l.high,id) - l.low : null;
+  let cards = card('Insta-sell (low)', fmt(l.low)+` <span class="m" style="font-size:11px">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span>`) +
+    card('Insta-buy (high)', fmt(l.high)+` <span class="m" style="font-size:11px">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span>`) +
+    card('Margin after tax', fmt(net), cls(net)) +
+    card('ROI', l.low?pctf(net/l.low*100,2):'–') +
+    card('Buy limit / 4h', m.limit??'?') +
+    card('Vol 24h (buy / sell)', `${short(d.highPriceVolume)} / ${short(d.lowPriceVolume)}`) +
+    card('Avg 24h (low / high)', `${short(d.avgLowPrice)} / ${short(d.avgHighPrice)}`) +
+    card('High alch', fmt(m.highalch));
+  if(sc){
+    cards += card('Trend 3d / window', `${pctf(sc.tr3d)} / ${pctf(sc.trWin)}`) +
+      card('Cheapest / priciest hrs', `${hrs(sc.buyHours)} → ${hrs(sc.sellHours)}`) +
+      card('Typical buy → sell', sc.typ?`${short(sc.typ.buy)} → ${short(sc.typ.sell)}`:'–') +
+      card('Wide buy → sell', sc.wide?`${short(sc.wide.buy)} → ${short(sc.wide.sell)}`:'–') +
+      card('Spikes / dumps (days)', `${sc.spike.days||0} / ${sc.dump.days||0}`) +
+      card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`);
+  }
+  $('#lcards').innerHTML = cards;
+
+  let pts = [];
+  try{
+    if(step==='hist'){
+      const h = await API.hist(id);
+      pts = h.map(x=>({t:x.timestamp, lo:x.price, hi:null, v:x.volume}));
+    } else {
+      const ts = await API.ts(id, step);
+      pts = ts.map(x=>({t:x.timestamp*1000, lo:x.avgLowPrice, hi:x.avgHighPrice, v:(x.lowPriceVolume||0)+(x.highPriceVolume||0)}));
+    }
+  }catch(e){ $('#lstats').innerHTML = card('Chart data error', e.message); return; }
+  if(range) { const cut = Date.now() - range*3600*1000; pts = pts.filter(p=>p.t>=cut); }
+  drawChart(m.name, pts, step==='hist');
+
+  const lows = pts.map(p=>p.lo).filter(Boolean), highs = pts.map(p=>p.hi).filter(Boolean);
+  const all = lows.concat(highs);
+  if(all.length){
+    const avg = a => a.reduce((s,x)=>s+x,0)/a.length;
+    $('#lstats').innerHTML = card('Range min', fmt(Math.min(...all))) + card('Range max', fmt(Math.max(...all))) +
+      card(step==='hist'?'Avg price':'Avg insta-sell', fmt(avg(lows))) + (highs.length?card('Avg insta-buy', fmt(avg(highs))):'') +
+      card('Points', pts.length) + card('Total volume', short(pts.reduce((s,p)=>s+(p.v||0),0)));
+  } else $('#lstats').innerHTML = card('No data in range','–');
+}
+
+function drawChart(name, pts, hist){
+  if(typeof Chart==='undefined'){ $('#chartBox').innerHTML='Chart.js failed to load (see README: put chart.umd.min.js in static/)'; return; }
+  const spanMs = pts.length ? pts[pts.length-1].t - pts[0].t : 0;
+  const tick = v => { const d=new Date(v); return spanMs > 3*86400e3 ? d.toLocaleDateString(undefined,{day:'2-digit',month:'2-digit',year: spanMs>300*86400e3?'2-digit':undefined})
+    : d.toLocaleString(undefined,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); };
+  const ds = [
+    {label: hist?'GE guide price':'Insta-sell (low)', data: pts.filter(p=>p.lo).map(p=>({x:p.t,y:p.lo})), borderColor:'#3fb27f', backgroundColor:'#3fb27f', pointRadius:0, borderWidth:1.5, yAxisID:'y', type:'line', spanGaps:true},
+  ];
+  if(!hist) ds.push({label:'Insta-buy (high)', data: pts.filter(p=>p.hi).map(p=>({x:p.t,y:p.hi})), borderColor:'#e0a526', backgroundColor:'#e0a526', pointRadius:0, borderWidth:1.5, yAxisID:'y', type:'line', spanGaps:true});
+  ds.push({label:'Volume', data: pts.map(p=>({x:p.t,y:p.v})), backgroundColor:'rgba(90,160,224,.25)', yAxisID:'y1', type:'bar', barPercentage:1, categoryPercentage:1});
+  if(chart) chart.destroy();
+  chart = new Chart($('#chart'), {
+    data:{datasets:ds},
+    options:{responsive:true, maintainAspectRatio:false, animation:false, parsing:false, interaction:{mode:'nearest',axis:'x',intersect:false},
+      plugins:{legend:{labels:{color:'#e6e8ec'}}, title:{display:true,text:name,color:'#e6e8ec'},
+        tooltip:{callbacks:{title:it=>new Date(it[0].parsed.x).toLocaleString(), label:it=>`${it.dataset.label}: ${fmt(it.parsed.y)}`}}},
+      scales:{
+        x:{type:'linear', offset:false, min: pts.length?pts[0].t:undefined, max: pts.length?pts[pts.length-1].t:undefined,
+           ticks:{color:'#8b93a3', callback:tick, maxTicksLimit:10}, grid:{color:'#2a2f38'}},
+        y:{position:'left', ticks:{color:'#8b93a3', callback:v=>short(v)}, grid:{color:'#2a2f38'}},
+        y1:{position:'right', ticks:{color:'#5aa0e0', callback:v=>short(v)}, grid:{display:false}, beginAtZero:true}
+      }}
+  });
+}
+
+// ---------- settings
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value=String(S.allcols||0); }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.allcols=+$('#callcols').value; document.body.classList.toggle('allcols', !!S.allcols);
+  localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive();
+  $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
+
+// ---------- phone: collapsible filters
+const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
+document.querySelectorAll('section .bar').forEach(bar => {
+  const b = document.createElement('button');
+  b.className = 'btn sec ftoggle'; b.type = 'button';
+  const label = () => b.textContent = (bar.classList.contains('collapsed') ? 'Show filters ▾' : 'Hide filters ▴');
+  if(isPhone() && bar.parentElement.id !== 'lookup' && bar.parentElement.id !== 'settings') bar.classList.add('collapsed');
+  b.onclick = () => { bar.classList.toggle('collapsed'); label(); };
+  label(); bar.parentElement.insertBefore(b, bar);
+});
+
+// ---------- boot
+(async () => {
+  fillSettings();
+  activateTab(parseRoute().tab); setTitle();
+  await detectMode();
+  if(MODE==='static') $('#btnRescan').style.display='none';
+  await loadStatus();
+  const res = await Promise.allSettled([loadItems(), loadData()]);
+  res.filter(r=>r.status==='rejected').forEach(r=>console.warn('load failed:', r.reason));
+  route();
+  setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running) loadData(); }, 60000);
+})();
+</script>
+</body>
+</html>

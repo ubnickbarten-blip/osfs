@@ -1,0 +1,192 @@
+# OSRS GE Flip Scanner (self-hosted)
+
+A small web app that pulls Grand Exchange data from the **OSRS Wiki real-time prices API**
+(`prices.runescape.wiki`) and the **Weird Gloop GE history API** (`api.weirdgloop.org`), runs the
+same analyses we did in chat, and shows them in your browser with filters.
+
+## What it does
+
+| Tab | What you get |
+|---|---|
+| **Flips (overnight / day)** | Buy/sell levels per item in two modes: *typical* (3-day 25th/75th percentile of hourly prices) and *wide spread* (7-day 20th/80th percentile). Profit after 2% GE tax, ROI, expected fills/day (buy limit × volume actually traded at your prices × your share), capital, profit/day, gap between current price and your buy level, 3-day trend, daily low→high edge + hit rate, and the cheapest/priciest hours of the day in your timezone. |
+| **Active flips (live)** | Live margins for **every** traded item (not limited by the scan pool): buy at insta-sell + 1, sell at insta-buy − 1, margin after tax, ROI, trade freshness, 5 min / 1 h volume, Δ vs last-hour margin, qty per 4h and potential profit per 4h. Auto-refreshes every 30/60/120 s while the tab is open. |
+| **Spikes & dumps** | Short spikes/dumps (default ±10 %) that **return to the 48 h base within 12 h**. Pumps and crashes (level shifts, like the Summer pie) are filtered out. Shows bid/list prices, how many days it happened in the last ~15 days, typical size, volume per event hour, hours since the last event, and whether the item is spiking or dumping *right now*. Split into a **high-volume** and **low-volume** table (threshold adjustable, default 1,000 trades/24h). |
+| **Item lookup** | Current insta-buy/insta-sell, margin after tax, buy limit, 24 h volume, scan stats, and a chart (5 min ≈ 30 h, 1 h ≈ 15 days, 6 h ≈ 90 days, 24 h ≈ 1 year, or the full GE guide-price history) with a "show last X" range filter and min/max/avg stats. |
+| **Settings** | Your volume share %, buy windows per day, budget per slot, and the price rule (`,000` → buy `,505` / sell `,495`; multiples of 100k → ±5,505). Saved in your browser. |
+
+The backend rescans automatically (default every 15 min) and caches everything, so you only hit the
+API once per hour per item for hourly data. The last scan is saved in `data/scan.json` and reloaded on
+restart. All filters run in your browser, so you can change them freely without extra API calls.
+
+## Before you start
+
+The Wiki asks every tool to send a **descriptive User-Agent with contact info** (Discord or email).
+Set `OSRS_USER_AGENT` in `config.env` (Windows) or `docker-compose.yml` (Docker), e.g.
+`osrs-flip-scanner personal - contact: nick#1234`.
+
+## Option A: Windows (no Docker)
+
+1. Install **Python 3.10+** from python.org (tick *Add python.exe to PATH*).
+2. Unzip this folder, e.g. to `C:\Tools\osrs-flipper`.
+3. Edit `config.env` (at least `OSRS_USER_AGENT`).
+4. Run in Windows PowerShell 5.1:
+   ```powershell
+   cd C:\Tools\osrs-flipper
+   powershell -ExecutionPolicy Bypass -File .\start.ps1
+   ```
+   The first run creates a `.venv` and installs the requirements.
+5. Open <http://localhost:8080>. The first scan takes ~1–3 minutes; the status bar shows progress.
+
+### Autostart with Windows
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1          # install + start now
+powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1 -Remove  # uninstall
+```
+Creates the Task Scheduler task **"OSFS - OSRS GE Flip Scanner"** that starts at your logon (30 s delay, restarts
+up to 3× if it crashes). It runs `.venv\Scripts\pythonw.exe serve.py` — Python *without a console* — so there is
+**no window or taskbar icon at all**. No admin rights needed. Log: `data\osfs.log`.
+Re-run `install-autostart.ps1` after updating to a new version or changing `PORT`.
+
+## Making changes — what needs a restart?
+
+| You changed… | Do this |
+|---|---|
+| `static\index.html` (layout, columns, filters, titles) | Just refresh the browser (**Ctrl+F5**). No restart. |
+| `app.py` (scan logic, endpoints) | Run `.\restart.ps1`, or start with `.\start.ps1 -Reload` while editing so it restarts itself on save. |
+| `config.env` (User-Agent, POOL_SIZE, interval…) | Run `.\restart.ps1`. |
+| `requirements.txt` | Run `.\restart.ps1` (start.ps1 reinstalls automatically when the file changed). |
+
+## Navigation
+
+- Every view has its own URL (`#flips`, `#active`, `#spikes`, `#settings`, `#lookup/<id>/<step>/<range>`),
+  so the browser **Back/Forward** buttons work and you can bookmark views.
+- Item names are real links: **Shift+click / Ctrl+click / middle-click** opens the item chart in a new browser tab.
+- Browser tab titles: the first tab is **VDG Unibouw - OSFS**, extra tabs are **VDG Unibouw - 1, 2, 3…**,
+  and any tab showing an item uses the item's initials, e.g. Inquisitor's mace → **VDG Unibouw - IM**.
+
+## How many items are scanned?
+
+The status bar shows `analysed / scanned / eligible`. *Eligible* = items traded on both sides at least
+`POOL_MIN_VOLUME` times in 24 h and in the last 12 h (most of the ~4,400 GE items barely trade, so they
+can't be analysed). `POOL_SIZE=0` (the default in `config.env` and `docker-compose.yml`) scans **all**
+eligible items. Each scanned item costs one API call per hour (cached), so set e.g. `POOL_SIZE=500` if
+you want to keep the load lower. The **Active flips** tab always covers every traded item.
+
+## Option B: Docker (NAS, home server, VPS)
+
+```bash
+# edit OSRS_USER_AGENT in docker-compose.yml first
+docker compose up -d --build
+docker compose logs -f
+```
+Open `http://<server-ip>:8080`. Scan results are stored in `./data`.
+
+## Access from your phone / outside your house
+
+- **Inside your LAN:** browse to `http://<pc-or-server-ip>:8080`. On Windows, allow the port once:
+  `New-NetFirewallRule -DisplayName "OSRS Flipper" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow`
+- **From outside:** don't port-forward it unprotected — the app has no login. Use a VPN into your
+  network (WireGuard on the MikroTik works well), or Tailscale, or put it behind a reverse proxy with
+  authentication (Caddy/Nginx with basic auth).
+
+## Settings (`config.env` or environment variables)
+
+On Windows edit `config.env`; real environment variables (e.g. from Docker) take precedence.
+
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OSRS_USER_AGENT` | generic | **Set this.** Tool name + contact. |
+| `SCAN_INTERVAL_MIN` | 15 | Minutes between automatic scans. |
+| `PORT` | 8080 | Web port. |
+| `POOL_SIZE` | 500 (0 in config.env/compose) | Items scanned, picked by 24 h turnover. **0 = all eligible items.** |
+| `POOL_SPREAD_EXTRA` | 150 | With a cap: extra items with the widest 24 h spread (catches bulk items like teleport tablets). |
+| `POOL_MIN_VOLUME` | 30 | Minimum 24 h volume (lower of insta-buy / insta-sell). |
+| `CONCURRENCY` | 4 | Parallel API requests. Keep it low — be nice to the Wiki. |
+| `TIMESERIES_TTL_MIN` | 55 | Cache time for hourly series. |
+| `SPIKE_PCT` | 0.10 | Spike/dump threshold vs the 48 h base (0.10 = 10 %). |
+| `DISPLAY_TZ` | Europe/Amsterdam | Timezone for "buy hours / sell hours". |
+| `OSRS_MOCK` | 0 | `1` = synthetic data, for testing without internet. |
+
+## API endpoints (if you want to script against it)
+
+- `GET /api/status` – scan status
+- `GET /api/scan` – all scan results (JSON)
+- `POST /api/rescan` – start a scan now
+- `GET /api/active` – live prices + 5 min / 1 h / 24 h averages for all traded items
+- `GET /api/items` – item list (id, name, limit, members)
+- `GET /api/item/{id}` – live price, 24 h stats, scan record
+- `GET /api/timeseries/{id}?timestep=5m|1h|6h|24h` – Wiki time series (cached)
+- `GET /api/history/{id}?span=all|last90d` – Weird Gloop GE guide-price history
+
+## How to read the numbers
+
+- **Fills/day** = min(buy limit × windows/day, volume share × volume traded at your price levels per
+  day, budget ÷ buy price). Default share is 10 %. Raise it if you consistently get filled faster.
+- **Gap now** = how far the current insta-sell is above your buy level. ≤ 0 % means it should fill fast.
+- **Spikes & dumps → Est/event** assumes you catch ~3 hours of the typical event volume at your share.
+  Spikes come irregularly (every 2–7 days), so expect to hold.
+- GE tax: 2 % of the sell price, max 5m per item, nothing below 50 gp, bonds exempt.
+- Hourly averages smooth out single trades, so real spike prices can be a bit higher than shown.
+
+## Chart.js
+
+Chart.js 4.4.1 (MIT licence) is bundled in `static/chart.umd.min.js`, so the page works without a CDN.
+If that file is missing, the page falls back to cdnjs.
+
+## Test without internet
+
+```bash
+OSRS_MOCK=1 uvicorn app:app --port 8080
+```
+
+## Run it 24/7 without your PC: Oracle Cloud Always Free + Tailscale
+
+Your laptop can stay off; the app runs on a free Oracle Cloud VM and only your own devices can reach it
+(through Tailscale; no public port is opened).
+
+1. **Oracle account** – sign up at <https://www.oracle.com/cloud/free/> (card is only for verification).
+   Pick a home region close to you (e.g. Amsterdam or Frankfurt); you can't change it later.
+2. **Create the VM** – Compute → Instances → Create instance:
+   - Image: **Canonical Ubuntu 24.04**
+   - Shape: **Ampere → VM.Standard.A1.Flex, 1 OCPU, 6 GB** (Always Free). If it says "out of capacity",
+     try another availability domain or use **VM.Standard.E2.1.Micro** (1 GB; the script adds swap —
+     set `POOL_SIZE=500` in `config.env` on such a small VM).
+   - SSH keys: **Generate a key pair for me** → **download the private key** (e.g. to `C:\Keys\oracle.key`).
+   - Create, then copy the **Public IP address** from the instance page.
+3. **Tailscale auth key** – <https://login.tailscale.com/admin/settings/keys> → *Generate auth key*
+   (one-off, not ephemeral). Also install Tailscale on your phone and sign in with the same account.
+4. **Deploy from this folder** (Windows PowerShell):
+   ```powershell
+   cd C:\Tools\osrs-flipper
+   powershell -ExecutionPolicy Bypass -File .\deploy-oracle.ps1 -Ip <PUBLIC_IP> -KeyPath C:\Keys\oracle.key -TailscaleAuthKey tskey-auth-XXXX
+   ```
+5. Open **http://osfs:8080** on your phone (Tailscale on). Add it to your home screen.
+6. Stop the laptop copy: `.\install-autostart.ps1 -Remove`
+
+**Updating later:** change files here, then run the same command without `-TailscaleAuthKey`.
+**On the server:** logs `sudo journalctl -u osfs -f`, restart `sudo systemctl restart osfs`,
+settings `/opt/osfs/config.env` (overwritten by the next deploy — edit `config.env` here instead).
+
+## Free hosting without a server or credit card: GitHub Pages + GitHub Actions
+
+The same page also works as a static website. GitHub Actions runs the scan every hour and publishes
+the result on GitHub Pages; live data (Active flips, prices, charts) is fetched by your browser
+straight from the Wiki API. Free, no card, works on your phone anywhere.
+
+1. Create a free account on <https://github.com> and a **new public repository**, e.g. `osfs`
+   (GitHub Pages is only free for public repos; the site contains market data only, nothing personal).
+2. Upload this folder's contents to the repo **except** `.venv` and `data`
+   (on the repo page: *Add file → Upload files*, drag the files and folders in, *Commit changes*).
+   Then add the workflow: *Add file → Create new file*, name it **`.github/workflows/osfs.yml`**
+   (typing the `/` creates the folders), paste the contents of `deploy\github-actions-osfs.yml`, *Commit changes*.
+3. Repo **Settings → Pages → Source: GitHub Actions**.
+4. Repo **Settings → Secrets and variables → Actions → Variables**: add `OSRS_USER_AGENT`
+   (e.g. `osfs personal - contact: nick#1234`). Optional: `POOL_SIZE` (0 = all eligible items).
+5. **Actions** tab → enable workflows if asked → *OSFS scan + deploy* → **Run workflow**.
+   After ~5–10 minutes the site is live at `https://<your-github-name>.github.io/osfs/`.
+
+Notes: the scan runs hourly (GitHub may start it a few minutes late). The "Rescan now" button is hidden in
+this mode; use *Actions → Run workflow* instead. A weekly keep-alive commit stops GitHub from pausing the
+schedule. To update the site, upload changed files again (or push with git).

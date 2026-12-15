@@ -1,0 +1,78 @@
+# OSFS on GitHub: scan every hour with GitHub Actions and publish the site on GitHub Pages.
+# Setup: Settings > Pages > Source = "GitHub Actions".  Optional: Settings > Secrets and variables >
+# Actions > Variables: OSRS_USER_AGENT (your Discord/email), POOL_SIZE (0 = all eligible items).
+name: OSFS scan + deploy
+
+on:
+  schedule:
+    - cron: "7 * * * *"     # hourly scan (GitHub may start it a few minutes late)
+    - cron: "41 4 * * 1"    # weekly keep-alive commit (GitHub pauses schedules after 60 days without commits)
+  workflow_dispatch:         # "Run workflow" button
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: osfs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Scan
+        env:
+          OSRS_USER_AGENT: ${{ vars.OSRS_USER_AGENT || 'osfs personal flip scanner (GitHub Actions)' }}
+          POOL_SIZE: ${{ vars.POOL_SIZE || '0' }}
+          SCAN_INTERVAL_MIN: "60"
+          DISPLAY_TZ: Europe/Amsterdam
+        run: python scan_once.py site
+
+      - name: Assemble site
+        run: |
+          mkdir -p site/static
+          cp static/index.html site/index.html
+          cp static/chart.umd.min.js site/static/
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  keepalive:
+    if: github.event_name == 'schedule' && github.event.schedule == '41 4 * * 1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u > .github/keepalive
+          git config user.name "osfs-bot"
+          git config user.email "osfs-bot@users.noreply.github.com"
+          git add .github/keepalive
+          git commit -m "keep-alive $(date -u +%F)" || exit 0
+          git push

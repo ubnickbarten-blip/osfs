@@ -1,0 +1,603 @@
+"""
+OSRS GE Flip Scanner - self-hosted backend
+Data: OSRS Wiki real-time prices API (prices.runescape.wiki) + Weird Gloop GE history (api.weirdgloop.org)
+
+Run:  uvicorn app:app --host 0.0.0.0 --port 8080
+"""
+import asyncio
+import json
+import math
+import os
+import random
+import statistics
+import sys
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import httpx
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+
+# ----------------------------------------------------------------------------- config
+_HERE = Path(__file__).parent
+
+
+def _load_config_env():
+    """Read KEY=VALUE lines from config.env (next to app.py). Real environment variables win."""
+    f = _HERE / "config.env"
+    if not f.exists():
+        return
+    for line in f.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+
+
+_load_config_env()
+
+# pythonw.exe (no console window) has no stdout/stderr: send output to data/osfs.log instead
+if sys.stdout is None or sys.stderr is None:
+    (_HERE / "data").mkdir(exist_ok=True)
+    _log = open(_HERE / "data" / "osfs.log", "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or _log
+    sys.stderr = sys.stderr or _log
+
+
+def _int(name, default):
+    return int(os.getenv(name, default))
+
+
+def _float(name, default):
+    return float(os.getenv(name, default))
+
+
+CFG = {
+    # The Wiki asks for a descriptive User-Agent with contact info. PLEASE set this.
+    "user_agent": os.getenv("OSRS_USER_AGENT", "osrs-flip-scanner (self-hosted, personal use)"),
+    "scan_interval_min": _int("SCAN_INTERVAL_MIN", 15),     # how often the scan re-runs
+    "pool_size": _int("POOL_SIZE", 500),                    # top items by daily turnover
+    "pool_spread_extra": _int("POOL_SPREAD_EXTRA", 150),    # + items with the widest 24h spread
+    "pool_min_volume": _int("POOL_MIN_VOLUME", 30),         # min(insta-buy, insta-sell) volume / 24h
+    "concurrency": _int("CONCURRENCY", 4),                  # parallel API calls
+    "timeseries_ttl_min": _int("TIMESERIES_TTL_MIN", 55),   # 1h series only change hourly
+    "spike_pct": _float("SPIKE_PCT", 0.10),                 # spike/dump threshold vs local base
+    "tz": os.getenv("DISPLAY_TZ", "Europe/Amsterdam"),
+    "mock": os.getenv("OSRS_MOCK", "0") == "1",             # synthetic data for testing
+}
+
+BASE = "https://prices.runescape.wiki/api/v1/osrs"
+WG = "https://api.weirdgloop.org/exchange/history/osrs"
+ROOT = Path(__file__).parent
+DATA = ROOT / "data"
+DATA.mkdir(exist_ok=True)
+TZ = ZoneInfo(CFG["tz"])
+BOND_ID = 13190  # Old school bond is GE-tax exempt
+
+
+# ----------------------------------------------------------------------------- helpers
+def ge_tax(price, item_id=None):
+    if price is None or item_id == BOND_ID or price < 50:
+        return 0
+    return min(math.floor(price * 0.02), 5_000_000)
+
+
+def pct(values, p):
+    s = sorted(values)
+    return s[int((len(s) - 1) * p)]
+
+
+def med(values):
+    return statistics.median(values)
+
+
+def mid_of(x):
+    lo, hi = x.get("avgLowPrice"), x.get("avgHighPrice")
+    if lo and hi:
+        return (lo + hi) / 2
+    return lo or hi or None
+
+
+# ----------------------------------------------------------------------------- cache + api
+class Cache:
+    def __init__(self):
+        self.d = {}
+
+    def get(self, key):
+        v = self.d.get(key)
+        return v[1] if v and v[0] > time.time() else None
+
+    def stale(self, key):
+        v = self.d.get(key)
+        return v[1] if v else None
+
+    def set(self, key, value, ttl):
+        self.d[key] = (time.time() + ttl, value)
+
+
+class Api:
+    def __init__(self):
+        self.client = None
+        self.sem = asyncio.Semaphore(CFG["concurrency"])
+        self.cache = Cache()
+        self.calls = 0
+
+    async def start(self):
+        self.client = httpx.AsyncClient(headers={"User-Agent": CFG["user_agent"]}, timeout=30)
+
+    async def stop(self):
+        if self.client:
+            await self.client.aclose()
+
+    async def get(self, url, ttl):
+        cached = self.cache.get(url)
+        if cached is not None:
+            return cached
+        if CFG["mock"]:
+            data = mock_response(url)
+            self.cache.set(url, data, ttl)
+            return data
+        last_err = None
+        async with self.sem:
+            for attempt in range(3):
+                try:
+                    r = await self.client.get(url)
+                    self.calls += 1
+                    if r.status_code == 429:
+                        last_err = RuntimeError("429 rate limited")
+                        await asyncio.sleep(5 * (attempt + 1))
+                        continue
+                    r.raise_for_status()
+                    data = r.json()
+                    await asyncio.sleep(0.05)  # be gentle
+                    self.cache.set(url, data, ttl)
+                    return data
+                except (httpx.HTTPError, ValueError) as e:
+                    last_err = e
+                    await asyncio.sleep(2 * (attempt + 1))
+        stale = self.cache.stale(url)
+        if stale is not None:
+            return stale
+        raise RuntimeError(f"GET {url} failed: {last_err!r}")
+
+    async def mapping(self):
+        return await self.get(f"{BASE}/mapping", 6 * 3600)
+
+    async def latest(self):
+        return (await self.get(f"{BASE}/latest", 60))["data"]
+
+    async def day24(self):
+        return (await self.get(f"{BASE}/24h", 300))["data"]
+
+    async def timeseries(self, item_id, step="1h"):
+        ttl = {"5m": 240, "1h": CFG["timeseries_ttl_min"] * 60, "6h": 3600, "24h": 6 * 3600}[step]
+        return (await self.get(f"{BASE}/timeseries?timestep={step}&id={item_id}", ttl))["data"]
+
+    async def agg(self, step):
+        """All-item averages for the last 5 minutes or 1 hour."""
+        return (await self.get(f"{BASE}/{step}", 60 if step == "5m" else 300))["data"]
+
+    async def history(self, item_id, span="all"):
+        data = await self.get(f"{WG}/{span}?id={item_id}", 6 * 3600)
+        return data.get(str(item_id), [])
+
+
+api = Api()
+
+
+# ----------------------------------------------------------------------------- analysis
+def band(h, hours, bp, sp, item_id):
+    """Buy at the bp-percentile of hourly insta-sell avg, sell at sp-percentile of insta-buy avg."""
+    seg = h[-hours:]
+    lows = [x["avgLowPrice"] for x in seg if x.get("avgLowPrice")]
+    highs = [x["avgHighPrice"] for x in seg if x.get("avgHighPrice")]
+    if len(lows) < hours * 0.25 or len(highs) < hours * 0.25:
+        return None
+    buy, sell = round(pct(lows, bp)), round(pct(highs, sp))
+    days = len(seg) / 24
+    vb = sum(x.get("lowPriceVolume") or 0 for x in seg if x.get("avgLowPrice") and x["avgLowPrice"] <= buy) / days
+    vs = sum(x.get("highPriceVolume") or 0 for x in seg if x.get("avgHighPrice") and x["avgHighPrice"] >= sell) / days
+    net = sell - ge_tax(sell, item_id) - buy
+    return {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
+            "vB": round(vb, 1), "vS": round(vs, 1)}
+
+
+def daily_edge(h, item_id):
+    """Per local calendar day: 15th pct low -> 85th pct high, after tax. Median edge + hit rate >= 1.5%."""
+    days = {}
+    for x in h:
+        k = datetime.fromtimestamp(x["timestamp"], TZ).date()
+        days.setdefault(k, []).append(x)
+    edges = []
+    for rows in days.values():
+        lo = [x["avgLowPrice"] for x in rows if x.get("avgLowPrice")]
+        hi = [x["avgHighPrice"] for x in rows if x.get("avgHighPrice")]
+        if len(lo) < 6 or len(hi) < 6:
+            continue
+        b, s = pct(lo, 0.15), pct(hi, 0.85)
+        edges.append((s - ge_tax(s, item_id) - b) / b)
+    if len(edges) < 5:
+        return None, None
+    return round(med(edges) * 100, 2), round(sum(e >= 0.015 for e in edges) / len(edges) * 100)
+
+
+def hour_pattern(h):
+    """Local hours where insta-sell is cheapest / insta-buy is highest relative to that day's median."""
+    by_day = {}
+    for x in h:
+        m = mid_of(x)
+        if m:
+            by_day.setdefault(datetime.fromtimestamp(x["timestamp"], TZ).date(), []).append(m)
+    day_med = {k: med(v) for k, v in by_day.items() if len(v) >= 6}
+    lo_r, hi_r = {}, {}
+    for x in h:
+        dt = datetime.fromtimestamp(x["timestamp"], TZ)
+        dm = day_med.get(dt.date())
+        if not dm:
+            continue
+        if x.get("avgLowPrice"):
+            lo_r.setdefault(dt.hour, []).append(x["avgLowPrice"] / dm)
+        if x.get("avgHighPrice"):
+            hi_r.setdefault(dt.hour, []).append(x["avgHighPrice"] / dm)
+    lo_avg = {hr: statistics.fmean(v) for hr, v in lo_r.items() if len(v) >= 3}
+    hi_avg = {hr: statistics.fmean(v) for hr, v in hi_r.items() if len(v) >= 3}
+    buy_hours = sorted(lo_avg, key=lo_avg.get)[:3]
+    sell_hours = sorted(hi_avg, key=hi_avg.get, reverse=True)[:3]
+    return buy_hours, sell_hours
+
+
+def events(h, mids, item_id, base_now):
+    """Short-lived spikes (insta-buy >= base*(1+X)) and dumps (insta-sell <= base*(1-X)) that RETURN to the
+    local 48h base within 12h. Level shifts / pumps are ignored because the price does not come back."""
+    x_pct = CFG["spike_pct"]
+    n = len(h)
+    spikes, dumps = [], []
+    last_s = last_d = -99
+    for i in range(48, n):
+        win = [v for v in mids[i - 48:i] if v]
+        if len(win) < 30:
+            continue
+        base = med(win)
+        fut = [v for v in mids[i + 1:i + 13] if v]
+        if len(fut) < 4 and i < n - 3:
+            continue
+        returns = abs((med(fut) if fut else base) / base - 1) < 0.05
+        if not returns:
+            continue
+        x = h[i]
+        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and i - last_s >= 6:
+            spikes.append((x["timestamp"], x["avgHighPrice"] / base, x.get("highPriceVolume") or 0))
+            last_s = i
+        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and i - last_d >= 6:
+            dumps.append((x["timestamp"], x["avgLowPrice"] / base, x.get("lowPriceVolume") or 0))
+            last_d = i
+
+    def summary(ev, kind):
+        if not ev:
+            return {"events": 0, "days": 0}
+        ratio = med([e[1] for e in ev])
+        vol = med([e[2] for e in ev])
+        days = len({datetime.fromtimestamp(e[0], TZ).date() for e in ev})
+        if kind == "spike":
+            bid = round(base_now * 0.99)
+            lst = round(base_now * ratio)
+        else:
+            bid = round(base_now * ratio)
+            lst = round(base_now * 1.01)
+        net = lst - ge_tax(lst, item_id) - bid
+        return {"events": len(ev), "days": days, "ratio": round(ratio, 3), "vol": round(vol),
+                "lastH": round((time.time() - ev[-1][0]) / 3600), "bid": bid, "list": lst, "net": net,
+                "roi": round(net / bid * 100, 1) if bid else 0,
+                "times": [e[0] for e in ev][-12:]}
+
+    return summary(spikes, "spike"), summary(dumps, "dump")
+
+
+def analyse(meta, live, d24, h):
+    if len(h) < 120:
+        return None
+    iid = meta["id"]
+    mids = [mid_of(x) for x in h]
+    valid = [m for m in mids if m]
+    if len(valid) < 72:
+        return None
+    base_now = med([m for m in mids[-48:] if m] or valid[-24:])
+    low, high = live.get("low"), live.get("high")
+    now = time.time()
+
+    # daily-median stability over the window (how much the level itself moves)
+    dm = []
+    for d in range(0, len(mids), 24):
+        w = [v for v in mids[d:d + 24] if v]
+        if len(w) > 6:
+            dm.append(med(w))
+    stability = round((max(dm) / min(dm) - 1) * 100) if len(dm) > 2 else None
+
+    def mean_range(a, b):
+        w = [v for v in mids[a:b] if v]
+        return statistics.fmean(w) if w else None
+
+    n = len(mids)
+    m_last3, m_prev3 = mean_range(n - 72, n), mean_range(n - 144, n - 72)
+    m_first2, m_last2 = mean_range(0, 48), mean_range(n - 48, n)
+    tr3d = round((m_last3 / m_prev3 - 1) * 100, 1) if m_last3 and m_prev3 else None
+    trwin = round((m_last2 / m_first2 - 1) * 100, 1) if m_last2 and m_first2 else None
+
+    edge, hit = daily_edge(h, iid)
+    buy_h, sell_h = hour_pattern(h)
+    spike, dump = events(h, mids, iid, base_now)
+
+    state = "normal"
+    if high and high >= base_now * 1.08:
+        state = "spiking"
+    elif low and low <= base_now * 0.92:
+        state = "dumping"
+
+    return {
+        "id": iid, "name": meta["name"], "members": meta.get("members", True),
+        "limit": meta.get("limit"), "highalch": meta.get("highalch"), "value": meta.get("value"),
+        "low": low, "high": high,
+        "lowAge": round((now - live["lowTime"]) / 60) if live.get("lowTime") else None,
+        "highAge": round((now - live["highTime"]) / 60) if live.get("highTime") else None,
+        "volHigh24": d24.get("highPriceVolume") or 0, "volLow24": d24.get("lowPriceVolume") or 0,
+        "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
+        "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
+        "typ": band(h, 72, 0.25, 0.75, iid),
+        "wide": band(h, 168, 0.20, 0.80, iid),
+        "dailyEdge": edge, "hitRate": hit,
+        "buyHours": buy_h, "sellHours": sell_h,
+        "tr3d": tr3d, "trWin": trwin, "stability": stability,
+        "base": round(base_now), "state": state,
+        "spike": spike, "dump": dump,
+    }
+
+
+# ----------------------------------------------------------------------------- scan job
+STATE = {"results": [], "scanned_at": None, "duration": None, "running": False, "error": None,
+         "pool": 0, "analysed": 0, "eligible": 0}
+SCAN_FILE = DATA / "scan.json"
+
+
+async def run_scan():
+    if STATE["running"]:
+        return
+    STATE["running"] = True
+    t0 = time.time()
+    try:
+        mapping, latest, d24 = await asyncio.gather(api.mapping(), api.latest(), api.day24())
+        now = time.time()
+        cands = []
+        for m in mapping:
+            iid = m["id"]
+            l, d = latest.get(str(iid)), d24.get(str(iid))
+            if not l or not d or not l.get("low") or not l.get("high"):
+                continue
+            vol = min(d.get("highPriceVolume") or 0, d.get("lowPriceVolume") or 0)
+            if vol < CFG["pool_min_volume"]:
+                continue
+            last = max(l.get("lowTime") or 0, l.get("highTime") or 0)
+            if now - last > 12 * 3600:
+                continue
+            p = (l["low"] + l["high"]) / 2
+            spread = 0
+            if d.get("avgHighPrice") and d.get("avgLowPrice"):
+                spread = (d["avgHighPrice"] * 0.98 - d["avgLowPrice"]) / d["avgLowPrice"]
+            cands.append((m, l, d, vol * p, spread, vol))
+        STATE["eligible"] = len(cands)
+        if CFG["pool_size"] <= 0:          # 0 = scan every eligible item
+            pool = sorted(cands, key=lambda c: c[3], reverse=True)
+        else:
+            by_turnover = sorted(cands, key=lambda c: c[3], reverse=True)[:CFG["pool_size"]]
+            chosen = {c[0]["id"] for c in by_turnover}
+            by_spread = sorted((c for c in cands if c[0]["id"] not in chosen and c[5] >= 100),
+                               key=lambda c: c[4], reverse=True)[:CFG["pool_spread_extra"]]
+            pool = by_turnover + by_spread
+        STATE["pool"] = len(pool)
+
+        series = await asyncio.gather(*[api.timeseries(c[0]["id"], "1h") for c in pool],
+                                      return_exceptions=True)
+        results = []
+        for c, s in zip(pool, series):
+            if isinstance(s, Exception) or not s:
+                continue
+            try:
+                r = analyse(c[0], c[1], c[2], s)
+            except Exception:  # one odd item must not kill the scan
+                r = None
+            if r:
+                results.append(r)
+        STATE.update(results=results, scanned_at=time.time(), duration=round(time.time() - t0, 1),
+                     analysed=len(results), error=None)
+        SCAN_FILE.write_text(json.dumps({k: STATE[k] for k in ("results", "scanned_at", "duration", "pool", "analysed", "eligible")}))
+    except Exception as e:
+        STATE["error"] = repr(e)
+    finally:
+        STATE["running"] = False
+
+
+async def scan_loop():
+    while True:
+        await run_scan()
+        await asyncio.sleep(CFG["scan_interval_min"] * 60)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    await api.start()
+    if SCAN_FILE.exists():
+        try:
+            STATE.update(json.loads(SCAN_FILE.read_text()))
+        except Exception:
+            pass
+    task = asyncio.create_task(scan_loop())
+    yield
+    task.cancel()
+    await api.stop()
+
+
+app = FastAPI(title="OSRS GE Flip Scanner", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+
+
+# ----------------------------------------------------------------------------- endpoints
+@app.get("/")
+async def index():
+    return FileResponse(ROOT / "static" / "index.html")
+
+
+@app.get("/api/status")
+async def status():
+    nxt = STATE["scanned_at"] + CFG["scan_interval_min"] * 60 if STATE["scanned_at"] else None
+    return {"scanned_at": STATE["scanned_at"], "next_scan": nxt, "duration": STATE["duration"],
+            "running": STATE["running"], "error": STATE["error"], "pool": STATE["pool"],
+            "analysed": STATE["analysed"], "eligible": STATE.get("eligible", 0),
+            "pool_size_cfg": CFG["pool_size"], "min_volume": CFG["pool_min_volume"],
+            "api_calls": api.calls, "mock": CFG["mock"],
+            "tz": CFG["tz"], "spike_pct": CFG["spike_pct"], "interval_min": CFG["scan_interval_min"]}
+
+
+@app.get("/api/scan")
+async def scan():
+    return {"scanned_at": STATE["scanned_at"], "results": STATE["results"]}
+
+
+@app.post("/api/rescan")
+async def rescan():
+    if STATE["running"]:
+        return {"started": False, "reason": "scan already running"}
+    asyncio.create_task(run_scan())
+    return {"started": True}
+
+
+@app.get("/api/active")
+async def active():
+    """Live data for ALL traded items (no per-item calls): latest insta prices + 5m / 1h / 24h averages."""
+    mapping, latest, m5, h1, d24 = await asyncio.gather(api.mapping(), api.latest(), api.agg("5m"),
+                                                         api.agg("1h"), api.day24())
+    out = []
+    for m in mapping:
+        k = str(m["id"])
+        l = latest.get(k)
+        if not l or not l.get("low") or not l.get("high"):
+            continue
+        a5, a1, a24 = m5.get(k) or {}, h1.get(k) or {}, d24.get(k) or {}
+        if not (a1 or a24):
+            continue
+        out.append([m["id"], m["name"], 1 if m.get("members") else 0, m.get("limit"),
+                    l["low"], l.get("lowTime"), l["high"], l.get("highTime"),
+                    a5.get("avgLowPrice"), a5.get("lowPriceVolume") or 0, a5.get("avgHighPrice"), a5.get("highPriceVolume") or 0,
+                    a1.get("avgLowPrice"), a1.get("lowPriceVolume") or 0, a1.get("avgHighPrice"), a1.get("highPriceVolume") or 0,
+                    a24.get("lowPriceVolume") or 0, a24.get("highPriceVolume") or 0])
+    return {"t": time.time(), "cols": ["id", "name", "mem", "limit", "low", "lowT", "high", "highT",
+                                       "l5", "lv5", "h5", "hv5", "l1", "lv1", "h1", "hv1", "lv24", "hv24"],
+            "rows": out}
+
+
+@app.get("/api/items")
+async def items():
+    return [{"id": m["id"], "name": m["name"], "limit": m.get("limit"), "members": m.get("members")}
+            for m in await api.mapping()]
+
+
+@app.get("/api/item/{item_id}")
+async def item(item_id: int):
+    mapping = await api.mapping()
+    meta = next((m for m in mapping if m["id"] == item_id), None)
+    if not meta:
+        raise HTTPException(404, "unknown item")
+    latest, d24 = await asyncio.gather(api.latest(), api.day24())
+    scan_rec = next((r for r in STATE["results"] if r["id"] == item_id), None)
+    return {"meta": meta, "latest": latest.get(str(item_id)), "day24": d24.get(str(item_id)),
+            "scan": scan_rec}
+
+
+@app.get("/api/timeseries/{item_id}")
+async def timeseries(item_id: int, timestep: str = Query("1h", pattern="^(5m|1h|6h|24h)$")):
+    return await api.timeseries(item_id, timestep)
+
+
+@app.get("/api/history/{item_id}")
+async def history(item_id: int, span: str = Query("all", pattern="^(all|last90d|sample)$")):
+    try:
+        return await api.history(item_id, span)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+
+
+# ----------------------------------------------------------------------------- mock data (OSRS_MOCK=1)
+_MOCK_ITEMS = None
+
+
+def _mock_items():
+    global _MOCK_ITEMS
+    if _MOCK_ITEMS is None:
+        rnd = random.Random(7)
+        names = ["Abyssal bludgeon", "Camphor plank", "Wyrm bones", "Inquisitor's mace", "Dragon claws",
+                 "Summer pie", "Wilderness crabs teleport", "Osmumten's fang", "Berserker ring",
+                 "Toxic blowpipe (empty)", "Crystal armour seed", "Rune pouch note", "Old school bond",
+                 "Raw moonlight antelope", "Bandos godsword", "Nightmare staff"]
+        _MOCK_ITEMS = []
+        for i, nm in enumerate(names * 4):
+            base = rnd.choice([150, 2000, 3000, 12000, 350_000, 3_300_000, 17_000_000, 30_000_000, 125_000_000])
+            _MOCK_ITEMS.append({"id": 1000 + i, "name": nm if i < len(names) else f"{nm} #{i}",
+                                "members": rnd.random() > 0.2, "limit": rnd.choice([8, 70, 2000, 13000, None]),
+                                "value": base // 2, "highalch": base // 3, "base": base,
+                                "spiky": rnd.random() < 0.4, "trend": rnd.uniform(-0.002, 0.002)})
+    return _MOCK_ITEMS
+
+
+def _mock_series(it, step):
+    rnd = random.Random(it["id"] * 31 + len(step))
+    sec = {"5m": 300, "1h": 3600, "6h": 21600, "24h": 86400}[step]
+    now = int(time.time()) // sec * sec
+    out, p = [], it["base"]
+    for k in range(365):
+        ts = now - (364 - k) * sec
+        p *= 1 + it["trend"] + rnd.gauss(0, 0.004)
+        lo, hi = p * 0.985, p * 1.015
+        if it["spiky"] and rnd.random() < 0.012:
+            hi *= 1.18
+        if it["spiky"] and rnd.random() < 0.010:
+            lo *= 0.84
+        out.append({"timestamp": ts, "avgHighPrice": round(hi), "avgLowPrice": round(lo),
+                    "highPriceVolume": rnd.randint(5, 400), "lowPriceVolume": rnd.randint(5, 400)})
+    return out
+
+
+def mock_response(url):
+    items = _mock_items()
+    now = int(time.time())
+    if url.endswith("/mapping"):
+        return [{k: it[k] for k in ("id", "name", "members", "limit", "value", "highalch")} for it in items]
+    if url.endswith("/latest"):
+        return {"data": {str(it["id"]): {"low": round(it["base"] * 0.985), "lowTime": now - 120,
+                                         "high": round(it["base"] * 1.015), "highTime": now - 60} for it in items}}
+    if url.endswith("/5m") or url.endswith("/1h"):
+        rnd = random.Random(int(time.time()) // 60)
+        return {"data": {str(it["id"]): {"avgHighPrice": round(it["base"] * rnd.uniform(1.0, 1.03)),
+                                         "highPriceVolume": rnd.randint(0, 900),
+                                         "avgLowPrice": round(it["base"] * rnd.uniform(0.97, 1.0)),
+                                         "lowPriceVolume": rnd.randint(0, 900)} for it in items}}
+    if url.endswith("/24h"):
+        return {"data": {str(it["id"]): {"avgHighPrice": round(it["base"] * 1.015), "highPriceVolume": 3000,
+                                         "avgLowPrice": round(it["base"] * 0.985), "lowPriceVolume": 2800}
+                         for it in items}}
+    if "/timeseries" in url:
+        step = url.split("timestep=")[1].split("&")[0]
+        iid = int(url.split("id=")[1])
+        it = next(i for i in items if i["id"] == iid)
+        return {"data": _mock_series(it, step)}
+    if "weirdgloop" in url:
+        iid = int(url.split("id=")[1])
+        it = next(i for i in items if i["id"] == iid)
+        s = _mock_series(it, "24h")
+        return {str(iid): [{"id": str(iid), "timestamp": x["timestamp"] * 1000,
+                            "price": round((x["avgHighPrice"] + x["avgLowPrice"]) / 2),
+                            "volume": x["highPriceVolume"] * 10} for x in s]}
+    return {}
