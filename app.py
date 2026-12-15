@@ -85,8 +85,14 @@ BOND_ID = 13190  # Old school bond is GE-tax exempt
 
 
 # ----------------------------------------------------------------------------- helpers
+# items without GE tax (besides the bond): beginner tools, per the GE tax update
+TAX_FREE_NAMES = {"chisel", "seed dibber", "gardening trowel", "glassblowing pipe", "hammer", "needle",
+                  "pestle and mortar", "rake", "saw", "secateurs", "shears", "spade", "watering can(0)"}
+TAX_FREE_IDS = set()   # filled from the item mapping
+
+
 def ge_tax(price, item_id=None):
-    if price is None or item_id == BOND_ID or price < 50:
+    if price is None or item_id == BOND_ID or item_id in TAX_FREE_IDS or price < 50:
         return 0
     return min(math.floor(price * 0.02), 5_000_000)
 
@@ -195,20 +201,47 @@ api = Api()
 
 
 # ----------------------------------------------------------------------------- analysis
-def band(h, hours, bp, sp, item_id):
-    """Buy at the bp-percentile of hourly insta-sell avg, sell at sp-percentile of insta-buy avg."""
-    seg = h[-hours:]
-    lows = [x["avgLowPrice"] for x in seg if x.get("avgLowPrice")]
-    highs = [x["avgHighPrice"] for x in seg if x.get("avgHighPrice")]
-    if len(lows) < hours * 0.25 or len(highs) < hours * 0.25:
+def centered_mids(mids, half=12):
+    """Price level around each hour: median of the mids within +/-12h. Used to measure intraday swings
+    relative to that day's own level, so a trend (or a crash) doesn't leak old prices into new levels."""
+    out = []
+    for i in range(len(mids)):
+        w = [v for v in mids[max(0, i - half):i + half + 1] if v]
+        out.append(med(w) if len(w) >= 6 else None)
+    return out
+
+
+def current_level(mids, live):
+    """Today's level: median of the last 6 hourly mids, plus the live mid if both sides are known."""
+    w = [v for v in mids[-6:] if v]
+    lo, hi = live.get("low"), live.get("high")
+    if lo and hi and lo <= hi * 1.05:
+        w.append((lo + hi) / 2)
+    return med(w) if w else None
+
+
+def band(h, cm, hours, bp, sp, item_id, level, live_low):
+    """Buy/sell levels from intraday swings: the bp-percentile of (hourly insta-sell avg / level of that day)
+    and the sp-percentile of (hourly insta-buy avg / level of that day), applied to today's level.
+    Volumes = traded per day in hours that reached those relative levels."""
+    if not level:
         return None
-    buy, sell = round(pct(lows, bp)), round(pct(highs, sp))
+    seg, cseg = h[-hours:], cm[-hours:]
+    lr = [(x["avgLowPrice"] / c, x.get("lowPriceVolume") or 0) for x, c in zip(seg, cseg) if c and x.get("avgLowPrice")]
+    hr = [(x["avgHighPrice"] / c, x.get("highPriceVolume") or 0) for x, c in zip(seg, cseg) if c and x.get("avgHighPrice")]
+    if len(lr) < hours * 0.25 or len(hr) < hours * 0.25:
+        return None
+    qb, qs = pct([r for r, _ in lr], bp), pct([r for r, _ in hr], sp)
+    buy, sell = round(level * qb), round(level * qs)
+    now_fill = False
+    if live_low and buy > live_low:       # never bid above what sellers already accept: that fills right now
+        buy, now_fill = live_low, True
     days = len(seg) / 24
-    vb = sum(x.get("lowPriceVolume") or 0 for x in seg if x.get("avgLowPrice") and x["avgLowPrice"] <= buy) / days
-    vs = sum(x.get("highPriceVolume") or 0 for x in seg if x.get("avgHighPrice") and x["avgHighPrice"] >= sell) / days
+    vb = sum(v for r, v in lr if r <= qb) / days
+    vs = sum(v for r, v in hr if r >= qs) / days
     net = sell - ge_tax(sell, item_id) - buy
     return {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
-            "vB": round(vb, 1), "vS": round(vs, 1)}
+            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill}
 
 
 def daily_edge(h, item_id):
@@ -395,6 +428,8 @@ def analyse(meta, live, d24, h):
     base_now = med([m for m in mids[-48:] if m] or valid[-24:])
     low, high = live.get("low"), live.get("high")
     now = time.time()
+    cm = centered_mids(mids)
+    level = current_level(mids, live)
 
     # daily-median stability over the window (how much the level itself moves)
     dm = []
@@ -416,7 +451,7 @@ def analyse(meta, live, d24, h):
 
     edge, hit = daily_edge(h, iid)
     buy_h, sell_h = hour_pattern(h)
-    spike, dump = events(h, mids, iid, base_now)
+    spike, dump = events(h, mids, iid, level or base_now)
 
     state = "normal"
     if high and high >= base_now * 1.08:
@@ -433,8 +468,9 @@ def analyse(meta, live, d24, h):
         "volHigh24": d24.get("highPriceVolume") or 0, "volLow24": d24.get("lowPriceVolume") or 0,
         "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
-        "typ": band(h, 72, 0.25, 0.75, iid),
-        "wide": band(h, 168, 0.20, 0.80, iid),
+        "level": round(level) if level else None,
+        "typ": band(h, cm, 72, 0.25, 0.75, iid, level, low),
+        "wide": band(h, cm, 168, 0.15, 0.85, iid, level, low),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
@@ -456,6 +492,7 @@ async def run_scan():
     t0 = time.time()
     try:
         mapping, latest, d24 = await asyncio.gather(api.mapping(), api.latest(), api.day24())
+        TAX_FREE_IDS.update(m["id"] for m in mapping if m.get("name", "").lower() in TAX_FREE_NAMES)
         now = time.time()
         cands = []
         for m in mapping:

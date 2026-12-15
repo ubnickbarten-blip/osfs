@@ -187,8 +187,8 @@
       <label>Search<input id="fq" placeholder="item name"></label>
       <label>Mode<select id="fmode">
         <option value="best">Best of both</option>
-        <option value="typ">Typical (3d 25/75%)</option>
-        <option value="wide">Wide spread (7d 20/80%)</option></select></label>
+        <option value="typ">Typical (usual daily dip → peak, 3d)</option>
+        <option value="wide">Wide (bigger daily swings, 7d — slower)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Min price<input type="number" id="fminp" value="0"></label>
       <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
@@ -591,14 +591,15 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
 // ---------- table helper
 // column explanations (hover a header; also shown in the Columns menu and in row details)
 const TIP = {
-  name:'Item — click for chart and details', mode:'Typical = 3-day 25th→75th percentile levels; Wide = 7-day 20th→80th (slower, bigger margin)',
+  name:'Item — click for chart and details', mode:'Typical = usual daily dip → peak (3 days); Wide = the bigger daily swings (7 days), fills slower',
   lowNow:'Current insta-sell price (the low): where buy offers fill right now. Grey = how long ago it traded',
   highNow:'Current insta-buy price (the high): where sell offers fill right now. Grey = how long ago it traded',
-  buy:'Price to put your buy offer at (price rule applied)', sell:'Price to put your sell offer at (price rule applied)',
+  buy:'Buy offer price: today\'s price level × how far the price usually dips within a day. Never above the current low; "now" = it is already there, fills straight away',
+  sell:'Sell offer price: today\'s price level × how far the price usually peaks within a day (price rule applied)',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
   cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
-  gap:'How far the current low is above your buy price. 0% or below = your buy offer should fill now; high = wait for a dip',
+  gap:'How far the current low is above your buy price. "fills now" = the market is at your buy price already; higher = it needs a dip first',
   tr3d:'Price change over the last 3 days', trWin:'Price change over the whole window',
   dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
   buyHours:'Cheapest hours of the day (your time) — best moments for buys to fill', sellHours:'Priciest hours of the day (your time) — best for sells',
@@ -710,13 +711,17 @@ const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members
 
 // ---------- flips
 function flipCalc(r, m){
-  if(!m || m.net<=0) return null;
-  const lim = r.limit ? r.limit*S.windows : Infinity;
-  const fills = Math.max(0, Math.floor(Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/m.buy)));
-  const buy = ruleBuy(m.buy), sell = ruleSell(m.sell);
-  const net = sell - tax(sell, r.id) - buy;
+  if(!m) return null;
   const lo = nowPx(r).lo;
-  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, gap: lo ? (lo-m.buy)/m.buy*100 : null};
+  let rawBuy = m.buy, now = !!m.now;
+  if(lo && rawBuy > lo){ rawBuy = lo; now = true; }          // never bid above what sellers accept right now
+  const buy = ruleBuy(rawBuy), sell = ruleSell(m.sell);
+  const net = sell - tax(sell, r.id) - buy;
+  if(net <= 0) return null;
+  const lim = r.limit ? r.limit*S.windows : Infinity;
+  const fills = Math.max(0, Math.floor(Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy)));
+  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now,
+          gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
 function renderFlips(){
   const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value;
@@ -744,14 +749,14 @@ function renderFlips(){
     {k:'name',h:'Item',f:nameCell},
     {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'typical':'wide'},
     ...nowCols,
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="the price is at or below its usual dip right now: this buy fills straight away">now</span>':''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
-    {k:'gap',h:'Gap now',t:'insta-sell now vs your buy level; negative = cheaper than your buy',f:r=>`<span class="${r.gap<=0?'g':''}">${pctf(r.gap)}</span>`},
+    {k:'gap',h:'Gap now',f:r=>`<span class="${r.gap<=0?'g':''}">${r.gap<=0?'fills now':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
@@ -1000,8 +1005,17 @@ $('#lbought').onclick = async () => {
 // continuous series (one point per step, gaps = no trades): {hi: avg insta-buy price, hv: volume at the high side}
 function gridSeries(ts, step, span){
   const now = Math.floor(Date.now()/1000/step)*step, m = new Map((ts||[]).map(x=>[x.timestamp, x])), out = [];
-  for(let t = now - span; t <= now; t += step){ const x = m.get(t); out.push(x ? {hi:x.avgHighPrice||null, hv:x.highPriceVolume||0} : {hi:null, hv:0}); }
+  for(let t = now - span; t <= now; t += step){ const x = m.get(t);
+    out.push(x ? {hi:x.avgHighPrice||null, lo:x.avgLowPrice||null, hv:x.highPriceVolume||0} : {hi:null, lo:null, hv:0}); }
   return out;
+}
+// price level around each hour (median of mids within ±12h) and today's level (last 6h + live)
+function levels(H, l){
+  const mids = H.map(x => x.lo && x.hi ? (x.lo+x.hi)/2 : (x.lo || x.hi || null));
+  const cm = mids.map((_,i) => { const w = mids.slice(Math.max(0,i-12), i+13).filter(Boolean); return w.length >= 6 ? median(w) : null; });
+  const w6 = mids.slice(-6).filter(Boolean);
+  if(l && l.low && l.high && l.low <= l.high*1.05) w6.push((l.low+l.high)/2);
+  return {cm, level: w6.length ? median(w6) : null};
 }
 // For every past starting point: steps until the market traded at/above `price` (first sale) and until enough
 // volume went through for `qty` (assumes you get half of the volume traded at or above your price, min 1 per step).
@@ -1021,7 +1035,7 @@ function waitSteps(arr, price, qty, look){
 }
 function estSell(a, price, qty){
   if(!a || !price) return null;
-  const h = waitSteps(a.H, price, qty, 72);           // hourly, look up to 3 days ahead
+  const h = waitSteps(a.Hd || a.H, price, qty, 72);   // hourly at today's level, look up to 3 days ahead
   if(!h) return null;
   let first = h.first, all = h.all;                     // hours (0 = within the same hour)
   if(first === 0 || all === 0){                         // "within the hour": refine with 5-minute data (max 1h)
@@ -1032,7 +1046,7 @@ function estSell(a, price, qty){
   }
   // the market is buying at/above this price right now: first sale soon, rest at the current volume pace
   const l = a.l || {};
-  if(l.high && l.high >= price){
+  if(l.high && l.high >= price && l.highTime && Date.now()/1000 - l.highTime < 3600){
     first = Math.min(first, 0.25);
     const last24 = a.H.slice(-24), perH = last24.reduce((t,x)=>t+x.hv,0) / 24 * 0.5;
     if(perH > 0) all = Math.min(all, Math.max(first, qty / perH));
@@ -1057,22 +1071,28 @@ async function analysePos(item){
   const c = posAna[item]; if(c && Date.now()-c.at < 60e3) return c;
   const [info, ts, ts5] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[]), API.ts(item,'5m').catch(()=>[])]);
   const l = (info && info.latest) || {}, now = Date.now()/1000;
-  const hi = (h) => ts.filter(x => x.timestamp >= now-h*3600 && x.avgHighPrice).map(x=>x.avgHighPrice);
-  const h72 = hi(72), h168 = hi(168);
-  const lastHi = h72.length ? h72[h72.length-1] : null;
-  let quick = l.high ? l.high - 1 : lastHi;
-  let day = quant(h72, 0.75), hold = quant(h168, 0.9);
+  const H = gridSeries(ts, 3600, 168*3600), M = gridSeries(ts5, 300, 24*3600);
+  const {cm, level} = levels(H, l);
+  // each hour's insta-buy price relative to that day's level -> applied to today's level (no stale prices after a drop)
+  const rel = H.map((x,i) => x.hi && cm[i] ? x.hi / cm[i] : null);
+  const r72 = rel.slice(-72).filter(Boolean), r168 = rel.filter(Boolean);
+  // quick: the live insta-buy if it traded in the last 30 min, else the last hour of 5-minute prices
+  const recent5 = M.slice(-12).map(x=>x.hi).filter(Boolean);
+  const fresh = l.high && l.highTime && (now - l.highTime) < 1800;
+  let quick = fresh ? l.high - 1 : recent5.length ? Math.min(l.high || Infinity, median(recent5)) - 1 : (l.high ? l.high - 1 : null);
+  let day = level && r72.length ? level * quant(r72, 0.75) : null, hold = level && r168.length ? level * quant(r168, 0.9) : null;
   if(quick!=null){ day = day!=null ? Math.max(day, quick) : quick; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
-  const r = x => x==null ? null : ruleSell(Math.round(x));
-  const out = {at:Date.now(), l, quick:r(quick), day:r(day), hold:r(hold), h72, h168, sc: DATA.find(d=>d.id===item)||null,
-               H: gridSeries(ts, 3600, 168*3600), M: gridSeries(ts5, 300, 24*3600)};
-  out.oddsDay = out.day!=null && h72.length ? h72.filter(v=>v>=out.day).length/h72.length*100 : null;
-  out.oddsHold = out.hold!=null && h168.length ? h168.filter(v=>v>=out.hold).length/h168.length*100 : null;
+  const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
+  // detrended series for the sell-time estimate: what each hour's high would be at today's level
+  const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
+  const out = {at:Date.now(), l, level, quick:r(quick), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  out.oddsDay = out.day!=null && r72.length && level ? r72.filter(v=>v*level>=out.day).length/r72.length*100 : null;
+  out.oddsHold = out.hold!=null && r168.length && level ? r168.filter(v=>v*level>=out.hold).length/r168.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
   const rec = EVENTS && EVENTS.items[String(item)];
   if(rec && out.sc){ const st = recStats(rec, 'spike', {period:90, depth:0.1, bf:true});
-    if(st && st.n >= 3) out.spike = {price: ruleSell(Math.round(out.sc.base*st.ratio)), every: st.mInt, due: st.due, reg: regLabel(st.cv)}; }
+    if(st && st.n >= 3) out.spike = {price: ruleSell(Math.round((level || out.sc.base)*st.ratio)), every: st.mInt, due: st.due, reg: regLabel(st.cv)}; }
   posAna[item] = out; return out;
 }
 
@@ -1346,7 +1366,7 @@ function recStats(rec, kind, o){
           lastAgo: nowH-last, due: next!=null ? next-nowH : null, trend, n30, ep, res6: ep.filter(e=>e.res===6).length};
 }
 function recTrade(r, kind, st){
-  const base = r.base;
+  const base = r.level || r.base;   // today's level (falls back to the 48h base for old scan files)
   let bid, lst;
   if(kind==='dump'){ bid = ruleBuy(Math.round(base*st.ratio)); lst = ruleSell(Math.round(base*1.01)); }
   else { bid = ruleBuy(Math.round(base*0.99)); lst = ruleSell(Math.round(base*st.ratio)); }
