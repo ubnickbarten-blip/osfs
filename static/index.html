@@ -34,7 +34,8 @@
   td a:hover{text-decoration:underline}
   .g{color:var(--good)}.b{color:var(--bad)}.m{color:var(--mut)}.a{color:var(--acc)}
   .tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;background:var(--panel2)}
-  .tag.spiking{background:#3a2f12;color:var(--acc)}.tag.dumping{background:#123a2a;color:var(--good)}
+  .tag.spiking{background:#3a2f12;color:var(--acc)}
+  .tag.risk{background:#3a1c1c;color:#ff8a80}.tag.dumping{background:#123a2a;color:var(--good)}
   .wrap{max-height:calc(100vh - 230px);overflow:auto;border-radius:6px}
   .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-bottom:10px}
   .card{background:var(--panel);padding:10px;border-radius:6px}
@@ -190,6 +191,7 @@
         <option value="typ">Day / overnight (fills within ~a day)</option>
         <option value="wide">Hold 2–3 days (bigger margin)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Risk (60-day check)<select id="frisk"><option value="hide">Hide risky</option><option value="all">Show all</option><option value="only">Only risky</option></select></label>
       <label>Min price<input type="number" id="fminp" value="0"></label>
       <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
       <label>Min vol/24h<input type="number" id="fminv" value="50"></label>
@@ -614,6 +616,7 @@ const TIP = {
   cv:'How regular the gaps are (lower = more predictable)', depth:'Typical move vs base (grey = deeper moves, 75th pct)', rec:'Typical hours until back at base',
   peakDays:'Weekdays it happens most', peakHours:'Hours (your time) it happens most', lastAgo:'Time since the last event', due:'Last event + typical gap',
   trend:'Events in the last 30 days vs the whole period (>1 = more often lately)', wk:'Expected profit per week: est/event × events/week',
+  vs60:'60-day check: today vs the 60-day median price. "above normal" (10%+ above), "rally" (10%+ up in 2 weeks) or "falling" = risky to buy into',
   low:'Current insta-sell price (low)', high:'Current insta-buy price (high)', d1:'Margin now vs the last hour', v5:'Volume last 5 minutes',
   v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
 };
@@ -707,6 +710,14 @@ const nowCols = [
 ];
 const withNow = r => { const n = nowPx(r); return {lowNow:n.lo, highNow:n.hi, lowAgeNow:n.loAge, highAgeNow:n.hiAge}; };
 
+// long-term risk: above its 60-day normal, rallied, or falling (from the scan)
+const RISKTIP = {'above normal':'Today\'s price is 10%+ above its 60-day median: it can fall back (like the BGS in Dec 2026)',
+  'rally':'Rose 10%+ within ~2 weeks: buying into a rally risks the top', 'falling':'Falling: 4%+ down in 3 days or 10%+ in 2 weeks; sells may not reach the target'};
+const riskCell = r => (r.risk && r.risk.length)
+  ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}">${x}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
+  : (r.vs60!=null ? `<span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '<span class="m" title="no 60-day data yet">–</span>');
+const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
+
 // real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
 const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}`;
 
@@ -732,7 +743,7 @@ function flipCalc(r, m){
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
 function renderFlips(){
-  const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value;
+  const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value;
   const minp=num('#fminp'), maxp=num('#fmaxp'), minv=num('#fminv'), roi=num('#froi'), pd=num('#fpd'),
         gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
   const rows = [];
@@ -744,6 +755,7 @@ function renderFlips(){
     if(r.low < minp || (maxp && r.low > maxp)) continue;
     if(tr && r.tr3d!=null && Math.abs(r.tr3d) > tr) continue;
     if(hit && (r.hitRate??0) < hit) continue;
+    if(!riskOk(r, rk)) continue;
     const cands = [];
     if(mode!=='wide'){ const c=flipCalc(r,r.typ); if(c) cands.push({...c, mode:'typ'}); }
     if(mode!=='typ'){ const c=flipCalc(r,r.wide); if(c) cands.push({...c, mode:'wide'}); }
@@ -767,6 +779,7 @@ function renderFlips(){
     {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
+    {k:'vs60',h:'Risk',f:riskCell},
     {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
     {opt:1,k:'buyHours',h:'Buy hrs',t:'cheapest local hours',f:r=>hrs(r.buyHours)},
@@ -775,7 +788,7 @@ function renderFlips(){
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
-['#fq','#fmode','#fmem','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
+['#fq','#fmode','#fmem','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
 async function loadActive(){
@@ -1161,6 +1174,7 @@ function posCard(p, a){
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
     if(a.sc && a.sc.sellHours && a.sc.sellHours.length) extra.push(`priciest hours: ${hrs(a.sc.sellHours)}`);
+    if(a.sc && a.sc.risk && a.sc.risk.length) body += `<div class="pl"><span class="tag risk">⚠ ${a.sc.risk.join(', ')}</span> <span class="m">${a.sc.vs60!=null ? `price is ${a.sc.vs60>0?'+':''}${a.sc.vs60}% vs its 60-day normal (${short(a.sc.lt)})` : ''}${a.sc.risk.includes('above normal') || a.sc.risk.includes('falling') ? ' — it may keep dropping toward that level; Day/Hold prices are less likely, consider Quick' : ''}</span></div>`;
     if(a.spike) extra.push(`recurring spikes (${a.spike.reg}, every ${dur(a.spike.every*24)}) to ~<b>${fmt(a.spike.price)}</b>${a.spike.due!=null ? (a.spike.due<0 ? ' · overdue' : ' · next in '+dur(a.spike.due)) : ''}`);
     if(extra.length) body += `<div class="pl m">${extra.join(' · ')}</div>`;
   }
@@ -1442,6 +1456,7 @@ function recTable(el, rows){
     {opt:1,k:'peakDays',h:'Peak days',f:r=>r.peakDays.join(', ')||'<span class="m">spread</span>'},
     {opt:1,k:'peakHours',h:'Peak hrs',t:'local time, hourly events only',f:r=>r.peakHours.join(', ')||'<span class="m">spread</span>'},
     ...nowCols,
+    {k:'vs60',h:'Risk',f:riskCell},
     {k:'lastAgo',h:'Last',f:r=>dur(r.lastAgo)+' ago'},
     {k:'due',h:'Next',t:'last event + typical gap',f:r=>r.due==null?'–':r.due<0?`<span class="a">overdue ${dur(-r.due)}</span>`:r.due<24?`<span class="g">in ${dur(r.due)}</span>`:'in '+dur(r.due)},
     {opt:1,k:'trend',h:'Trend',t:'event rate last 30d vs the whole period (>1 = more often lately)',f:r=>r.trend==null?'–':`<span class="${r.trend>=1.2?'g':r.trend<=0.6?'b':''}">${r.trend.toFixed(1)}×</span>`},
