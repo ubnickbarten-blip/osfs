@@ -726,7 +726,8 @@ function flipCalc(r, m){
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
   const lim = r.limit ? r.limit*S.windows : Infinity;
-  const fills = Math.max(0, Math.floor(Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy)));
+  const rawF = Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy);   // expected fills per day
+  const fills = rawF >= 0.5 ? Math.max(1, Math.round(rawF)) : 0;                  // slow, pricey items: one offer still has a fair chance
   return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now, peak,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
@@ -1089,7 +1090,7 @@ async function analysePos(item){
   const c = posAna[item]; if(c && Date.now()-c.at < 60e3) return c;
   const [info, ts, ts5] = await Promise.all([API.item(item).catch(()=>null), API.ts(item,'1h').catch(()=>[]), API.ts(item,'5m').catch(()=>[])]);
   const l = (info && info.latest) || {}, now = Date.now()/1000;
-  const H = gridSeries(ts, 3600, 168*3600), M = gridSeries(ts5, 300, 24*3600);
+  const H = gridSeries(ts, 3600, 360*3600), M = gridSeries(ts5, 300, 24*3600);   // same ~15 days as the scan
   const {cm, mids, level} = levels(H, l);
   // each hour's insta-buy price relative to that day's level -> applied to today's level (no stale prices after a drop)
   const rel = H.map((x,i) => x.hi && cm[i] ? x.hi / cm[i] : null);
@@ -1154,8 +1155,8 @@ function posCard(p, a){
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
-      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last week)` : 'usual daily peak') +
-      optBox(p,'hold','Hold 2–3 days', a.hold, a.hold===a.day ? 'no higher price expected within 3 days than the option on the left' : a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last week)` : 'usual 3-day peak') +
+      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak') +
+      optBox(p,'hold','Hold 2–3 days', a.hold, a.hold===a.day ? 'no higher price expected within 3 days than the option on the left' : a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak') +
       customBox(p, a) + `</div>`;
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
