@@ -47,11 +47,17 @@
   h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
   .ftoggle{display:none}
   .gpv{font-size:11px;min-height:13px}
+  .isearch{position:relative}
+  .ilist{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--panel2);border:1px solid var(--line);border-radius:6px;margin-top:2px;max-height:320px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  .ilist div{padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--line);color:var(--txt);font-size:13px;display:flex;justify-content:space-between;gap:8px}
+  .ilist div.on, .ilist div:hover{background:#2f3540}
+  .ilist div .m{font-size:11px;white-space:nowrap}
   .cardlist{display:none}
   body.cardview .cardlist{display:block}
   body.cardview .wrap > table{display:none}
   body.cardview .wrap, body.cardview .wrap.half{max-height:none;min-height:0;overflow:visible}
-  .csort{display:grid;grid-template-columns:1fr auto;gap:6px;margin:2px 0 8px}
+  .csort{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:2px 0 8px}
+  .csort select{min-width:0;width:100%}
   .csort select{font-size:14px;padding:7px}
   .rc{background:var(--panel);border-radius:8px;padding:10px 11px;margin-bottom:8px}
   .rc .rt{font-size:14px;font-weight:600;margin-bottom:6px}
@@ -63,7 +69,8 @@
   .rc .kv .v .m{font-size:10px}
   .rc .kv > div.hl .v{font-size:13px;font-weight:600}
   .rc .rx{margin-top:6px;font-size:12px}
-  .posbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}
+  .posbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 8px}
+  .posbar label{min-width:0} .posbar input, .posbar select{width:100%;box-sizing:border-box;min-width:0}
   @media (min-width: 761px){ .posbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end} }
   .pos{background:var(--panel);border-radius:8px;padding:12px;margin-bottom:10px;border-left:3px solid var(--acc)}
   .pos.done{border-left-color:var(--good);opacity:.8}
@@ -83,9 +90,21 @@
   .tot{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:10px}
   .pos a, #tpclosed a{color:var(--blue);text-decoration:none}
   @media (max-width: 760px){ .opts{grid-template-columns:1fr} .pos{padding:10px}
-    #padd label{flex:1 1 45%;min-width:0} #padd label:first-child{flex-basis:100%}
-    #padd input{width:100% !important;box-sizing:border-box;min-width:0} #padd .btn{flex:1 1 100%}
-    .sform label{flex:1 1 45%;min-width:0} .sform input{width:100% !important;box-sizing:border-box;min-width:0} }
+    /* iPhone: inputs under 16px make Safari zoom in (page then looks too wide); date fields ignore width */
+    input, select, textarea{font-size:16px !important}
+    input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;min-width:0;width:100% !important;box-sizing:border-box;min-height:40px;text-align:left}
+    html, body{overflow-x:hidden;max-width:100%}
+    .bar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+    #padd{grid-template-areas:"item item" "qty buy" "time time" "note note" "add add" "sync sync"}
+    #padd .f-item{grid-area:item} #padd .f-qty{grid-area:qty} #padd .f-buy{grid-area:buy}
+    #padd .f-t{grid-area:time} #padd .f-note{grid-area:note} #padd #padd_btn{grid-area:add;padding:11px;font-size:15px} #padd #psync{grid-area:sync}
+    #padd label, .sform label{min-width:0}
+    #padd input, .sform input{width:100% !important;box-sizing:border-box;min-width:0}
+    .sform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .sform .btn{padding:10px}
+    .sfx button{min-height:36px;font-size:15px} }
+  .sfx{display:flex;gap:6px;margin-top:4px}
+  .sfx button{flex:1;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
+  .sfx button:active{background:var(--acc);color:#111}
   .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
   .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
   #lrec .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -208,11 +227,11 @@
   <!-- POSITIONS -->
   <section id="positions">
     <div class="bar" id="padd">
-      <label>Item<input id="pq" list="itemlist" placeholder="item you bought" style="width:240px"></label>
-      <label>Qty<input id="pqty" data-gp inputmode="decimal" placeholder="e.g. 5000" style="width:90px"></label>
-      <label>Buy price each<input id="pbuy" data-gp inputmode="decimal" placeholder="12,222 / 14050k / 294,1m" style="width:140px"></label>
-      <label>Bought at<input id="pt" type="datetime-local"></label>
-      <label>Note<input id="pnote" placeholder="optional" style="width:140px"></label>
+      <label class="f-item">Item<input id="pq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:240px"></label>
+      <label class="f-qty">Qty<input id="pqty" data-gp inputmode="decimal" placeholder="e.g. 5000" style="width:100px"><div class="sfx"><button type="button" data-sfx="k">k</button></div></label>
+      <label class="f-buy">Buy price each<input id="pbuy" data-gp inputmode="decimal" placeholder="14050k / 294,1m" style="width:150px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+      <label class="f-t">Bought at<input id="pt" type="datetime-local"></label>
+      <label class="f-note">Note<input id="pnote" placeholder="optional" style="width:140px"></label>
       <button class="btn" id="padd_btn">Add position</button>
       <span class="count" id="psync"></span>
     </div>
@@ -258,7 +277,7 @@
   <!-- LOOKUP -->
   <section id="lookup">
     <div class="bar">
-      <label>Item<input id="lq" list="itemlist" placeholder="type an item name" style="width:280px"></label>
+      <label>Item<input id="lq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:280px"></label>
       <datalist id="itemlist"></datalist>
       <label>Data<select id="lstep">
         <option value="5m">5 min (≈30 h)</option>
@@ -447,17 +466,101 @@ async function loadStatus(){
     return s;
   }catch(e){ $('#status').textContent = 'backend unreachable: '+e.message; }
 }
-async function loadData(){ const d = await API.scan(); DATA = d.results||[]; LASTSCAN = d.scanned_at||null; renderFlips(); renderSpikes(); renderRecurring(); }
+async function loadData(){ const d = await API.scan(); DATA = d.results||[]; DMAP.clear(); DATA.forEach(r=>DMAP.set(r.id, r)); LASTSCAN = d.scanned_at||null; renderFlips(); renderSpikes(); renderRecurring(); }
 async function loadEvents(){
   try{ EVENTS = await API.events(); }catch(e){ EVENTS = {items:{}}; console.warn('event log:', e); }
   renderRecurring();
   if(parseRoute().tab==='lookup' && currentItem) renderItemRecurring(currentItem);
 }
+// ---------- item search: word-prefix matching ("inq mace"), initials ("im"), common short names ("bgs")
+const ALIAS = {bgs:"Bandos godsword", ags:"Armadyl godsword", sgs:"Saradomin godsword", zgs:"Zamorak godsword", agz:"Armadyl godsword",
+  dwh:"Dragon warhammer", dclaws:"Dragon claws", tbow:"Twisted bow", sang:"Sanguinesti staff", scythe:"Scythe of vitur (uncharged)",
+  zcb:"Zaryte crossbow", acb:"Armadyl crossbow", dhcb:"Dragon hunter crossbow", dhl:"Dragon hunter lance", dfs:"Dragon defender",
+  bp:"Toxic blowpipe (empty)", bcp:"Bandos chestplate", tassets:"Bandos tassets", prims:"Primordial boots", pegs:"Pegasian boots",
+  eternals:"Eternal boots", sotd:"Staff of the dead", tsotd:"Toxic staff (uncharged)", inq:"Inquisitor's mace", fang:"Osmumten's fang",
+  bofa:"Bow of faerdhinen (inactive)", zvambs:"Zaryte vambraces", torm:"Tormented bracelet", anguish:"Necklace of anguish",
+  avernic:"Avernic defender hilt", ely:"Elysian spirit shield", arcane:"Arcane spirit shield", spectral:"Spectral spirit shield",
+  dbow:"Dark bow", whip:"Abyssal whip", tent:"Abyssal tentacle", ffs:"Infernal cape", bandos:"Bandos chestplate", ss:"Saradomin sword",
+  ppots:"Prayer potion(4)", ranarr:"Ranarr seed", sharks:"Shark", karambwan:"Cooked karambwan", crab:"Wilderness crabs teleport"};
+const norm = t => String(t).toLowerCase().replace(/['’`]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const ITEMIDX = [], DMAP = new Map();   // [{id, name, n (normalized), words, ini}]
+function buildIndex(){
+  ITEMIDX.length = 0;
+  for(const i of ITEMS){ const n = norm(i.name), words = n.split(' ');
+    ITEMIDX.push({id:i.id, name:i.name, n, words, ini: words.map(w=>w[0]).join('')}); }
+}
+// score a name against a query (0 = no match)
+function itemScore(e, q){
+  if(!q) return 0;
+  if(e.n === q) return 1000;
+  const toks = q.split(' ');
+  let s = 0;
+  if(e.n.startsWith(q)) s = 600;
+  else if(toks.every(t => e.words.some(w => w.startsWith(t)))) s = 450 + (e.words[0].startsWith(toks[0]) ? 50 : 0);
+  else if(toks.every(t => e.n.includes(t))) s = 250;
+  else if(toks.length === 1 && q.length >= 2 && e.ini.startsWith(q)) s = 300 + (e.ini === q ? 100 : 0);
+  if(!s) return 0;
+  const sc = DMAP.get(e.id);   // traded items first, then shorter names
+  return s + (sc ? 60 + Math.min(40, Math.log10(1 + Math.min(sc.volHigh24, sc.volLow24)) * 8) : 0) - e.n.length * 0.3;
+}
+function searchItems(text, max=12){
+  const q = norm(text); if(!q) return [];
+  const out = new Map();
+  const al = ALIAS[q.replace(/ /g,'')];
+  if(al){ const id = NAME2ID[al.toLowerCase()]; if(id) out.set(id, 2000); }
+  for(const e of ITEMIDX){ const sc = itemScore(e, q); if(sc && (!out.has(e.id) || out.get(e.id) < sc)) out.set(e.id, sc); }
+  return [...out.entries()].sort((a,b)=>b[1]-a[1]).slice(0, max).map(([id])=>ID2ITEM[id]).filter(Boolean);
+}
+// resolve what was typed to one item id: exact name, else the best match
+function resolveItem(text){
+  const id = NAME2ID[String(text).trim().toLowerCase()]; if(id) return id;
+  const r = searchItems(text, 1); return r.length ? r[0].id : null;
+}
+// table search boxes: every word must appear somewhere in the name (or initials / short name)
+function nameMatch(name, text){
+  const q = norm(text); if(!q) return true;
+  const n = norm(name), toks = q.split(' ');
+  if(toks.every(t => n.includes(t))) return true;
+  const al = ALIAS[q.replace(/ /g,'')]; if(al && norm(al) === n) return true;
+  return toks.length === 1 && q.length >= 2 && n.split(' ').map(w=>w[0]).join('').startsWith(q);
+}
+function attachItemSearch(inp){
+  const wrap = document.createElement('div'); wrap.className = 'isearch';
+  inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+  const list = document.createElement('div'); list.className = 'ilist'; list.style.display = 'none'; wrap.appendChild(list);
+  let res = [], sel = 0;
+  const close = () => { list.style.display = 'none'; };
+  const pick = it => { inp.value = it.name; close(); inp.dispatchEvent(new Event('change', {bubbles:true})); };
+  const draw = () => {
+    res = searchItems(inp.value); sel = 0;
+    if(!res.length || NAME2ID[inp.value.trim().toLowerCase()] && res[0].name === inp.value.trim()){ close(); return; }
+    list.innerHTML = res.map((it,k) => { const sc = DMAP.get(it.id);
+      return `<div data-k="${k}" class="${k===sel?'on':''}"><span>${esc(it.name)}</span><span class="m">${sc ? fmt(sc.low) : ''}</span></div>`; }).join('');
+    list.style.display = '';
+  };
+  inp.addEventListener('input', draw);
+  inp.addEventListener('focus', () => { if(inp.value) draw(); });
+  inp.addEventListener('blur', () => setTimeout(close, 150));
+  inp.addEventListener('keydown', e => {
+    if(list.style.display === 'none') return;
+    if(e.key === 'ArrowDown'){ sel = Math.min(res.length-1, sel+1); e.preventDefault(); }
+    else if(e.key === 'ArrowUp'){ sel = Math.max(0, sel-1); e.preventDefault(); }
+    else if(e.key === 'Enter'){ if(res[sel]) pick(res[sel]); e.preventDefault(); return; }
+    else if(e.key === 'Escape'){ close(); return; }
+    else return;
+    list.querySelectorAll('div').forEach((d,k)=>d.classList.toggle('on', k===sel));
+  });
+  list.addEventListener('pointerdown', e => e.preventDefault());   // keep focus while tapping
+  list.addEventListener('click', e => { const d = e.target.closest('[data-k]'); if(d) pick(res[+d.dataset.k]); });
+}
+document.querySelectorAll('input[data-isearch]').forEach(attachItemSearch);
+
 async function loadItems(){
   ITEMS = await API.items(); NAME2ID = {}; ID2ITEM = {};
   const frag = document.createDocumentFragment();
   ITEMS.forEach(i => { NAME2ID[i.name.toLowerCase()] = i.id; ID2ITEM[i.id] = i; const o=document.createElement('option'); o.value=i.name; frag.appendChild(o); });
   $('#itemlist').innerHTML = ''; $('#itemlist').appendChild(frag);
+  buildIndex();
 }
 $('#btnReload').onclick = async () => { await loadStatus(); await loadData(); await loadEvents(); if(parseRoute().tab==='active') loadActive(); };
 $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $('#status').textContent='scan started…';
@@ -525,7 +628,7 @@ function renderFlips(){
         gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
   const rows = [];
   for(const r of DATA){
-    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
     const vol = Math.min(r.volHigh24, r.volLow24);
     if(vol < minv) continue;
@@ -589,7 +692,7 @@ function renderActive(){
         marg=num('#amarg'), roi=num('#aroi'), roimax=num('#aroimax'), vol=num('#avol'), age=num('#aage'), pot=num('#apot');
   const now = Date.now()/1000, rows = [];
   for(const r of ACTIVE.rows){
-    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.mem,mem)) continue;
     if(r.low < minp || (maxp && r.low > maxp)) continue;
     const lowAge = r.lowT ? (now-r.lowT)/60 : 1e9, highAge = r.highT ? (now-r.highT)/60 : 1e9;
@@ -639,7 +742,7 @@ function renderSpikes(){
         roi=num('#sroi'), stab=num('#sstab'), last=num('#slast'), stf=$('#sstate').value;
   const rows=[];
   for(const r of DATA){
-    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
     if(stab && r.stability!=null && r.stability > stab) continue;
     if(stf!=='all' && r.state!==stf) continue;
@@ -711,11 +814,21 @@ function parseGp(v){
   const x = parseFloat(n);
   return isNaN(x) ? NaN : Math.round(x * ({k:1e3, m:1e6, b:1e9}[m[2]] || 1));
 }
+// k / m / b buttons under gp fields (the iPhone number pad has no letters)
+document.addEventListener('pointerdown', e => { if(e.target.closest('[data-sfx]')) e.preventDefault(); });   // keep focus + keyboard
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sfx]'); if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const i = b.closest('label').querySelector('input'); if(!i) return;
+  i.value = i.value.trim().replace(/[kmb]$/i, '') + b.dataset.sfx;
+  i.dispatchEvent(new Event('input', {bubbles:true})); i.focus();
+  try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){}
+}, true);
 // live preview "= 294,100,000" under every gp field
 document.addEventListener('input', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
   let pv = i.parentElement.querySelector('.gpv');
-  if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; i.parentElement.appendChild(pv); }
+  if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; i.after(pv); }
   const v = parseGp(i.value);
   pv.textContent = i.value.trim() === '' ? '' : isNaN(v) ? '?' : '= ' + fmt(v);
   pv.style.color = isNaN(v) ? 'var(--bad)' : 'var(--mut)';
@@ -748,16 +861,18 @@ function addPosition(item, qty, buy, t, note){
 }
 $('#pt').value = dtLocal(Date.now());
 $('#padd_btn').onclick = () => {
-  const id = NAME2ID[$('#pq').value.trim().toLowerCase()], qty = parseGp($('#pqty').value), buy = parseGp($('#pbuy').value);
+  const id = resolveItem($('#pq').value), qty = parseGp($('#pqty').value), buy = parseGp($('#pbuy').value);
   if(!id){ alert('Pick an item from the list.'); return; }
   if(!(qty>0) || !(buy>0)){ alert('Fill in quantity and buy price (e.g. 5000 and 12,222 or 14.8m).'); return; }
   const t = $('#pt').value ? new Date($('#pt').value).getTime() : Date.now();
   addPosition(id, qty, buy, t, $('#pnote').value.trim());
   ['#pq','#pqty','#pbuy','#pnote'].forEach(x=>$(x).value=''); $('#pt').value = dtLocal(Date.now());
   document.querySelectorAll('#padd .gpv').forEach(x=>x.textContent='');
+  if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
 };
 $('#pq').addEventListener('change', async () => {   // prefill the current insta-sell as buy price
-  const id = NAME2ID[$('#pq').value.trim().toLowerCase()];
+  const id = resolveItem($('#pq').value);
+  if(id && ID2ITEM[id]) $('#pq').value = ID2ITEM[id].name;
   if(id && !$('#pbuy').value){ try{ const i = await API.item(id); if(i.latest && i.latest.low) $('#pbuy').placeholder = 'now ~'+fmt(i.latest.low); }catch(e){} }
 });
 $('#lbought').onclick = async () => {
@@ -830,12 +945,12 @@ function posCard(p, a){
   if(sellOpen===p.id){
     const dflt = p.list || (a && a.quick) || '';
     body += `<div class="sform"><label>Qty sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
-      <label>Sell price each<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"></label>
+      <label>Sell price each<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
       <button class="btn sm" data-act="sellsave" data-id="${p.id}">Save sale</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
   }
   if(editOpen===p.id){
     body += `<div class="sform"><label>Qty<input id="efq" data-gp inputmode="decimal" value="${p.qty}" style="width:90px"></label>
-      <label>Buy price each<input id="efb" data-gp inputmode="decimal" value="${fmt(p.buy)}" style="width:130px"></label>
+      <label>Buy price each<input id="efb" data-gp inputmode="decimal" value="${fmt(p.buy)}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
       <label>Bought at<input id="eft" type="datetime-local" value="${dtLocal(p.t)}"></label>
       <label>Note<input id="efn" value="${esc(p.note||'')}"></label>
       <button class="btn sm" data-act="editsave" data-id="${p.id}">Save</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
@@ -851,7 +966,7 @@ function renderPositions(){
   const qPct = p => { const a = posAna[p.item]; return a && a.quick!=null ? (a.quick - tax(a.quick,p.item)) / p.buy - 1 : -Infinity; };
   const sorters = {new:(a,b)=>b.t-a.t, old:(a,b)=>a.t-b.t, name:(a,b)=>a.name.localeCompare(b.name),
     cost:(a,b)=>left(b)*b.buy-left(a)*a.buy, quick:(a,b)=>qNet(b)-qNet(a), pct:(a,b)=>qPct(b)-qPct(a), be:(a,b)=>qPct(a)-qPct(b)};
-  const open = live.filter(p=>!p.done && (!pq || p.name.toLowerCase().includes(pq))).sort(sorters[ps]||sorters.new);
+  const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
   $('#pocount').textContent = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items)`;
   $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
   // totals of realised profit (every sale, also partial sales of open positions)
@@ -863,7 +978,7 @@ function renderPositions(){
     card('Open (cost)', short(open.reduce((s,p)=>s+left(p)*p.buy,0)));
   // finished
   const q = $('#phq').value.toLowerCase(), per = +$('#phper').value, cut = per===1 ? new Date().setHours(0,0,0,0) : per ? Date.now()-per*86400e3 : 0;
-  const rows = live.filter(p => p.done && (p.doneT||p.upd) >= cut && (!q || p.name.toLowerCase().includes(q))).map(p => {
+  const rows = live.filter(p => p.done && (p.doneT||p.upd) >= cut && (!q || nameMatch(p.name, q))).map(p => {
     const sq = sold(p), rev = (p.sales||[]).reduce((s,x)=>s+x.price*x.qty,0), net = realised(p);
     return {...p, sq, avgSell: sq ? rev/sq : null, net, roi: sq ? net/(p.buy*sq)*100 : null, held: ((p.doneT||p.upd) - p.t)/3600e3, ct: p.doneT||p.upd};
   });
@@ -1055,7 +1170,7 @@ function renderRecurring(){
         wks=num('#rweeks'), reg=$('#rreg').value, lastD=num('#rlast'), minWk=num('#rest'), stf=$('#rstate').value, o=recOpts();
   const rows = [];
   for(const r of DATA){
-    if(q && !r.name.toLowerCase().includes(q)) continue;
+    if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
     if(stf!=='all' && r.state!==stf) continue;
     if(r.id===13190) continue;  // bond: excluded
@@ -1153,7 +1268,7 @@ function eventMarkers(id){
 }
 
 // ---------- lookup
-function lookupFromControls(){ const id = NAME2ID[$('#lq').value.trim().toLowerCase()]; if(id) go(itemHref(id)); }
+function lookupFromControls(){ const id = resolveItem($('#lq').value); if(id){ $('#lq').value = ID2ITEM[id].name; go(itemHref(id)); } }
 $('#lgo').onclick = lookupFromControls;
 $('#lq').addEventListener('change', lookupFromControls);
 $('#lstep').addEventListener('change', lookupFromControls);
