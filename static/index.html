@@ -616,7 +616,7 @@ const TIP = {
   cv:'How regular the gaps are (lower = more predictable)', depth:'Typical move vs base (grey = deeper moves, 75th pct)', rec:'Typical hours until back at base',
   peakDays:'Weekdays it happens most', peakHours:'Hours (your time) it happens most', lastAgo:'Time since the last event', due:'Last event + typical gap',
   trend:'Events in the last 30 days vs the whole period (>1 = more often lately)', wk:'Expected profit per week: est/event × events/week',
-  vs60:'60-day check: today vs the 60-day median price. "above normal" (10%+ above), "rally" (10%+ up in 2 weeks) or "falling" = risky to buy into',
+  vs60:'60-day check: today vs the 60-day median price. "above normal", "rally" or "falling" = an unusually big move for this item, measured against its own normal deviation: risky to buy into',
   low:'Current insta-sell price (low)', high:'Current insta-buy price (high)', d1:'Margin now vs the last hour', v5:'Volume last 5 minutes',
   v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
 };
@@ -711,10 +711,11 @@ const nowCols = [
 const withNow = r => { const n = nowPx(r); return {lowNow:n.lo, highNow:n.hi, lowAgeNow:n.loAge, highAgeNow:n.hiAge}; };
 
 // long-term risk: above its 60-day normal, rallied, or falling (from the scan)
-const RISKTIP = {'above normal':'Today\'s price is 10%+ above its 60-day median: it can fall back (like the BGS in Dec 2026)',
-  'rally':'Rose 10%+ within ~2 weeks: buying into a rally risks the top', 'falling':'Falling: 4%+ down in 3 days or 10%+ in 2 weeks; sells may not reach the target'};
+const RISKTIP = {'above normal':'Today\'s price is far above its 60-day median (2× its normal deviation, min 5%): it can fall back (like the BGS in Dec 2026)',
+  'rally':'Rose a lot within ~2 weeks (2.5× its normal deviation, min 8%): buying into a rally risks the top',
+  'falling':'Falling fast for this item (3 days: 1.5× its normal deviation, min 4%; 2 weeks: 2.5×, min 10%): sells may not reach the target'};
 const riskCell = r => (r.risk && r.risk.length)
-  ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}">${x}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
+  ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}">${x}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median (normal deviation ±${r.ltv??'?'}%)">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
   : (r.vs60!=null ? `<span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '<span class="m" title="no 60-day data yet">–</span>');
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 

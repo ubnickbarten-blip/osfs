@@ -432,7 +432,7 @@ def log_dump():
     return json.dumps(LOG, separators=(",", ":"))
 
 
-def analyse(meta, live, d24, h, lt=None):
+def analyse(meta, live, d24, h, lt=None, ltv=None):
     if len(h) < 120:
         return None
     iid = meta["id"]
@@ -470,13 +470,15 @@ def analyse(meta, live, d24, h, lt=None):
 
     # long-term context: today's level vs the 60-day median (from the 6h data). Catches buying into a pump/rally
     # that only looks "normal" in the last 2 weeks (e.g. the BGS rally of Dec 2026).
+    # Thresholds scale with the item's own normal deviation (ltv): volatile cheap items need a bigger move.
     vs60 = round((level / lt - 1) * 100, 1) if level and lt else None
+    dev = ltv if ltv is not None else 4.0
     risk = []
-    if vs60 is not None and vs60 >= 10:
+    if vs60 is not None and vs60 >= max(5, 2.0 * dev):
         risk.append("above normal")
-    if trwin is not None and trwin >= 10:
+    if trwin is not None and trwin >= max(8, 2.5 * dev):
         risk.append("rally")
-    if (tr3d is not None and tr3d <= -4) or (trwin is not None and trwin <= -10):
+    if (tr3d is not None and tr3d <= -max(4, 1.5 * dev)) or (trwin is not None and trwin <= -max(10, 2.5 * dev)):
         risk.append("falling")
 
     state = "normal"
@@ -500,7 +502,7 @@ def analyse(meta, live, d24, h, lt=None):
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
-        "base": round(base_now), "state": state, "vs60": vs60, "lt": round(lt) if lt else None, "risk": risk,
+        "base": round(base_now), "state": state, "vs60": vs60, "lt": round(lt) if lt else None, "ltv": ltv, "risk": risk,
         "spike": spike, "dump": dump,
     }
 
@@ -552,8 +554,8 @@ async def run_scan():
         # Items without a long-term normal first (all of them), then the oldest backfills (max BACKFILL_PER_RUN).
         now_h = int(time.time() // 3600)
         rec_of = lambda c: LOG["items"].get(str(c[0]["id"]), {})
-        missing = [c for c in pool if "lt" not in rec_of(c)]
-        stale = sorted((c for c in pool if "lt" in rec_of(c) and now_h - rec_of(c).get("qt", -10**9) >= 20),
+        missing = [c for c in pool if "ltv" not in rec_of(c)]
+        stale = sorted((c for c in pool if "ltv" in rec_of(c) and now_h - rec_of(c).get("qt", -10**9) >= 20),
                        key=lambda c: rec_of(c).get("qt", -10**9))[:max(0, CFG["backfill_per_run"])]
         todo = missing + stale
         series6 = await asyncio.gather(*[api.timeseries(c[0]["id"], "6h") for c in todo], return_exceptions=True)
@@ -564,7 +566,10 @@ async def run_scan():
                 log_merge(c[0]["id"], c[0]["name"], 6, *detect(s6, 6, CFG["event_log_pct"]))
                 m60 = [v for v in (mid_of(x) for x in s6[-240:]) if v]          # last 60 days
                 if len(m60) >= 40:
-                    LOG["items"].setdefault(str(c[0]["id"]), {"n": c[0]["name"]})["lt"] = round(med(m60))
+                    m = med(m60)
+                    rec = LOG["items"].setdefault(str(c[0]["id"]), {"n": c[0]["name"]})
+                    rec["lt"] = round(m)                                                    # 60-day median
+                    rec["ltv"] = round(med([abs(v / m - 1) for v in m60]) * 100, 2)         # its normal deviation, %
             except Exception:
                 pass
 
@@ -575,7 +580,7 @@ async def run_scan():
             if isinstance(s, Exception) or not s:
                 continue
             try:
-                r = analyse(c[0], c[1], c[2], s, rec_of(c).get("lt"))
+                r = analyse(c[0], c[1], c[2], s, rec_of(c).get("lt"), rec_of(c).get("ltv"))
             except Exception:  # one odd item must not kill the scan
                 r = None
             if r:

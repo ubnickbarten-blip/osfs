@@ -145,8 +145,9 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   Spikes come irregularly (every 2–7 days), so expect to hold.
 - GE tax: 2 % of the sell price, max 5m per item, nothing below 50 gp, bonds exempt.
 - Hourly averages smooth out single trades, so real spike prices can be a bit higher than shown.
-- **Risk (60-day check)**: compares today's price with the 60-day median (from the 6 h data). *above normal*
-  = 10 %+ above it, *rally* = 10 %+ up in ~2 weeks, *falling* = 4 %+ down in 3 days or 10 %+ in 2 weeks.
+- **Risk (60-day check)**: compares today's price with the 60-day median (from the 6 h data). *above normal*,
+  *rally* (2 weeks) and *falling* (3 days / 2 weeks) = a move of 2× (rally and falling 2 weeks: 2.5×, falling 3 days: 1.5×) the item's own
+  normal deviation from that median (minimum 5 % / 8 % / 4 % / 10 %), so volatile cheap items need a bigger move.
   The last 2 weeks alone can make a rally look normal (the BGS in Dec 2026: ~12 m in Nov, 15 m mid Dec,
   back to 13.9 m), so the Flips tab hides risky items by default.
 - **Recurring**: moves less than 12 h apart count as one event. *Every* = median gap between events.
