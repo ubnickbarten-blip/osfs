@@ -105,7 +105,7 @@
     .sform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start} .sform .btn{padding:11px;font-size:15px}
     .sfx button{min-height:36px;font-size:15px} }
   .sfx{display:flex;gap:6px;margin-top:4px}
-  .sfx button{flex:1;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
+  .sfx button{flex:1;text-transform:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
   .sfx button:active{background:var(--acc);color:#111}
   .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
   .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
@@ -231,7 +231,7 @@
     <div class="bar" id="padd">
       <label class="f-item">Item<input id="pq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:240px"></label>
       <label class="f-qty">Qty<input id="pqty" data-gp inputmode="decimal" placeholder="e.g. 5000" style="width:100px"><div class="sfx"><button type="button" data-sfx="k">k</button></div></label>
-      <label class="f-buy">Buy price each<input id="pbuy" data-gp inputmode="decimal" placeholder="14050k / 294,1m" style="width:150px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+      <label class="f-buy">Buy price each<input id="pbuy" data-gp inputmode="decimal" placeholder="14050k / 294,1m" style="width:150px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button><button type="button" data-sfx="gp" title="write it out as a full number">gp</button></div></label>
       <label class="f-t">Bought at<input id="pt" type="datetime-local"></label>
       <label class="f-note">Note<input id="pnote" placeholder="optional" style="width:140px"></label>
       <button class="btn" id="padd_btn">Add position</button>
@@ -831,13 +831,22 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-sfx]'); if(!b) return;
   e.preventDefault(); e.stopPropagation();
   const i = b.closest('label').querySelector('input'); if(!i) return;
-  i.value = i.value.trim().replace(/[kmb]$/i, '') + b.dataset.sfx;
+  // typed digits: k/m/b sets or replaces the unit (31,8 + k + m -> 31,8m)
+  // after a conversion (or on a full number): k/m/b/gp converts the same amount (31,800,000 -> 31,8m -> 31800k)
+  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && fmt(v) === cur);
+  if(b.dataset.sfx === 'gp'){ if(v>0){ i.value = fmt(v); i.dataset.conv = '1'; } }
+  else if(converted && v > 0){
+    const u = {k:1e3, m:1e6, b:1e9}[b.dataset.sfx], x = Math.round(v / u * 100) / 100;
+    if(Math.round(x * u) === v && x >= 0.01){ i.value = String(x).replace('.', ',') + b.dataset.sfx; i.dataset.conv = '1'; }  // only if nothing gets lost
+  }
+  else i.value = cur.replace(/[kmb]$/i, '') + b.dataset.sfx;
   i.dispatchEvent(new Event('input', {bubbles:true})); i.focus();
   try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){}
 }, true);
 // live preview "= 294,100,000" under every gp field
 document.addEventListener('input', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
+  if(e.isTrusted) delete i.dataset.conv;   // typing by hand ends "convert" mode
   let pv = i.parentElement.querySelector('.gpv');
   if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; i.after(pv); }
   const v = parseGp(i.value);
@@ -927,7 +936,7 @@ function customBox(p, a){
   const val = customDraft[p.id] ?? (isCustom ? fmt(p.list) : '');
   const v = parseGp(val);
   return `<div class="optc cust${isCustom?' sel':''}"><div class="k">Custom price</div>
-    <label><input data-gp data-custom="${p.id}" inputmode="decimal" placeholder="your price, e.g. 17,3m" value="${esc(val)}"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+    <label><input data-gp data-custom="${p.id}" inputmode="decimal" placeholder="your price, e.g. 17,3m" value="${esc(val)}"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button><button type="button" data-sfx="gp" title="write it out as a full number">gp</button></div></label>
     <div data-cprev="${p.id}" style="margin-top:4px">${v>0 ? profitHtml(p, v) : '<span class="m">type a price to see the profit</span>'}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="listcustom" data-id="${p.id}">${isCustom?'✓ listed':'List at this'}</button></div></div>`;
 }
@@ -971,12 +980,12 @@ function posCard(p, a){
   if(sellOpen===p.id){
     const dflt = p.list || (a && a.quick) || '';
     body += `<div class="sform"><label>How many sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
-      <label>Sold for (each) — any price<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+      <label>Sold for (each) — any price<input id="sfp" data-gp inputmode="decimal" value="${dflt?fmt(dflt):''}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button><button type="button" data-sfx="gp" title="write it out as a full number">gp</button></div></label>
       <button class="btn sm" data-act="sellsave" data-id="${p.id}">Save sale</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
   }
   if(editOpen===p.id){
     body += `<div class="sform"><label>Qty<input id="efq" data-gp inputmode="decimal" value="${p.qty}" style="width:90px"></label>
-      <label>Buy price each<input id="efb" data-gp inputmode="decimal" value="${fmt(p.buy)}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button></div></label>
+      <label>Buy price each<input id="efb" data-gp inputmode="decimal" value="${fmt(p.buy)}" style="width:130px"><div class="sfx"><button type="button" data-sfx="k">k</button><button type="button" data-sfx="m">m</button><button type="button" data-sfx="b">b</button><button type="button" data-sfx="gp" title="write it out as a full number">gp</button></div></label>
       <label>Bought at<input id="eft" type="datetime-local" value="${dtLocal(p.t)}"></label>
       <label>Note<input id="efn" value="${esc(p.note||'')}"></label>
       <button class="btn sm" data-act="editsave" data-id="${p.id}">Save</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
