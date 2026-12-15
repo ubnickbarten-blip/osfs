@@ -84,6 +84,8 @@
   .rc .kv .v{text-align:right;font-size:12px;white-space:nowrap}
   .rc .kv .v .m{font-size:10px}
   .rc .kv > div.hl .v{font-size:13px;font-weight:600}
+  .rc .kv > div.full{grid-column:1/-1}
+  .rc .kv > div.full .v{white-space:normal}
   .rc .rx{margin-top:6px;font-size:12px}
   .posbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 8px}
   .posbar label{min-width:0} .posbar input, .posbar select{width:100%;box-sizing:border-box;min-width:0}
@@ -626,7 +628,7 @@ const TIP = {
   cv:'How regular the gaps are (lower = more predictable)', depth:'Typical move vs base (grey = deeper moves, 75th pct)', rec:'Typical hours until back at base',
   peakDays:'Weekdays it happens most', peakHours:'Hours (your time) it happens most', lastAgo:'Time since the last event', due:'Last event + typical gap',
   trend:'Events in the last 30 days vs the whole period (>1 = more often lately)', wk:'Expected profit per week: est/event × events/week',
-  btWinPct:'Backtest over the last ~2 weeks: how often the buy filled and then sold at the target ("8/9 sold"), the average result per attempt (incl. no fill = 0 and stuck = dumped at the low) and the worst attempt. Hover the cell for details',
+  btWinPct:'Backtest over the last ~2 weeks, buy AND sell: "bought 7/15" = the buy price was reached within 24h in 7 of 15 test starts, "sold 6/7" = of those, 6 then sold at the target within 2 days, the average result per attempt (incl. no fill = 0 and stuck = dumped at the low) and the worst attempt. Hover the cell for details',
   xpd:'Expected profit per day: fills/day × the backtested average result per attempt. Unlike Profit/day it includes the chance of not filling or getting stuck',
   pd:'Profit/day if everything fills at the suggested prices (best case): fills/day × profit/ea',
   vs60:'60-day check: today vs the 60-day median price. "above normal", "rally" or "falling" = an unusually big move for this item, measured against its own normal deviation: risky to buy into',
@@ -678,12 +680,19 @@ function table(el, cols, rows, key, rerender){
   let cl = el.nextElementSibling && el.nextElementSibling.classList.contains('cardlist') ? el.nextElementSibling : null;
   if(!cl){ cl = document.createElement('div'); cl.className = 'cardlist'; el.after(cl); }
   const lim = CARDLIM[key] || 40;
-  const kv = cols.slice(1).filter(c=>c.h), extra = cols.filter(c=>!c.h);
+  // order fields so full-width rows never leave an empty half next to a single field
+  const kv = [], pend = []; let half = 0;
+  for(const c of cols.slice(1).filter(c=>c.h)){
+    if(c.wide){ if(half % 2) pend.push(c); else kv.push(c); }
+    else { kv.push(c); half++; if(half % 2 === 0 && pend.length) kv.push(...pend.splice(0)); }
+  }
+  kv.push(...pend);
+  const extra = cols.filter(c=>!c.h);
   cl.innerHTML = `<div class="csort"><select>${cols.filter(c=>c.h).map(c=>`<option value="${c.k}"${c.k===st.k?' selected':''}>Sort: ${txtOf(c.h)}</option>`).join('')}</select>
       <button class="btn sec" data-sd>${st.d>0?'▲ low → high':'▼ high → low'}</button></div>` +
     (rows.length ? '' : '<div class="hint">Nothing matches the filters.</div>') +
     rows.slice(0, lim).map(r => `<div class="rc"><div class="rt">${cell(cols[0], r)}</div><div class="kv">` +
-      kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
+      kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}${c.wide?' full':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
       `</div>${extra.map(c=>`<div class="rx">${c.f(r)}</div>`).join('')}</div>`).join('') +
     (rows.length > lim ? `<button class="btn sec" data-more style="width:100%;margin-bottom:10px">Show more (${rows.length-lim} more)</button>` : '');
   cl.querySelector('select').onchange = e => { sortState[key] = {k:e.target.value, d:-1}; rerender(); };
@@ -738,7 +747,7 @@ const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) :
 function btCell(r){
   const b = r.bt; if(!b) return '<span class="m" title="not enough history to test">untested</span>';
   const tip = `Last ~2 weeks, ${b.n} test starts (prices computed without hindsight): buy filled ${b.fill}×, sold at target ${b.win}×, stuck & dumped ${b.stuck}×, no fill ${b.n-b.fill}×. Average result per attempt ${b.ev>0?'+':''}${b.ev}% of the buy price, worst ${b.worst}%.${b.hrs!=null?' Typical time to a completed flip: '+b.hrs+'h.':''}`;
-  return `<span title="${tip}">${b.win}/${b.fill} sold · <span class="${cls(b.ev)}">${b.ev>0?'+':''}${b.ev}%</span> <span class="m">worst ${b.worst}%</span></span>`;
+  return `<span title="${tip}">bought ${b.fill}/${b.n} · sold ${b.win}/${b.fill}<br><span class="${cls(b.ev)}">avg ${b.ev>0?'+':''}${b.ev}%</span> <span class="m">· worst ${b.worst}%</span></span>`;
 }
 
 // real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
@@ -804,7 +813,7 @@ function renderFlips(){
     {k:'name',h:'Item',f:nameCell},
     {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'day':'hold 2–3d'},
     nowCols[0],
-    {k:'highNow', h:'High now', f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
+    {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
@@ -812,7 +821,7 @@ function renderFlips(){
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
-    {k:'btWinPct',h:'Backtest',f:btCell},
+    {k:'btWinPct',h:'Backtest',f:btCell,wide:1},
     {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},

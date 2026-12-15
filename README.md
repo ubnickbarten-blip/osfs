@@ -148,7 +148,7 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
 - **Backtest** (Flips): the same strategy replayed on the last ~2 weeks without hindsight. At each test start
   (every 12 h) the buy/sell are computed from only the 5 days before; the buy must fill within 24 h (Hold: 48 h),
   then the sell within 48 h (Hold: 96 h), otherwise the item counts as dumped at the insta-sell price.
-  "8/9 sold · +1.2% · worst −3%" = bought 9×, sold at target 8×, average result per attempt (no fill = 0)
+  "bought 9/15 · sold 8/9 · avg +1.2% · worst −3%" = the buy filled in 9 of 15 test starts, 8 of those sold at target; average result per attempt (no fill = 0)
   and the worst attempt, as % of the buy price. **Exp/day** = fills/day × that average result: expected profit
   including the chance of not filling or getting stuck. The Flips tab sorts on it and by default only shows
   items with a positive backtest.
