@@ -130,6 +130,14 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
 
 ## How to read the numbers
 
+- **Low / High now**: the last insta-sell (low) and insta-buy (high) trade. Paying the high buys instantly;
+  a buy offer at the low waits for the next seller.
+- **Buy at / Sell at** are built from *today's* price level (median of the last 6 hours + the live price)
+  times how far the price usually dips / peaks within a day (each hour compared with that day's own level).
+  So after a price drop the levels follow the new price instead of old, higher prices. The buy level is
+  never above the current low ("at low" = the price is already at its usual dip).
+  *Typical* = the usual daily dip → peak over the last 3 days; *Wide* = the bigger daily swings over 7 days (fills slower).
+
 - **Fills/day** = min(buy limit × windows/day, volume share × volume traded at your price levels per
   day, budget ÷ buy price). Default share is 10 %. Raise it if you consistently get filled faster.
 - **Gap now** = how far the current insta-sell is above your buy level. ≤ 0 % means it should fill fast.

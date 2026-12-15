@@ -592,14 +592,14 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
 // column explanations (hover a header; also shown in the Columns menu and in row details)
 const TIP = {
   name:'Item — click for chart and details', mode:'Typical = usual daily dip → peak (3 days); Wide = the bigger daily swings (7 days), fills slower',
-  lowNow:'Current insta-sell price (the low): where buy offers fill right now. Grey = how long ago it traded',
-  highNow:'Current insta-buy price (the high): where sell offers fill right now. Grey = how long ago it traded',
-  buy:'Buy offer price: today\'s price level × how far the price usually dips within a day. Never above the current low; "now" = it is already there, fills straight away',
+  lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
+  highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
+  buy:'Buy offer price: today\'s price level × how far the price usually dips within a day. Never above the current low; "at low" = the price is already there, so bid at the current low',
   sell:'Sell offer price: today\'s price level × how far the price usually peaks within a day (price rule applied)',
   net:'Profit per item after the 2% GE tax', roi:'Profit per item ÷ buy price',
   fills:'Items you can expect to flip per day: lowest of buy limit × windows/day, your share of the volume traded at these prices, and budget ÷ buy price',
   cap:'Gold tied up: fills/day × buy price', pd:'Expected profit per day: fills/day × profit/ea',
-  gap:'How far the current low is above your buy price. "fills now" = the market is at your buy price already; higher = it needs a dip first',
+  gap:'How far the current low is above your buy price. "at low" = your buy price is the current low (fills with the next sellers); higher = it needs a dip first',
   tr3d:'Price change over the last 3 days', trWin:'Price change over the whole window',
   dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
   buyHours:'Cheapest hours of the day (your time) — best moments for buys to fill', sellHours:'Priciest hours of the day (your time) — best for sells',
@@ -701,8 +701,8 @@ function nowPx(r){
   return {lo:r.low, hi:r.high, loAge:r.lowAge, hiAge:r.highAge};
 }
 const nowCols = [
-  {k:'lowNow', h:'Buy now (low)', t:'current insta-sell price: where buy offers fill', f:r=>`${fmt(r.lowNow)} <span class="m">${ago(r.lowAgeNow)}</span>`},
-  {k:'highNow', h:'Sell now (high)', t:'current insta-buy price: where sell offers fill', f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>`},
+  {k:'lowNow', h:'Low now', f:r=>`${fmt(r.lowNow)} <span class="m">${ago(r.lowAgeNow)}</span>`},
+  {k:'highNow', h:'High now', f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>`},
 ];
 const withNow = r => { const n = nowPx(r); return {lowNow:n.lo, highNow:n.hi, lowAgeNow:n.loAge, highAgeNow:n.hiAge}; };
 
@@ -713,8 +713,8 @@ const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members
 function flipCalc(r, m){
   if(!m) return null;
   const lo = nowPx(r).lo;
-  let rawBuy = m.buy, now = !!m.now;
-  if(lo && rawBuy > lo){ rawBuy = lo; now = true; }          // never bid above what sellers accept right now
+  let rawBuy = m.buy, now = false;
+  if(lo && rawBuy >= lo){ rawBuy = lo; now = true; }         // never bid above the current low (re-checked with live prices)
   const buy = ruleBuy(rawBuy), sell = ruleSell(m.sell);
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
@@ -749,14 +749,14 @@ function renderFlips(){
     {k:'name',h:'Item',f:nameCell},
     {opt:1,k:'mode',h:'Mode',f:r=>r.mode==='typ'?'typical':'wide'},
     ...nowCols,
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="the price is at or below its usual dip right now: this buy fills straight away">now</span>':''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="The price is already at or below its usual dip: bid at the current low. You join the buyers there and fill when sellers insta-sell (usually soon on busy items)">at low</span>':''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<b class="g">${short(r.pd)}</b>`},
-    {k:'gap',h:'Gap now',f:r=>`<span class="${r.gap<=0?'g':''}">${r.gap<=0?'fills now':pctf(r.gap)}</span>`},
+    {k:'gap',h:'Gap now',f:r=>`<span class="${r.gap<=0?'g':''}">${r.gap<=0?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
