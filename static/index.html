@@ -203,6 +203,7 @@
         <option value="best">Best of both</option>
         <option value="typ">Day / overnight (fills within ~a day)</option>
         <option value="fast">Fast (tighter prices, fills more often)</option>
+        <option value="ladder">Ladder (best tested buy/sell combination)</option>
         <option value="wide">Hold 2–3 days (bigger margin)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
@@ -619,8 +620,8 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
 // ---------- table helper
 // column explanations (hover a header; also shown in the Columns menu and in row details)
 const TIP = {
-  name:'Item — click for chart and details', mode:'Day = buy/sell each reached within 24 hours on ~70% of days; Fast = tighter prices reached on ~90% of days (smaller margin, more fills); Hold = reached within 3 days ~60% of the time (bigger margin, slower). "Best" picks the mode with the highest Exp/day',
-  ladderPd:'Price ladder: per buy price (deep 50% … tight 95% = share of days that price was reached within 24h) how many you can expect to buy per day, and the same for selling; the highlighted pair gives the most profit per day. Uses your volume share, buy limit × windows and budget',
+  name:'Item — click for chart and details', mode:'Day = buy/sell each reached within 24 hours on ~70% of days; Fast = tighter prices reached on ~90% of days (smaller margin, more fills); Hold = reached within 3 days ~60% of the time (bigger margin, slower). Ladder = the buy/sell step combination from the price ladder with the highest backtested Exp/day. "Best" picks whichever has the highest Exp/day',
+  ladderPd:'Price ladder (sorts on the best combination\'s expected profit per day): per buy price (deep 50% … tight 95% = share of days that price was reached within 24h) how many you can expect to buy per day, and the same for selling; the highlighted pair gives the most profit per day. Uses your volume share, buy limit × windows and budget',
   alts:'The other modes for this item: buy → sell, fills per day and expected profit per day, so you can compare (hover for their backtest)',
   lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
   highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
@@ -758,7 +759,7 @@ const volOk = (v, t) => t==='all' || (t==='low' ? v < S.volLo : t==='med' ? (v >
 const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item));
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 
-const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d'};
+const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d', ladder:'ladder'};
 // price ladder: buys/day per bid step and sales/day per ask step (your volume share applied), best combination
 const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
 function ladderSteps(r){
@@ -767,11 +768,22 @@ function ladderSteps(r){
   const b = L.b.map(([pc, p, v]) => { let raw = p; if(lo && raw >= lo) raw = lo + Math.max(1, Math.round(lo*(S.outbid||0)/100));
     const price = ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
   const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(p); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
-  let best = null;
-  for(const x of b) for(const y of sl){
+  // best combination: highest backtested expected profit per day (qty x average result per attempt);
+  // without backtest data: highest profit per day if both sides fill
+  const G = L.bt; let best = null;
+  // smoothed: each combination judged with its neighbouring steps, so one lucky cell out of 36 doesn't win
+  const smooth = G ? G.ev.map((row, i) => row.map((_, j) => { const v = [];
+    for(let a = i-1; a <= i+1; a++) for(let c = j-1; c <= j+1; c++) if(G.ev[a] && G.ev[a][c] != null) v.push(G.ev[a][c]);
+    return v.reduce((s, x) => s + x, 0) / v.length; })) : null;
+  b.forEach((x, i) => sl.forEach((y, j) => {
     const net = y.price - tax(y.price, r.id) - x.price, q = Math.min(x.qty, y.qty);
-    if(net > 0 && q > 0 && (!best || net*q > best.pd)) best = {buy:x, sell:y, net, q, pd: net*q};
-  }
+    if(net <= 0 || q <= 0) return;
+    if(G && G.fill[i] < 3) return;                          // too few test fills to trust
+    const ev = G ? Math.round(smooth[i][j]*100)/100 : null, xpd = ev != null ? q * ev / 100 * x.price : null;
+    const score = G ? xpd : net*q;
+    if(!best || score > best.score) best = {buy:x, sell:y, i, j, net, q, pd: net*q, xpd, score,
+      bt: G ? {n: G.n, fill: G.fill[i], win: G.win[i][j], stuck: G.fill[i]-G.win[i][j], ev, worst: G.worst[i][j]} : null};
+  }));
   return {b, s: sl, best};
 }
 function ladderCell(r){
@@ -780,7 +792,9 @@ function ladderCell(r){
   const bb = L.best;
   return `<div class="ladder"><table><thead><tr><th colspan="3">Buy at → buys/day</th></tr></thead><tbody>${L.b.map(x=>row(x, bb && x===bb.buy)).join('')}</tbody></table>` +
     `<table><thead><tr><th colspan="3">Sell at → sales/day</th></tr></thead><tbody>${L.s.map(x=>row(x, bb && x===bb.sell)).join('')}</tbody></table></div>` +
-    (bb ? `<div class="lsum">Best: buy <b>${bb.q}</b> at <b>${fmt(bb.buy.price)}</b>, sell at <b>${fmt(bb.sell.price)}</b> → +${fmt(bb.net)}/ea · <b class="g">${short(bb.pd)}/day</b> <span class="m">(if both sides fill; not backtested)</span></div>` : '<div class="lsum m">no profitable combination after tax</div>');
+    (bb ? `<div class="lsum">Best: buy <b>${bb.q}</b> at <b>${fmt(bb.buy.price)}</b>, sell at <b>${fmt(bb.sell.price)}</b> → +${fmt(bb.net)}/ea · ${bb.bt
+        ? `backtest bought ${bb.bt.fill}/${bb.bt.n} · sold ${bb.bt.win}/${bb.bt.fill} · avg ${bb.bt.ev>0?'+':''}${bb.bt.ev}% → <b class="${cls(bb.xpd)}">exp ${short(bb.xpd)}/day</b>`
+        : `<b class="g">${short(bb.pd)}/day</b> <span class="m">(if both sides fill; no backtest data)</span>`}</div>` : '<div class="lsum m">no profitable combination after tax</div>');
 }
 // backtest cell: sold at target / bought, average result per attempt, worst attempt
 function btCell(r){
@@ -836,6 +850,14 @@ function renderFlips(){
     if(hideHeld && held.has(r.id)) continue;
     const all = [];
     for(const md of ['typ','fast','wide']){ const c = flipCalc(r, r[md]); if(c) all.push({...c, mode:md}); }
+    const lad = ladderSteps(r), lb = lad && lad.best;
+    if(lb && lb.bt){   // the backtested best ladder combination competes with the modes
+      const lo = nowPx(r).lo, px = nowPx(r);
+      all.push({mode:'ladder', buy: lb.buy.price, sell: lb.sell.price, net: lb.net, roi: lb.net/lb.buy.price*100, fills: lb.q,
+        pd: lb.pd, cap: lb.q*lb.buy.price, now: !!(lo && lb.buy.price >= lo), peak: !!(px.hi && px.hi > lb.sell.price),
+        bt: lb.bt, evGp: lb.bt.ev/100*lb.buy.price, xpd: lb.xpd, btWinPct: lb.bt.fill ? lb.bt.win/lb.bt.fill*100 : null,
+        gap: lo ? Math.max(0, (lo - lb.buy.price)/lb.buy.price*100) : null});
+    }
     const cands = mode==='best' ? all : all.filter(c=>c.mode===mode);
     if(!cands.length) continue;
     const c = [...cands].sort((a,b)=>((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd))[0];   // best expected value first
@@ -846,8 +868,7 @@ function renderFlips(){
     if(bst==='dip' && c.now) continue;
     if(btf !== 'any' && !(c.bt && c.bt.ev > 0)) continue;
     if(btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)) continue;
-    const lad = ladderSteps(r);
-    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lad && lad.best ? lad.best.pd : null});
+    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lb ? (lb.xpd ?? lb.pd) : null});
   }
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [

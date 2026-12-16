@@ -274,7 +274,7 @@ BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h 
 LADDER_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def ladder(h, mids, cm, level, live_low):
+def ladder(h, mids, cm, level, live_low, item_id=None):
     """Price ladder for a day flip: for each step, the buy price that is reached within 24h on that share of days
     (50% = deep bid ... 95% = tight bid) with the volume traded per day at or below it, and the same for the sell
     side (price reached on that share of days, volume traded at or above it). Higher bid = more volume = more fills."""
@@ -296,7 +296,58 @@ def ladder(h, mids, cm, level, live_low):
             bp = live_low
         b.append([round(r * 100), bp, round(sum(v for q, v in lows if q <= qb) / days, 1)])
         s.append([round(r * 100), sp, round(sum(v for q, v in highs if q >= qs) / days, 1)])
-    return {"b": b, "s": s}
+    out = {"b": b, "s": s}
+    try:
+        out["bt"] = backtest_grid(h, mids, item_id)
+    except Exception:
+        out["bt"] = None
+    return out
+
+
+def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=48):
+    """Walk-forward backtest of every ladder combination (buy step i x sell step j), same rules as backtest():
+    levels from only the `hist` hours before each start, buy within 24h, sell within 48h after, else dumped.
+    Returns per pair: average result per attempt (% of buy), worst attempt, times sold at target; and per
+    buy step: times the buy filled."""
+    n, k = len(h), len(LADDER_STEPS)
+    pnl = [[[] for _ in range(k)] for _ in range(k)]
+    wins = [[0] * k for _ in range(k)]
+    fills = [0] * k
+    starts = 0
+    for t0 in range(hist, n - buy_wait - sell_wait + 1, every):
+        ws = windows(h[t0 - hist:t0], mids[t0 - hist:t0], 24, 3)
+        lv = [v for v in mids[t0 - 6:t0] if v]
+        if len(ws) < 6 or not lv:
+            continue
+        level, starts = med(lv), starts + 1
+        B = [level * pct([w[1] for w in ws], r) for r in LADDER_STEPS]
+        S = [level * pct([w[0] for w in ws], 1 - r) for r in LADDER_STEPS]
+        for i, b in enumerate(B):
+            hb = next((t for t in range(t0, t0 + buy_wait) if h[t].get("avgLowPrice") and h[t]["avgLowPrice"] <= b
+                       and (h[t].get("lowPriceVolume") or 0) >= 2), None)
+            if hb is None:
+                for j in range(k):
+                    pnl[i][j].append(0.0)
+                continue
+            fills[i] += 1
+            end = min(n - 1, hb + sell_wait)
+            ex = next((h[t]["avgLowPrice"] for t in range(end, hb, -1) if h[t].get("avgLowPrice")), None) or b
+            for j, sp in enumerate(S):
+                if sp <= b or sp > b * 3:
+                    pnl[i][j].append(0.0)
+                    continue
+                hs = next((t for t in range(hb + 1, min(n, hb + 1 + sell_wait)) if h[t].get("avgHighPrice")
+                           and h[t]["avgHighPrice"] >= sp and (h[t].get("highPriceVolume") or 0) >= 2), None)
+                if hs is not None:
+                    wins[i][j] += 1
+                    pnl[i][j].append((sp - ge_tax(sp, item_id) - b) / b)
+                else:
+                    pnl[i][j].append((ex - ge_tax(ex, item_id) - b) / b)
+    if starts < 4:
+        return None
+    return {"n": starts, "fill": fills, "win": wins,
+            "ev": [[round(statistics.fmean(c) * 100, 1) for c in row] for row in pnl],
+            "worst": [[round(min(c) * 100, 1) for c in row] for row in pnl]}
 
 
 def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12):
@@ -585,7 +636,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
         "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low),    # day / overnight: fills within 24h on ~70% of days
         "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low),   # fast: tighter prices, reached within 24h on ~90% of days
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low),   # hold 2-3 days: fills within 72h ~60% of the time
-        "ladder": ladder(h, mids, cm, level, low),
+        "ladder": ladder(h, mids, cm, level, low, iid),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
