@@ -237,8 +237,8 @@
       <label>Min margin (gp)<input type="number" id="amarg" value="1"></label>
       <label>Min ROI %<input type="number" id="aroi" value="0.5" step="0.1"></label>
       <label>Max ROI %<input type="number" id="aroimax" value="15" step="1" title="hide manipulated / stale spreads"></label>
-      <label>Min vol 1h<input type="number" id="avol" value="20" title="lower of insta-buy / insta-sell volume in the last hour"></label>
-      <label>Max trade age (min)<input type="number" id="aage" value="10" title="both last insta-buy and insta-sell must be this fresh"></label>
+      <label>Min gp traded/1h<input id="avolgp" data-gp inputmode="decimal" value="1m" style="width:100px" title="(lower of insta-buy / insta-sell trades in the last hour) × price. Works for cheap bulk items and for Scythes alike"></label>
+      <label>Max trade age (min, 0 = auto)<input type="number" id="aagex" value="0" title="both last insta-buy and insta-sell must be this fresh. Auto: 10 min under 10m, 30 min from 10m, 60 min from 100m (expensive items trade less often)"></label>
       <label>Min potential/4h<input type="number" id="apot" value="0"></label>
       <label>Auto-refresh<select id="aref"><option value="0">Off</option><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">2 min</option></select></label>
       <button class="btn sec" id="anow">Refresh</button>
@@ -839,6 +839,7 @@ function renderFlips(){
         gap=num('#fgap'), tr=num('#ftr'), hit=num('#fhit');
   const rows = [];
   for(const r of DATA){
+    if(r.id === 13190) continue;   // bond
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
     const vol = Math.min(r.volHigh24, r.volLow24);
@@ -924,23 +925,25 @@ $('#anow').onclick = loadActive;
 function renderActive(){
   if(!ACTIVE) return;
   const q=$('#aq').value.toLowerCase(), mem=$('#amem').value, minp=num('#aminp'), maxp=num('#amaxp'),
-        marg=num('#amarg'), roi=num('#aroi'), roimax=num('#aroimax'), vol=num('#avol'), age=num('#aage'), pot=num('#apot');
+        marg=num('#amarg'), roi=num('#aroi'), roimax=num('#aroimax'), volgp=parseGp($('#avolgp').value)||0, ageSet=num('#aagex'), pot=num('#apot');
   const now = Date.now()/1000, rows = [];
   for(const r of ACTIVE.rows){
+    if(r.id === 13190) continue;   // bond: useless to flip
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.mem,mem)) continue;
     if(!volOk(Math.min(r.lv24, r.hv24), $('#atier').value)) continue;
     if(r.low < minp || (maxp && r.low > maxp)) continue;
     const lowAge = r.lowT ? (now-r.lowT)/60 : 1e9, highAge = r.highT ? (now-r.highT)/60 : 1e9;
-    if(age && (lowAge > age || highAge > age)) continue;
+    const age = ageSet || (r.low >= 1e8 ? 60 : r.low >= 1e7 ? 30 : 10);   // auto: pricey items trade less often
+    if(lowAge > age || highAge > age) continue;
     const v1 = Math.min(r.lv1, r.hv1);
-    if(v1 < vol) continue;
+    if(v1 < 1 || v1 * r.low < volgp) continue;
     const buy = ruleBuy(r.low + 1), sell = ruleSell(r.high - 1);
     const net = sell - tax(sell, r.id) - buy;
     if(net < marg) continue;
     const rr = net/buy*100;
     if(rr < roi || (roimax && rr > roimax)) continue;
-    const qty = Math.max(0, Math.floor(Math.min(r.limit || Infinity, S.budget/buy, S.share/100*4*v1)));
+    const qty = qtyOf(Math.min(r.limit || Infinity, S.budget/buy, S.share/100*4*v1));
     const potential = qty*net;
     if(potential < pot) continue;
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
@@ -970,7 +973,7 @@ function renderActive(){
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
   ], rows, 'active', renderActive);
 }
-['#aq','#amem','#atier','#aminp','#amaxp','#amarg','#aroi','#aroimax','#avol','#aage','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
+['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
 function renderSpikes(){
@@ -978,6 +981,7 @@ function renderSpikes(){
         roi=num('#sroi'), stab=num('#sstab'), last=num('#slast'), stf=$('#sstate').value;
   const rows=[];
   for(const r of DATA){
+    if(r.id === 13190) continue;   // bond
     if(q && !nameMatch(r.name, q)) continue;
     if(!memOk(r.members,mem)) continue;
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
