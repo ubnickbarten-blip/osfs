@@ -77,6 +77,18 @@
   .ladder tr.lbest td{color:var(--acc);font-weight:700}
   .lsum{font-size:12px;margin-top:4px;white-space:normal}
   .cardlist{display:none}
+  /* desktop: the table always fits the page width; text wraps and the JS shrinks the font if needed */
+  @media (min-width: 761px){
+    .wrap{overflow-x:hidden}
+    .wrap > table{table-layout:auto;width:100%}
+    .wrap > table > thead > tr > th, .wrap > table > tbody > tr > td{white-space:normal;overflow-wrap:break-word;font-size:var(--tfs,12px);padding:calc(var(--tfs,12px)*.5) calc(var(--tfs,12px)*.55);hyphens:manual}
+    .wrap > table > thead > tr > th{line-height:1.2;vertical-align:bottom}
+    .wrap > table .ladder table{font-size:calc(var(--tfs,12px)*.95)}
+    .wrap > table .ladder td, .wrap > table .ladder th{padding:1px 4px;white-space:nowrap}
+    .wrap > table td .tag{white-space:nowrap}
+    .wrap > table > tbody > tr:not(.det) > td *{font-size:inherit}
+    .wrap > table > tbody > tr.det > td{font-size:12px}
+  }
   body.cardview .cardlist{display:block}
   body.cardview .wrap > table{display:none}
   body.cardview .wrap, body.cardview .wrap.half{max-height:none;min-height:0;overflow:visible}
@@ -477,6 +489,7 @@ function parseRoute(){
 function go(hash){ if(location.hash !== hash) location.hash = hash; else route(); }
 const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}`;
 window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => setTimeout(fitAll, 0));
 
 function activateTab(t){
   document.querySelectorAll('nav a').forEach(a=>{ a.classList.toggle('on', a.dataset.tab===t);
@@ -662,6 +675,16 @@ const DETOPEN = {};   // key -> open row id (desktop row details)
 const rowId = r => `${r.id ?? ''}|${r.kind ?? r.mode ?? ''}`;
 const txtOf = h => String(h).replace(/<[^>]*>/g,'');
 
+// desktop: shrink the table font (12px → 8.5px) until the table fits its box; last resort is horizontal scroll
+function fitTable(el){
+  if(!el || document.body.classList.contains('cardview')) return;
+  const w = el.parentElement; if(!w || !w.clientWidth) return;
+  let fs = 12; el.style.setProperty('--tfs', fs+'px'); w.style.overflowX = 'hidden';
+  while(el.offsetWidth > w.clientWidth + 1 && fs > 8.5){ fs -= 0.5; el.style.setProperty('--tfs', fs+'px'); }
+  if(el.offsetWidth > w.clientWidth + 1) w.style.overflowX = 'auto';
+}
+const fitAll = () => document.querySelectorAll('.wrap > table').forEach(fitTable);
+let fitT; window.addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitAll, 120); });
 function table(el, cols, rows, key, rerender){
   const st = sortState[key];
   rows.sort((a,b)=>{ const x=a[st.k], y=b[st.k];
@@ -675,7 +698,7 @@ function table(el, cols, rows, key, rerender){
     let h = '<thead><tr>' + vis.map(c=>`<th data-k="${c.k}" title="${esc(c.t||TIP[c.k]||'')}">${c.h}${st.k===c.k?(st.d>0?' ▲':' ▼'):''}</th>`).join('') + '</tr></thead><tbody>';
     rows.slice(0,400).forEach((r,i) => {
       const open = DETOPEN[key] === rowId(r);
-      h += `<tr data-i="${i}" class="${open?'open':''}">` + vis.map(c=>`<td>${cell(c,r)}</td>`).join('') + '</tr>';
+      h += `<tr data-i="${i}" class="${open?'open':''}">` + vis.map(c=>`<td>${c.tf ? c.tf(r) : cell(c,r)}</td>`).join('') + '</tr>';
       if(open) h += `<tr class="det"><td colspan="${vis.length}"><div class="kv">` +
         cols.slice(1).filter(c=>c.h).map(c=>`<div class="${c.wide?'full':''}" title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
         `</div>${r.id!=null && ID2ITEM[r.id] ? `<div class="dacts"><a class="btn sec sm" href="${itemHref(r.id)}">Chart &amp; details</a> <button class="btn sec sm" data-addpos="${r.id}">+ I bought this</button></div>` : ''}</td></tr>`;
@@ -689,6 +712,7 @@ function table(el, cols, rows, key, rerender){
     el.querySelectorAll('[data-addpos]').forEach(b => b.onclick = () => {
       const it = ID2ITEM[+b.dataset.addpos]; $('#pq').value = it ? it.name : ''; $('#pq').dispatchEvent(new Event('change')); go('#positions'); setTimeout(()=>$('#pqty').focus(), 50); });
     colMenu(el, cols, key, rerender);
+    fitTable(el);
     const cl = el.nextElementSibling; if(cl && cl.classList.contains('cardlist')) cl.innerHTML = '';
     return;
   }
@@ -801,6 +825,17 @@ function ladderCell(r){
         ? `backtest bought ${bb.bt.fill}/${bb.bt.n} · sold ${bb.bt.win}/${bb.bt.fill} · avg ${bb.bt.ev>0?'+':''}${bb.bt.ev}% → <b class="${cls(bb.xpd)}">exp ${short(bb.xpd)}/day</b>`
         : `<b class="g">${short(bb.pd)}/day</b> <span class="m">(if both sides fill; no backtest data)</span>`}</div>` : '<div class="lsum m">no profitable combination after tax</div>');
 }
+function btShort(r){
+  if(r.none) return '<span class="m">–</span>';
+  const b = r.bt; if(!b) return '<span class="m">untested</span>';
+  return `<span title="bought ${b.fill}/${b.n} · sold ${b.win}/${b.fill} · avg ${b.ev}% · worst ${b.worst}%">${b.fill}/${b.n} → ${b.win}/${b.fill}<br><span class="${cls(b.ev)}">${b.ev>0?'+':''}${b.ev}%</span></span>`;
+}
+// one-line ladder summary for the table (full ladder in the row details)
+function ladderShort(r){
+  const L = ladderSteps(r); if(!L) return '<span class="m">–</span>';
+  const bb = L.best; if(!bb) return '<span class="m">no profit</span>';
+  return `<span title="click the row for the full ladder">${bb.q}× ${short(bb.buy.price)} → ${short(bb.sell.price)}<br><b class="${cls(bb.xpd??bb.pd)}">${short(bb.xpd??bb.pd)}/day</b></span>`;
+}
 // backtest cell: sold at target / bought, average result per attempt, worst attempt
 function btCell(r){
   if(r.none) return '<span class="m">–</span>';
@@ -891,10 +926,10 @@ function renderFlips(){
     {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
-    {k:'btWinPct',h:'Backtest',f:btCell,wide:1},
+    {k:'btWinPct',h:'Backtest',f:btCell,tf:btShort,wide:1},
     {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
-    {k:'ladderPd',h:'Price ladder',wide:1,f:ladderCell},
-    {k:'alts',h:'Alternatives',wide:1,f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
+    {k:'ladderPd',h:'Price ladder',wide:1,f:ladderCell,tf:ladderShort},
+    {k:'alts',h:'Alternatives',wide:1,tf:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day">${MODELBL[a.mode]} ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>',f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {k:'vs60',h:'Risk',f:riskCell},
