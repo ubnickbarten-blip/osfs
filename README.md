@@ -66,8 +66,8 @@ Re-run `install-autostart.ps1` after updating to a new version or changing `PORT
 - Every view has its own URL (`#flips`, `#active`, `#spikes`, `#settings`, `#lookup/<id>/<step>/<range>`),
   so the browser **Back/Forward** buttons work and you can bookmark views.
 - Item names are real links: **Shift+click / Ctrl+click / middle-click** opens the item chart in a new browser tab.
-- Browser tab titles: the first tab is **VDG Unibouw - OSFS**, extra tabs are **VDG Unibouw - 1, 2, 3…**,
-  and any tab showing an item uses the item's initials, e.g. Inquisitor's mace → **VDG Unibouw - IM**.
+- Browser tab titles: the first tab is **OSFS**, extra tabs are **OSFS - 1, 2, 3…**,
+  and any tab showing an item uses the item's initials, e.g. Inquisitor's mace → **OSFS - IM**.
 
 ## How many items are scanned?
 

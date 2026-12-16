@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VDG Unibouw - OSFS</title>
+<title>OSFS</title>
 <script src="static/chart.umd.min.js"
         onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';document.head.appendChild(s)"></script>
 <style>
@@ -110,7 +110,7 @@
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
   .pos .ph a{font-size:15px;font-weight:600}
   .pos .pl{margin-top:6px;font-size:12px}
-  .opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+  .opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:8px}
   .optc.cust input{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;margin:3px 0 0}
   .optc.cust label{display:block}
   .optc{background:var(--panel2);border-radius:6px;padding:8px 10px;border:1px solid transparent}
@@ -180,7 +180,7 @@
 </head>
 <body>
 <header>
-  <h1>OSFS · OSRS GE Flip Scanner</h1>
+  <h1>OSFS <span class="m" style="font-size:12px;font-weight:400">OSRS GE Flip Scanner</span></h1>
   <span id="status">loading…</span>
   <button class="btn sec" id="btnReload">Reload data</button>
   <button class="btn" id="btnRescan">Rescan now</button>
@@ -281,7 +281,7 @@
       <button class="btn" id="padd_btn">Add position</button>
       <span class="count" id="psync"></span>
     </div>
-    <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Day / overnight</b> = a price reached in ~25% of the last 72 hours · <b>Hold</b> = a price reached in ~10% of the last 7 days · <b>Custom</b> = your own price. Profit is after GE tax. <b>⏱</b> = estimated time to sell, based on how long it took the market to reach that price in the last week (and enough volume for all your items). Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
+    <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Fast</b> = reached within a day on ~90% of days (same as Fast in Flips) · <b>Day / overnight</b> = a price reached in ~25% of the last 72 hours · <b>Hold</b> = a price reached in ~10% of the last 7 days · <b>Custom</b> = your own price. Profit is after GE tax. <b>⏱</b> = estimated time to sell, based on how long it took the market to reach that price in the last week (and enough volume for all your items). Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
     <div class="posbar"><label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Search open<input id="posq" placeholder="item"></label>
       <label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Sort open<select id="poss">
         <option value="attn">Needs attention first</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option>
@@ -442,7 +442,7 @@ const API = {
 };
 
 // ---------- browser-tab titles
-// Item pages: "VDG Unibouw - IM" (initials). Other pages: first open tab "OSFS", extra tabs 1, 2, 3 ...
+// Item pages: "OSFS - IM" (initials). Other pages: first open tab "OSFS", extra tabs "OSFS - 1", "OSFS - 2" ...
 function initials(name){
   return name.replace(/\(.*?\)/g,' ').split(/[\s\-]+/).map(w=>w.replace(/[^A-Za-z0-9]/g,''))
     .filter(Boolean).map(w=>/^\d+$/.test(w)?w:w[0].toUpperCase()).join('') || name.slice(0,3).toUpperCase();
@@ -465,7 +465,7 @@ window.addEventListener('pagehide', () => { const r = readReg(); if(r[tabNum] &&
 function setTitle(){
   const route = parseRoute();
   const it = route.tab==='lookup' && route.id ? ID2ITEM[route.id] : null;
-  document.title = 'VDG Unibouw - ' + (it ? initials(it.name) : (tabNum===0 ? 'OSFS' : tabNum));
+  document.title = it ? 'OSFS - ' + initials(it.name) : (tabNum===0 ? 'OSFS' : 'OSFS - ' + tabNum);
 }
 
 // ---------- routing (hash based, works with back/forward and new tabs)
@@ -1169,7 +1169,7 @@ function windowPeaks(H, mids, len, step){
   const out = [];
   for(let i = 0; i + len <= H.length; i += step){
     const m = mids.slice(i, i+len).filter(Boolean); if(m.length < len*0.5) continue;
-    const c = median(m), his = H.slice(i, i+len).map(x=>x.hi).filter(Boolean);
+    const c = median(m), his = H.slice(i, i+len).filter(x => x.hi && x.hv >= 2).map(x=>x.hi);   // >= 2 trades, like the scan
     if(his.length) out.push(Math.max(...his) / c);
   }
   return out;
@@ -1247,13 +1247,16 @@ async function analysePos(item){
   // Day = a price reached within 24h on ~70% of days; Hold = reached within 72h ~60% of the time (same as Flips)
   const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
   let day = level && p24.length >= 6 ? level * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? level * quant(p72, 0.40) : null;
-  if(quick!=null){ day = day!=null ? Math.max(day, quick) : quick; }
+  let fast = level && p24.length >= 6 ? level * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
+  if(quick!=null){ fast = fast!=null ? Math.max(fast, quick) : quick; }
+  if(fast!=null){ day = day!=null ? Math.max(day, fast) : fast; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
   const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
-  const out = {at:Date.now(), l, level, quick:r(quick), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  const out = {at:Date.now(), l, level, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*level>=out.day).length/p24.length*100 : null;
+  out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*level>=out.fast).length/p24.length*100 : null;
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*level>=out.hold).length/p72.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
   const rec = EVENTS && EVENTS.items[String(item)];
@@ -1268,7 +1271,7 @@ function profitHtml(p, price){
          (price < be ? `<div class="bad">below break-even (${fmt(be)})</div>` : '');
 }
 function customBox(p, a){
-  const presets = a ? [a.quick, a.day, a.hold] : [];
+  const presets = a ? [a.quick, a.fast, a.day, a.hold] : [];
   const isCustom = p.list && !presets.includes(p.list);
   const val = customDraft[p.id] ?? (isCustom ? fmt(p.list) : '');
   const v = parseGp(val);
@@ -1284,7 +1287,7 @@ function relistAdvice(p, a){
   if(l.high && l.high >= p.list && l.highTime && Date.now()/1000 - l.highTime < 3600) return {state:'reaching', hrsUp};
   if(hrsUp < (S.relistH || 4)) return {state:'wait', hrsUp};
   const be = breakEven(p.buy, p.item);
-  const opts = [['Hold', a.hold], ['Day', a.day], ['Quick', a.quick]].filter(([,v]) => v != null && v < p.list).sort((x,y) => y[1]-x[1]);
+  const opts = [['Hold', a.hold], ['Day', a.day], ['Fast', a.fast], ['Quick', a.quick]].filter(([,v]) => v != null && v < p.list).sort((x,y) => y[1]-x[1]);
   const pick = opts.find(([,v]) => v >= be) || opts[0];
   return pick ? {state:'stale', hrsUp, name:pick[0], price:pick[1], belowBe: pick[1] < be} : {state:'atmarket', hrsUp};
 }
@@ -1324,6 +1327,7 @@ function posCard(p, a){
     body += relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
+      optBox(p,'fast','Fast (within a day)', a.fast, a.fast===a.quick ? 'buyers already pay this or more right now' : a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '') +
       optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak') +
       optBox(p,'hold','Hold 2–3 days', a.hold, a.hold===a.day ? 'no higher price expected within 3 days than the option on the left' : a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak') +
       customBox(p, a) + `</div>`;
