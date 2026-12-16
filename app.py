@@ -271,6 +271,34 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low):
 BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h after; hold: 48h / 96h
 
 
+LADDER_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
+
+
+def ladder(h, mids, cm, level, live_low):
+    """Price ladder for a day flip: for each step, the buy price that is reached within 24h on that share of days
+    (50% = deep bid ... 95% = tight bid) with the volume traded per day at or below it, and the same for the sell
+    side (price reached on that share of days, volume traded at or above it). Higher bid = more volume = more fills."""
+    if not level:
+        return None
+    ws = windows(h, mids, 24, 3)
+    if len(ws) < 6:
+        return None
+    days = len(h) / 24
+    lows = [(x["avgLowPrice"] / c, x.get("lowPriceVolume") or 0) for x, c in zip(h, cm)
+            if c and x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
+    highs = [(x["avgHighPrice"] / c, x.get("highPriceVolume") or 0) for x, c in zip(h, cm)
+             if c and x.get("avgHighPrice") and (x.get("highPriceVolume") or 0) >= 2]
+    b, s = [], []
+    for r in LADDER_STEPS:
+        qb, qs = pct([w[1] for w in ws], r), pct([w[0] for w in ws], 1 - r)
+        bp, sp = round(level * qb), round(level * qs)
+        if live_low and bp >= live_low:
+            bp = live_low
+        b.append([round(r * 100), bp, round(sum(v for q, v in lows if q <= qb) / days, 1)])
+        s.append([round(r * 100), sp, round(sum(v for q, v in highs if q >= qs) / days, 1)])
+    return {"b": b, "s": s}
+
+
 def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12):
     """Walk-forward test of the strategy on the last ~2 weeks, without hindsight: at each start hour t0, compute
     buy/sell from ONLY the `hist` hours before t0 (same method as band()), then replay what happened:
@@ -557,6 +585,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
         "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low),    # day / overnight: fills within 24h on ~70% of days
         "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low),   # fast: tighter prices, reached within 24h on ~90% of days
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low),   # hold 2-3 days: fills within 72h ~60% of the time
+        "ladder": ladder(h, mids, cm, level, low),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,

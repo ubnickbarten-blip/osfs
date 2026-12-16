@@ -154,6 +154,10 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   and the worst attempt, as % of the buy price. **Exp/day** = fills/day × that average result: expected profit
   including the chance of not filling or getting stuck. The Flips tab sorts on it and by default only shows
   items with a positive backtest.
+- **Price ladder** (row details / phone cards): 6 buy steps from a deep bid (reached within 24 h on 50 % of days)
+  to a tight bid (95 %), each with the buys/day you can expect (volume traded at or below that price × your
+  volume share, capped by buy limit × windows and budget), and the same for selling. The highlighted pair gives
+  the most profit per day if both sides fill (not backtested; the modes above are).
 - **Risk (60-day check)**: compares today's price with the 60-day median (from the 6 h data). *above normal*,
   *rally* (2 weeks) and *falling* (3 days / 2 weeks) = a move of 2× (rally and falling 2 weeks: 2.5×, falling 3 days: 1.5×) the item's own
   normal deviation from that median (minimum 5 % / 8 % / 4 % / 10 %), so volatile cheap items need a bigger move.

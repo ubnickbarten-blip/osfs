@@ -66,8 +66,16 @@
   tr.det .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}
   tr.det .kv > div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
   tr.det .kv .k{color:var(--mut);font-size:11px} tr.det .kv .v{white-space:nowrap}
+  tr.det .kv > div.full{grid-column:1/-1;justify-content:flex-start;gap:16px} tr.det .kv > div.full .v{white-space:normal;text-align:left}
   tr.det .dacts{margin-top:8px} tr.det .dacts a.btn{display:inline-block;text-decoration:none;color:var(--txt)}
   th{font-size:12px} td{font-variant-numeric:tabular-nums}
+  .ladder{display:flex;gap:10px;flex-wrap:wrap;margin:2px 0}
+  .ladder table{border-collapse:collapse;font-size:12px;background:transparent;min-width:0;width:auto}
+  .ladder th{font-size:11px;color:var(--mut);text-align:left;padding:2px 6px;position:static;background:transparent;cursor:default}
+  .ladder td{padding:2px 6px;border-bottom:1px solid var(--line);text-align:right;background:transparent !important;position:static}
+  .ladder td:first-child{color:var(--mut);text-align:left}
+  .ladder tr.lbest td{color:var(--acc);font-weight:700}
+  .lsum{font-size:12px;margin-top:4px;white-space:normal}
   .cardlist{display:none}
   body.cardview .cardlist{display:block}
   body.cardview .wrap > table{display:none}
@@ -612,6 +620,7 @@ $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $
 // column explanations (hover a header; also shown in the Columns menu and in row details)
 const TIP = {
   name:'Item — click for chart and details', mode:'Day = buy/sell each reached within 24 hours on ~70% of days; Fast = tighter prices reached on ~90% of days (smaller margin, more fills); Hold = reached within 3 days ~60% of the time (bigger margin, slower). "Best" picks the mode with the highest Exp/day',
+  ladderPd:'Price ladder: per buy price (deep 50% … tight 95% = share of days that price was reached within 24h) how many you can expect to buy per day, and the same for selling; the highlighted pair gives the most profit per day. Uses your volume share, buy limit × windows and budget',
   alts:'The other modes for this item: buy → sell, fills per day and expected profit per day, so you can compare (hover for their backtest)',
   lowNow:'Last insta-SELL price (the low): someone sold into a buy offer at this price. A buy offer here waits for the next seller. Grey = how long ago',
   highNow:'Last insta-BUY price (the high): someone bought from a sell offer at this price. Paying this buys instantly; a sell offer here waits for the next buyer. Grey = how long ago',
@@ -642,7 +651,7 @@ const TIP = {
   v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
 };
 // default hidden columns on desktop (change with the Columns menu; saved in this browser)
-const COLDEF = {flips:['cap','dailyEdge','hitRate','buyHours','sellHours','limit','roi','tr3d','alts'],
+const COLDEF = {flips:['cap','dailyEdge','hitRate','buyHours','sellHours','limit','roi','tr3d','alts','ladderPd'],
   active:['v5','l1','cap','limit','v24'], spikes:['base','ratio','evol','stability','v24','limit'],
   recurring:['weeksHit','rec','peakHours','trend','eroi','qty','est','v24','limit','lowNow','highNow']};
 const COLPREF = (() => { try{ return JSON.parse(localStorage.getItem('osfsCols')||'{}'); }catch(e){ return {}; } })();
@@ -666,7 +675,7 @@ function table(el, cols, rows, key, rerender){
       const open = DETOPEN[key] === rowId(r);
       h += `<tr data-i="${i}" class="${open?'open':''}">` + vis.map(c=>`<td>${cell(c,r)}</td>`).join('') + '</tr>';
       if(open) h += `<tr class="det"><td colspan="${vis.length}"><div class="kv">` +
-        cols.slice(1).filter(c=>c.h).map(c=>`<div title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
+        cols.slice(1).filter(c=>c.h).map(c=>`<div class="${c.wide?'full':''}" title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
         `</div>${r.id!=null && ID2ITEM[r.id] ? `<div class="dacts"><a class="btn sec sm" href="${itemHref(r.id)}">Chart &amp; details</a> <button class="btn sec sm" data-addpos="${r.id}">+ I bought this</button></div>` : ''}</td></tr>`;
     });
     el.innerHTML = h + '</tbody>';
@@ -750,6 +759,29 @@ const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 
 const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d'};
+// price ladder: buys/day per bid step and sales/day per ask step (your volume share applied), best combination
+const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
+function ladderSteps(r){
+  const L = r.ladder; if(!L) return null;
+  const lo = nowPx(r).lo, lim = r.limit ? r.limit*S.windows : Infinity;
+  const b = L.b.map(([pc, p, v]) => { let raw = p; if(lo && raw >= lo) raw = lo + Math.max(1, Math.round(lo*(S.outbid||0)/100));
+    const price = ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(p); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  let best = null;
+  for(const x of b) for(const y of sl){
+    const net = y.price - tax(y.price, r.id) - x.price, q = Math.min(x.qty, y.qty);
+    if(net > 0 && q > 0 && (!best || net*q > best.pd)) best = {buy:x, sell:y, net, q, pd: net*q};
+  }
+  return {b, s: sl, best};
+}
+function ladderCell(r){
+  const L = ladderSteps(r); if(!L) return '<span class="m">–</span>';
+  const row = (x, isBest) => `<tr${isBest?' class="lbest"':''}><td>${x.pc}%</td><td>${fmt(x.price)}</td><td>${x.qty}/day</td></tr>`;
+  const bb = L.best;
+  return `<div class="ladder"><table><thead><tr><th colspan="3">Buy at → buys/day</th></tr></thead><tbody>${L.b.map(x=>row(x, bb && x===bb.buy)).join('')}</tbody></table>` +
+    `<table><thead><tr><th colspan="3">Sell at → sales/day</th></tr></thead><tbody>${L.s.map(x=>row(x, bb && x===bb.sell)).join('')}</tbody></table></div>` +
+    (bb ? `<div class="lsum">Best: buy <b>${bb.q}</b> at <b>${fmt(bb.buy.price)}</b>, sell at <b>${fmt(bb.sell.price)}</b> → +${fmt(bb.net)}/ea · <b class="g">${short(bb.pd)}/day</b> <span class="m">(if both sides fill; not backtested)</span></div>` : '<div class="lsum m">no profitable combination after tax</div>');
+}
 // backtest cell: sold at target / bought, average result per attempt, worst attempt
 function btCell(r){
   const b = r.bt; if(!b) return '<span class="m" title="not enough history to test">untested</span>';
@@ -814,7 +846,8 @@ function renderFlips(){
     if(bst==='dip' && c.now) continue;
     if(btf !== 'any' && !(c.bt && c.bt.ev > 0)) continue;
     if(btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)) continue;
-    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts});
+    const lad = ladderSteps(r);
+    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lad && lad.best ? lad.best.pd : null});
   }
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
@@ -831,6 +864,7 @@ function renderFlips(){
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
     {k:'btWinPct',h:'Backtest',f:btCell,wide:1},
     {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
+    {k:'ladderPd',h:'Price ladder',wide:1,f:ladderCell},
     {k:'alts',h:'Alternatives',wide:1,f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
