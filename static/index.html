@@ -722,7 +722,7 @@ function colMenu(el, cols, key, rerender){
   if(!bar || !bar.classList.contains('ttools')){ bar = document.createElement('div'); bar.className = 'ttools'; wrap.before(bar); }
   const hid = hiddenCols(key), open = bar.dataset.open === '1';
   const shown = cols.filter((c,i)=>i>0 && c.h && !hid.has(c.k)).length, total = cols.filter((c,i)=>i>0 && c.h).length;
-  bar.innerHTML = `<span class="m">Click a row for all details · hover a column name for what it means</span>
+  bar.innerHTML = `<span class="m">Click a row for all details · hover a column name for what it means${key==='flips' ? ' · the Mode filter keeps the same items and shows that mode\'s prices' : ''}</span>
     <button class="btn sec sm" data-cm>Columns (${shown}/${total}) ${open?'▴':'▾'}</button>` +
     (open ? `<div class="cmenu">${cols.map((c,i)=> i===0 || !c.h ? '' :
       `<label title="${esc(c.t||TIP[c.k]||'')}"><input type="checkbox" data-ck="${c.k}"${hid.has(c.k)?'':' checked'}> ${c.h}</label>`).join('')}
@@ -798,6 +798,7 @@ function ladderCell(r){
 }
 // backtest cell: sold at target / bought, average result per attempt, worst attempt
 function btCell(r){
+  if(r.none) return '<span class="m">–</span>';
   const b = r.bt; if(!b) return '<span class="m" title="not enough history to test">untested</span>';
   const tip = `Last ~2 weeks, ${b.n} test starts (prices computed without hindsight): buy filled ${b.fill}×, sold at target ${b.win}×, stuck & dumped ${b.stuck}×, no fill ${b.n-b.fill}×. Average result per attempt ${b.ev>0?'+':''}${b.ev}% of the buy price, worst ${b.worst}%.${b.hrs!=null?' Typical time to a completed flip: '+b.hrs+'h.':''}`;
   return `<span title="${tip}">bought ${b.fill}/${b.n} · sold ${b.win}/${b.fill}<br><span class="${cls(b.ev)}">avg ${b.ev>0?'+':''}${b.ev}%</span> <span class="m">· worst ${b.worst}%</span></span>`;
@@ -858,22 +859,23 @@ function renderFlips(){
         bt: lb.bt, evGp: lb.bt.ev/100*lb.buy.price, xpd: lb.xpd, btWinPct: lb.bt.fill ? lb.bt.win/lb.bt.fill*100 : null,
         gap: lo ? Math.max(0, (lo - lb.buy.price)/lb.buy.price*100) : null});
     }
-    const cands = mode==='best' ? all : all.filter(c=>c.mode===mode);
-    if(!cands.length) continue;
-    const c = [...cands].sort((a,b)=>((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd))[0];   // best expected value first
+    // the filters decide WHICH items show (on the item's best passing option); Mode only decides which
+    // option's numbers you see, so switching Mode keeps the same list and lets you compare per item
+    const passes = c => !(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap) || c.net < minEa
+      || (bst==='now' && !c.now) || (bst==='dip' && c.now)
+      || (btf !== 'any' && !(c.bt && c.bt.ev > 0)) || (btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)));
+    const byXpd = (a,b) => ((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd);
+    const ok = all.filter(passes).sort(byXpd);
+    if(!ok.length) continue;
+    const c = mode==='best' ? ok[0] : (all.find(x=>x.mode===mode) ||
+      {mode, none:true, buy:null, sell:null, net:null, roi:null, fills:null, pd:null, cap:null, bt:null, xpd:null, btWinPct:null, gap:null});
     const alts = all.filter(x=>x !== c);
-    if(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap)) continue;
-    if(c.net < minEa) continue;
-    if(bst==='now' && !c.now) continue;
-    if(bst==='dip' && c.now) continue;
-    if(btf !== 'any' && !(c.bt && c.bt.ev > 0)) continue;
-    if(btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)) continue;
     rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lb ? (lb.xpd ?? lb.pd) : null});
   }
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
     {k:'name',h:'Item',f:nameCell},
-    {k:'mode',h:'Mode',f:r=>MODELBL[r.mode]},
+    {k:'mode',h:'Mode',f:r=>r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
