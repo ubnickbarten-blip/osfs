@@ -179,6 +179,13 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   **Items I hold** (tagged "holding" from your open Positions, or hidden) and **Risk**.
 - Filter values are remembered per tab in this browser; **Reset filters** puts the defaults back.
 
+## Several buys of the same item (Positions)
+
+Adding an item you already hold asks whether to **combine** it with the open position (OK) or keep it separate
+(Cancel). Combined = total quantity at the **weighted average buy** of the units still held; the separate buys are
+listed as lots. Sales recorded earlier keep their own buy price, so realised profit never changes. Positions you
+added separately for the same item get a **Combine** button.
+
 ## Relist reminders (Positions)
 
 "List at this" / a custom price remembers *when* you listed. After **Settings → suggest a lower sell after** (default

@@ -1109,7 +1109,7 @@ document.addEventListener('input', e => {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 const sold = p => (p.sales||[]).reduce((s,x)=>s+x.qty, 0);
 const left = p => Math.max(0, p.qty - sold(p));
-const saleNet = (x, p) => (x.price - tax(x.price, p.item) - p.buy) * x.qty;
+const saleNet = (x, p) => (x.price - tax(x.price, p.item) - (x.buy ?? p.buy)) * x.qty;
 const realised = p => (p.sales||[]).reduce((s,x)=>s+saleNet(x,p), 0);
 function breakEven(buy, id){
   if(id===13190 || buy < 50) return buy;
@@ -1127,7 +1127,26 @@ function savePos(touched){
   renderPositions();
   if(SY.tok){ clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
 }
+// combine: weighted average buy over the units still held; earlier sales keep their own buy price
+function mergeInto(p, qty, buy, t, salesFrom){
+  (p.sales || []).forEach(x => { if(x.buy == null) x.buy = p.buy; });
+  const rem = left(p);
+  p.lots = p.lots || [{qty: p.qty, buy: p.buy, t: p.t}];
+  p.lots.push({qty, buy, t: t || Date.now()});
+  p.buy = Math.round((p.buy * rem + buy * qty) / (rem + qty));
+  p.qty += qty;
+  if(salesFrom && salesFrom.length){ p.sales = (p.sales || []).concat(salesFrom); p.qty += salesFrom.reduce((s,x)=>s+x.qty, 0); }
+  p.done = false; p.doneT = null;
+}
 function addPosition(item, qty, buy, t, note){
+  const ex = POS.pos.find(x => !x.del && !x.done && x.item === item);
+  if(ex){
+    const rem = left(ex), avg = Math.round((ex.buy * rem + buy * qty) / (rem + qty));
+    if(confirm(`You already hold ${fmt(rem)} × ${fmt(ex.buy)} of ${ex.name}.\n\nOK = combine into one position: ${fmt(rem + qty)} at an average of ${fmt(avg)}.\nCancel = keep it as a separate position.`)){
+      mergeInto(ex, qty, buy, t); if(note) ex.note = [ex.note, note].filter(Boolean).join(' · ');
+      savePos(ex); refreshPosAnalysis(); return;
+    }
+  }
   const it = ID2ITEM[item];
   const p = {id:uid(), item, name: it ? it.name : String(item), qty, buy, t: t||Date.now(), note: note||'', list:null, sales:[], done:false, doneT:null, upd:Date.now()};
   POS.pos.push(p); savePos(p); refreshPosAnalysis();
@@ -1342,6 +1361,7 @@ function posCard(p, a){
       <button class="btn sm" data-act="sell" data-id="${p.id}">Sold…</button>
       <button class="btn sec sm" data-act="done" data-id="${p.id}" title="close it (e.g. kept or used the rest)">✓ Finished</button>
       <button class="btn sec sm" data-act="edit" data-id="${p.id}">Edit</button>
+      ${POS.pos.some(x => x !== p && !x.del && !x.done && x.item === p.item) ? `<button class="btn sec sm" data-act="combine" data-id="${p.id}" title="combine all open positions of this item into one, at the average buy">Combine</button>` : ''}
       <button class="btn sec sm" data-act="del" data-id="${p.id}">Delete</button></div>`;
   if(sellOpen===p.id){
     const dflt = p.list || (a && a.quick) || '';
@@ -1356,6 +1376,7 @@ function posCard(p, a){
       <label>Note<input id="efn" value="${esc(p.note||'')}"></label>
       <button class="btn sm" data-act="editsave" data-id="${p.id}">Save</button><button class="btn sec sm" data-act="cancel">Cancel</button></div>`;
   }
+  if((p.lots||[]).length > 1) body += `<div class="pl m">Bought in lots: ${p.lots.map(l=>`${fmt(l.qty)} × ${fmt(l.buy)}`).join(' · ')} → average ${fmt(p.buy)}</div>`;
   if((p.sales||[]).length) body += `<div class="pl m">Sales: ${p.sales.map((x,i)=>`${fmt(x.qty)} @ ${fmt(x.price)} <span class="${cls(saleNet(x,p))}">(${short(saleNet(x,p))})</span> <a href="#" data-act="unsale" data-id="${p.id}" data-i="${i}" title="remove this sale">✕</a>`).join(' · ')}</div>`;
   const adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
   return `<div class="pos${attn ? ' attn' : ''}" data-id="${p.id}">${head}${body}</div>`;
@@ -1421,6 +1442,19 @@ document.addEventListener('click', e => {
   if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; p.listT = p.list ? Date.now() : null; delete customDraft[p.id]; savePos(p); }
   else if(act==='relist'){ p.list = +b.dataset.price; p.listT = Date.now(); savePos(p); }
   else if(act==='keep'){ p.listT = Date.now(); savePos(p); }
+  else if(act==='combine'){
+    const others = POS.pos.filter(x => x !== p && !x.del && !x.done && x.item === p.item);
+    const units = left(p) + others.reduce((s,x)=>s+left(x), 0);
+    const avg = Math.round((p.buy*left(p) + others.reduce((s,x)=>s+x.buy*left(x), 0)) / units);
+    if(!confirm(`Combine ${others.length + 1} positions of ${p.name} into one: ${fmt(units)} at an average buy of ${fmt(avg)}? Recorded sales keep their own buy price.`)) return;
+    for(const o of others){
+      (o.sales || []).forEach(x => { if(x.buy == null) x.buy = o.buy; });
+      const soldQ = (o.sales||[]).reduce((s,x)=>s+x.qty,0);
+      mergeInto(p, o.qty - soldQ, o.buy, o.t, o.sales);
+      o.del = true; o.upd = Date.now();
+    }
+    savePos(p);
+  }
   else if(act==='listcustom'){
     const inp = document.querySelector(`[data-custom="${p.id}"]`), v = parseGp(inp ? inp.value : '');
     if(!(v>0)){ alert('Type a price first (e.g. 17,3m or 17300k).'); return; }
@@ -1430,7 +1464,7 @@ document.addEventListener('click', e => {
   else if(act==='sellsave'){
     const q = parseGp($('#sfq').value), pr = parseGp($('#sfp').value);
     if(!(q>0) || !(pr>0)){ alert('Fill in quantity and sell price.'); return; }
-    p.sales = p.sales || []; p.sales.push({qty: Math.min(q, left(p)), price: pr, t: Date.now()});
+    p.sales = p.sales || []; p.sales.push({qty: Math.min(q, left(p)), price: pr, t: Date.now(), buy: p.buy});
     if(left(p) === 0){ p.done = true; p.doneT = Date.now(); }
     sellOpen = null; savePos(p);
   }
