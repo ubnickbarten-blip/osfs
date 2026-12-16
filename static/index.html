@@ -1056,7 +1056,16 @@ document.addEventListener('input', e => {
   const p = POS.pos.find(x=>x.id===i.dataset.custom); if(!p) return;
   customDraft[p.id] = i.value;
   const v = parseGp(i.value), el = document.querySelector(`[data-cprev="${p.id}"]`);
+  const btn = document.querySelector(`[data-act="listcustom"][data-id="${p.id}"]`);
+  if(btn){ const same = v > 0 && v === p.list;
+    btn.textContent = same ? '✓ listed' : (p.list ? '💾 Save new price' : 'List at this');
+    btn.classList.toggle('sec', same || !(v > 0)); }
   if(el) el.innerHTML = v>0 ? profitHtml(p, v) + estHtml(p, v) : '<span class="m">type a price to see profit and sell time</span>';
+});
+// Enter in a custom price field = save it
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Enter' || !e.target.dataset || !e.target.dataset.custom) return;
+  e.preventDefault(); const b = document.querySelector(`[data-act="listcustom"][data-id="${e.target.dataset.custom}"]`); if(b) b.click();
 });
 // k / m / b buttons under gp fields (the iPhone number pad has no letters)
 document.addEventListener('pointerdown', e => { if(e.target.closest('[data-sfx]')) e.preventDefault(); });   // keep focus + keyboard
