@@ -80,7 +80,7 @@
   body.cardview .cardlist{display:block}
   body.cardview .wrap > table{display:none}
   body.cardview .wrap, body.cardview .wrap.half{max-height:none;min-height:0;overflow:visible}
-  .csort{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:2px 0 8px}
+  .csort{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;margin:2px 0 8px}
   .csort select{min-width:0;width:100%}
   .csort select{font-size:14px;padding:7px}
   .rc{background:var(--panel);border-radius:8px;padding:10px 11px;margin-bottom:8px}
@@ -384,6 +384,7 @@ const TABS = ['flips','active','positions','spikes','recurring','lookup','settin
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
 const sortState = {flips:{k:'xpd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const SORTDEF = JSON.parse(JSON.stringify(sortState));   // default sort per table, for 'Reset sort'
 
 // ---------- utils
 const fmt = n => n==null||isNaN(n) ? '–' : Math.round(n).toLocaleString('en-US');
@@ -705,7 +706,7 @@ function table(el, cols, rows, key, rerender){
   kv.push(...pend);
   const extra = cols.filter(c=>!c.h);
   cl.innerHTML = `<div class="csort"><select>${cols.filter(c=>c.h).map(c=>`<option value="${c.k}"${c.k===st.k?' selected':''}>Sort: ${txtOf(c.h)}</option>`).join('')}</select>
-      <button class="btn sec" data-sd>${st.d>0?'▲ low → high':'▼ high → low'}</button></div>` +
+      <button class="btn sec" data-sd>${st.d>0?'▲ low → high':'▼ high → low'}</button><button class="btn sec" data-rs title="default sort">↺</button></div>` +
     (rows.length ? '' : '<div class="hint">Nothing matches the filters.</div>') +
     rows.slice(0, lim).map(r => `<div class="rc"><div class="rt">${cell(cols[0], r)}</div><div class="kv">` +
       kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}${c.wide?' full':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
@@ -713,6 +714,7 @@ function table(el, cols, rows, key, rerender){
     (rows.length > lim ? `<button class="btn sec" data-more style="width:100%;margin-bottom:10px">Show more (${rows.length-lim} more)</button>` : '');
   cl.querySelector('select').onchange = e => { sortState[key] = {k:e.target.value, d:-1}; rerender(); };
   cl.querySelector('[data-sd]').onclick = () => { sortState[key] = {k:st.k, d:-st.d}; rerender(); };
+  cl.querySelector('[data-rs]').onclick = () => { if(SORTDEF[key]) sortState[key] = {...SORTDEF[key]}; rerender(); };
   const mb = cl.querySelector('[data-more]'); if(mb) mb.onclick = () => { CARDLIM[key] = lim + 40; rerender(); };
 }
 // "Columns ▾" menu above a table (desktop)
@@ -723,12 +725,15 @@ function colMenu(el, cols, key, rerender){
   const hid = hiddenCols(key), open = bar.dataset.open === '1';
   const shown = cols.filter((c,i)=>i>0 && c.h && !hid.has(c.k)).length, total = cols.filter((c,i)=>i>0 && c.h).length;
   bar.innerHTML = `<span class="m">Click a row for all details · hover a column name for what it means${key==='flips' ? ' · the Mode filter keeps the same items and shows that mode\'s prices' : ''}</span>
-    <button class="btn sec sm" data-cm>Columns (${shown}/${total}) ${open?'▴':'▾'}</button>` +
+    <span><button class="btn sec sm" data-rs title="back to the default sort for this table">Reset sort</button> <button class="btn sec sm" data-cm>Columns (${shown}/${total}) ${open?'▴':'▾'}</button></span>` +
     (open ? `<div class="cmenu">${cols.map((c,i)=> i===0 || !c.h ? '' :
       `<label title="${esc(c.t||TIP[c.k]||'')}"><input type="checkbox" data-ck="${c.k}"${hid.has(c.k)?'':' checked'}> ${c.h}</label>`).join('')}
       <span class="cmb"><button class="btn sec sm" data-call>All</button> <button class="btn sec sm" data-cdef>Default</button></span></div>` : '');
   const save = set => { COLPREF[key] = [...set]; localStorage.setItem('osfsCols', JSON.stringify(COLPREF)); rerender(); };
   bar.querySelector('[data-cm]').onclick = () => { bar.dataset.open = open ? '0' : '1'; rerender(); };
+  const rs = bar.querySelector('[data-rs]'), isDef = SORTDEF[key] && sortState[key].k === SORTDEF[key].k && sortState[key].d === SORTDEF[key].d;
+  rs.disabled = isDef; rs.style.opacity = isDef ? .5 : 1;
+  rs.onclick = () => { sortState[key] = {...SORTDEF[key]}; rerender(); };
   bar.querySelectorAll('[data-ck]').forEach(cb => cb.onchange = () => { const h = hiddenCols(key); cb.checked ? h.delete(cb.dataset.ck) : h.add(cb.dataset.ck); save(h); });
   const all = bar.querySelector('[data-call]'); if(all) all.onclick = () => save(new Set());
   const def = bar.querySelector('[data-cdef]'); if(def) def.onclick = () => { delete COLPREF[key]; localStorage.setItem('osfsCols', JSON.stringify(COLPREF)); rerender(); };
