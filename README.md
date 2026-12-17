@@ -154,6 +154,12 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   24h before ≤ −1%, so a normal daily up-and-down cancels out; also catches a decline right after a spike); up = only when 24h, 3d and 7d all rise (max +3%/day). All targets
   move to the level expected when the offer fills, so a bid under a rising price still fills and a bid on a
   falling item sits where it is heading.
+- **Level = 24h median** (a full daily cycle; a 6h median sat high in the evening part of a daily cycle).
+- **Relative AND absolute**: every buy/sell is computed two ways, the dip/peak relative to each window's median
+  (15 days) applied to today's level, and the dip/peak actually traded in the windows of the last 7 days (10 for
+  Hold), moved along the trend. Per side the one that was really reached that often: buy = the higher, sell = the
+  lower. Range-bound items (Ghrazi rapier capped at ~18.0m while its median crept up) no longer get sells
+  nobody paid. Same in Flips, ladder, Lowball sell, backtest and Positions. Trend dead band: ≥ +0.5 / ≤ −0.3 %/day.
 - **Falling = never at the low**: the buy is always under the live low by at least the slide expected until it
   fills (min 0.5%), in Flips, the ladder and Lowball. Not falling and already at its dip: just above the low.
 - **Re-anchoring**: the scan runs hourly; if the live low moved further in the trend direction since, the site

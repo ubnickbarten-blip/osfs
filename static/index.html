@@ -1360,6 +1360,15 @@ function gridSeries(ts, step, span){
 }
 // price level around each hour (median of mids within ±12h) and today's level (last 6h + live)
 // rolling windows (same as the scan): highest hourly insta-buy price per window, relative to the window's median
+// absolute peaks: highest hourly insta-buy (>= 2 trades) per window over the last `days`, with its age in days
+function absPeaks(H, len, step, days){
+  const out = [];
+  for(let i = Math.max(0, H.length - days*24); i + len <= H.length; i += step){
+    const his = H.slice(i, i+len).filter(x => x.hi && x.hv >= 2).map(x=>x.hi);
+    if(his.length) out.push([Math.max(...his), (H.length - i - len/2) / 24]);
+  }
+  return out;
+}
 function windowPeaks(H, mids, len, step){
   const out = [];
   for(let i = 0; i + len <= H.length; i += step){
@@ -1385,8 +1394,9 @@ function trendOf(mids, ltv){
   const a24 = avg(mids.slice(-24)), b24 = avg(mids.slice(-48,-24));
   d3 = slope(72); const d1 = (a24 && b24) ? (a24/b24 - 1) * 100 : null;
   // same as the scan (app.py drift_parts): down = steeper of the 3d/7d average and a clear 24h drop; up = all three up
-  const down = []; if(d3!=null && d7!=null && d3 < 0 && d7 < 0) down.push((d3+d7)/2); if(d1!=null && d1 <= -1) down.push(d1);
-  const drift = down.length ? Math.max(-5, Math.min(...down)) : (d1!=null && d3!=null && d7!=null && d1 > 0 && d3 > 0 && d7 > 0) ? Math.min(3, (d3+d7)/2) : 0;
+  // dead band like the scan: ≥ +0.5 / ≤ -0.3 %/day on 3d/7d, or a clear 24h drop (≤ -1%)
+  const down = []; if(d3!=null && d7!=null && d3 < 0 && d7 < 0 && (d3+d7)/2 <= -0.3) down.push((d3+d7)/2); if(d1!=null && d1 <= -1) down.push(d1);
+  const drift = down.length ? Math.max(-5, Math.min(...down)) : (d1!=null && d3!=null && d7!=null && d1 > 0 && d3 > 0 && d7 > 0 && (d3+d7)/2 >= 0.5) ? Math.min(3, (d3+d7)/2) : 0;
   const falling = (d7!=null && downs!=null && d7 <= -Math.max(0.3, dv/8) && downs >= 4) || (d3!=null && d7!=null && d3 <= -Math.max(0.8, dv/3) && d7 < -Math.max(0.15, dv/20))
     || (d1!=null && d1 <= -Math.max(1.5, dv/2));
   return {d1, d3, d7, downs, drift, falling};
@@ -1394,9 +1404,10 @@ function trendOf(mids, ltv){
 function levels(H, l){
   const mids = H.map(x => x.lo && x.hi ? (x.lo+x.hi)/2 : (x.lo || x.hi || null));
   const cm = mids.map((_,i) => { const w = mids.slice(Math.max(0,i-12), i+13).filter(Boolean); return w.length >= 6 ? median(w) : null; });
-  const w6 = mids.slice(-6).filter(Boolean);
-  if(l && l.low && l.high && l.low <= l.high*1.05) w6.push((l.low+l.high)/2);
-  return {cm, mids, level: w6.length ? median(w6) : null};
+  // today's level = median of the last 24 hours (a full daily cycle), same as the scan
+  const w24 = mids.slice(-24).filter(Boolean);
+  if(l && l.low && l.high && l.low <= l.high*1.05) w24.push((l.low+l.high)/2);
+  return {cm, mids, level: w24.length ? median(w24) : null};
 }
 // For every past starting point: steps until the market traded at/above `price` (first sale) and until enough
 // volume went through for `qty` (assumes you get half of the volume traded at or above your price, min 1 per step).
@@ -1465,9 +1476,15 @@ async function analysePos(item){
   const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
   // falling item: each target is for the level expected by the time it sells (Fast ~½ day, Day ~1 day, Hold ~2½ days)
   const scr = DATA.find(d=>d.id===item), tr = trendOf(mids, scr && scr.ltv); if(scr && scr.falling) tr.falling = true;
-  const lv = t => level ? level * (1 + tr.drift/100 * t) : null;
+  // the 24h level is ~½ day old, so that half day is added to the trend projection (same as the scan)
+  const lv = t => level ? level * (1 + tr.drift/100 * (t + 0.5)) : null;
   let day = level && p24.length >= 6 ? lv(1) * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? lv(2.5) * quant(p72, 0.40) : null;
   let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
+  // ... but never above what was actually traded that often in the last 7 days (10 for Hold), moved along the trend:
+  // a range-bound item (Ghrazi rapier capped at ~18.0m) otherwise got targets nobody paid
+  const capAbs = (v, len, step, days, q, t) => { if(v == null) return v; const a = absPeaks(H, len, step, days);
+    if(a.length < 5) return v; return Math.min(v, quant(a.map(([hi, age]) => hi * (1 + tr.drift/100 * (age + t))), q)); };
+  fast = capAbs(fast, 24, 3, 7, 0.10, 0.5); day = capAbs(day, 24, 3, 7, 0.30, 1); hold = capAbs(hold, 72, 6, 10, 0.40, 2.5);
   if(quick!=null){ fast = fast!=null ? Math.max(fast, quick) : quick; }
   if(fast!=null){ day = day!=null ? Math.max(day, fast) : fast; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }

@@ -212,12 +212,47 @@ def centered_mids(mids, half=12):
 
 
 def current_level(mids, live):
-    """Today's level: median of the last 6 hourly mids, plus the live mid if both sides are known."""
-    w = [v for v in mids[-6:] if v]
+    """Today's level: median of the last 24 hourly mids (a full daily cycle, the same kind of reference the daily
+    windows are measured against), plus the live mid if both sides are known. A 6-hour median sat high in the
+    evening part of a daily cycle and put sells above anything traded (Ghrazi rapier, Dec 2026)."""
+    w = [v for v in mids[-24:] if v]
     lo, hi = live.get("low"), live.get("high")
     if lo and hi and lo <= hi * 1.05:
         w.append((lo + hi) / 2)
     return med(w) if w else None
+
+
+def abs_windows(h, length, step, days):
+    """Absolute version of windows() over only the last `days`: per window the highest hourly insta-buy and the
+    lowest hourly insta-sell (hours with >= 2 trades), and how many days ago the window's middle was."""
+    n = len(h)
+    out = []
+    for i in range(max(0, n - days * 24), n - length + 1, step):
+        w = h[i:i + length]
+        hi = [x["avgHighPrice"] for x in w if x.get("avgHighPrice") and (x.get("highPriceVolume") or 0) >= 2]
+        lo = [x["avgLowPrice"] for x in w if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
+        if hi and lo:
+            out.append((max(hi), min(lo), (n - i - length / 2) / 24))
+    return out
+
+
+def targets(h, mids, ws, level, length, reach, drift, abs_days=None):
+    """Buy/sell for an offer that sits `length` hours and should fill in `reach` of the windows. Two estimates:
+      relative: the dip/peak vs each window's own median (15 days), applied to today's level
+      absolute: the dip/peak actually traded in the windows of the last 7 days (10 for 72h), moved along the trend
+    and per side the one that was really reached that often: buy = the higher, sell = the lower. The relative one
+    alone assumes the swing grows with the level; a range-bound item (Ghrazi rapier capped at ~18.0m for 11 days
+    while its median crept up) then got sells nobody paid. Both move with the trend (drift) to when they fill;
+    today's level is a 24h median, ~½ day old, so that half day is added."""
+    tb, ts = DRIFT_T[length]
+    buy = level * (1 + drift / 100 * (tb + 0.5)) * pct([w[1] for w in ws], reach)
+    sell = level * (1 + drift / 100 * (ts + 0.5)) * pct([w[0] for w in ws], 1 - reach)
+    aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (7 if length <= 24 else 10))
+    if len(aw) >= 5:
+        ab = pct([lo * (1 + drift / 100 * (age + tb)) for hi, lo, age in aw], reach)
+        asl = pct([hi * (1 + drift / 100 * (age + ts)) for hi, lo, age in aw], 1 - reach)
+        buy, sell = max(buy, ab), min(sell, asl)
+    return buy, sell
 
 
 def windows(h, mids, length, step):
@@ -281,14 +316,16 @@ def drift_parts(mids):
     Down wins when the horizons disagree. Capped at -5 / +3 %/day."""
     d3, d7, downs = trend(mids)
     d1 = day_change(mids)
+    # dead band: a few tenths of a % per day is noise, and projected over days it shifts prices noticeably
+    # (Ghrazi rapier +0.15%/day moved its 7-day ceiling up by 134k)
     down = []
-    if d3 is not None and d7 is not None and d3 < 0 and d7 < 0:
+    if d3 is not None and d7 is not None and d3 < 0 and d7 < 0 and (d3 + d7) / 2 <= -0.3:
         down.append((d3 + d7) / 2)
     if d1 is not None and d1 <= -1.0:
         down.append(d1)
     if down:
         return max(-5.0, min(down)), d1, d3, d7, downs
-    if d1 is not None and d3 is not None and d7 is not None and d1 > 0 and d3 > 0 and d7 > 0:
+    if d1 is not None and d3 is not None and d7 is not None and d1 > 0 and d3 > 0 and d7 > 0 and (d3 + d7) / 2 >= 0.5:
         return min(3.0, (d3 + d7) / 2), d1, d3, d7, downs
     return 0.0, d1, d3, d7, downs
 
@@ -321,12 +358,10 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     ws = windows(h, mids, length, step)
     if len(ws) < 6:
         return None
-    qs = pct([w[0] for w in ws], 1 - reach)   # peak reached in `reach` of the windows
-    qb = pct([w[1] for w in ws], reach)       # dip reached in `reach` of the windows
     tb, ts = DRIFT_T[length]
-    # falling item: targets for the level expected when the buy / the sell happens, not today's level
-    buy = round(level * (1 + drift / 100 * tb) * qb)
-    sell = round(level * (1 + drift / 100 * ts) * qs)
+    b_, s_ = targets(h, mids, ws, level, length, reach, drift)
+    buy, sell = round(b_), round(s_)
+    qb, qs = buy / level, sell / level         # relative depth of the final prices, for the volume counts
     if buy <= 0 or sell > buy * 3:                # not a realistic flip (junk prices on a thin item)
         return None
     now_fill = False
@@ -459,9 +494,9 @@ def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, fallin
     b, s = [], []
     hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
     for r in LADDER_STEPS:
-        qb, qs = pct([w[1] for w in ws], r), pct([w[0] for w in ws], 1 - r)
-        bp = round(level * (1 + drift / 100 * DRIFT_T[24][0]) * qb)
-        sp = round(level * (1 + drift / 100 * DRIFT_T[24][1]) * qs)
+        b_, s_ = targets(h, mids, ws, level, 24, r, drift)
+        bp, sp = round(b_), round(s_)
+        qb, qs = bp / level, sp / level
         if live_low and bp >= live_low:   # falling: under the low by the expected slide (min 0.5%); else at the low
             bp = round(live_low * min(1 + min(drift, 0) / 100 * DRIFT_T[24][0], 0.995)) if falling else live_low
         b.append([round(r * 100), bp, round(blend_vol(sum(v for q, v in lows if q <= qb) / days, m5_vol(M, hc, qb=qb)), 1)])
@@ -487,13 +522,14 @@ def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=4
     starts = 0
     for t0 in range(hist, n - buy_wait - sell_wait + 1, every):
         ws = windows(h[t0 - hist:t0], mids[t0 - hist:t0], 24, 3)
-        lv = [v for v in mids[t0 - 6:t0] if v]
+        lv = [v for v in mids[t0 - 24:t0] if v]
         if len(ws) < 6 or not lv:
             continue
         level, starts = med(lv), starts + 1
         dr = drift_of(mids[max(0, t0 - 168):t0])
-        B = [level * (1 + dr / 100 * DRIFT_T[24][0]) * pct([w[1] for w in ws], r) for r in LADDER_STEPS]
-        S = [level * (1 + dr / 100 * DRIFT_T[24][1]) * pct([w[0] for w in ws], 1 - r) for r in LADDER_STEPS]
+        tg = [targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, 24, r, dr) for r in LADDER_STEPS]
+        B = [x[0] for x in tg]
+        S = [x[1] for x in tg]
         for i, b in enumerate(B):
             hb = next((t for t in range(t0, t0 + buy_wait) if hit_low(h[t], b, kL)), None)
             if hb is None:
@@ -534,14 +570,12 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
     out = []
     for t0 in range(hist, n - buy_wait - sell_wait + 1, every):
         ws = windows(h[t0 - hist:t0], mids[t0 - hist:t0], length, step)
-        lv = [v for v in mids[t0 - 6:t0] if v]
+        lv = [v for v in mids[t0 - 24:t0] if v]
         if len(ws) < 6 or not lv:
             continue
         level = med(lv)
         dr = drift_of(mids[max(0, t0 - 168):t0])
-        tb, ts = DRIFT_T[length]
-        B = level * (1 + dr / 100 * tb) * pct([w[1] for w in ws], reach)
-        S = level * (1 + dr / 100 * ts) * pct([w[0] for w in ws], 1 - reach)
+        B, S = targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, length, reach, dr)
         if B <= 0 or S > B * 3 or S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
         # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour
@@ -616,7 +650,7 @@ def lowball_prices(h, mids, level, ref_low, reaches=LOWBALL_REACH):
     # move beyond what the 2-week history already contains (both directions: a rising price lifts the bid,
     # otherwise it never fills; a faster slide pushes it deeper)
     extra = sl - (base or 0.0)
-    S = level * (1 + sl / 100 * 1.5) * pct([w[0] for w in ws24], 0.30)
+    S = targets(h, mids, ws24, level, 24, 0.70, drift_of(mids))[1]   # = the Day sell (relative and absolute, see targets)
     return [(r, ref_low * pct(dr, r) * (1 + extra / 100 * 0.5)) for r in reaches], S, sl
 
 
@@ -630,7 +664,7 @@ def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
     res = {r: [] for r in LOWBALL_REACH}
     units = {r: [] for r in LOWBALL_REACH}
     for t0 in range(hist, n - LOWBALL_HOURS - sell_wait + 1, every):
-        lv = [v for v in mids[t0 - 6:t0] if v]
+        lv = [v for v in mids[t0 - 24:t0] if v]
         ref = next((h[i]["avgLowPrice"] for i in range(t0 - 1, t0 - 4, -1) if h[i].get("avgLowPrice")), None)
         if not lv or not ref:
             continue
