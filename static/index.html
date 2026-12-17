@@ -230,7 +230,7 @@
       <label>Min price<input type="number" id="fminp" value="0"></label>
       <label>Max price<input type="number" id="fmaxp" value="0" title="0 = no max"></label>
       <label>Min vol/24h<input type="number" id="fminv" value="50"></label>
-      <label>Min ROI %<input type="number" id="froi" value="1.5" step="0.1"></label>
+      <label title="Expensive items always have a low ROI because of the 2% tax (max 5m), so this is 0 by default">Min ROI %<input type="number" id="froi" value="0" step="0.1"></label>
       <label>Min profit/day<input type="number" id="fpd" value="0"></label>
       <label>Max gap % (now vs buy)<input type="number" id="fgap" value="2" step="0.5"></label>
       <label>Max |trend 3d| %<input type="number" id="ftr" value="6" step="0.5"></label>
@@ -1857,6 +1857,7 @@ const FSECS = ['flips','active','spikes','recurring'];
 const FDEF = {};
 (function(){
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
+  if(saved.froi === '1.5'){ delete saved.froi; localStorage.setItem(FKEY, JSON.stringify(saved)); }   // old default hid expensive items
   for(const sec of FSECS){
     const bar = document.querySelector(`#${sec} .bar`); if(!bar) continue;
     const fields = [...bar.querySelectorAll('input[id],select[id]')];
