@@ -1,0 +1,43 @@
+"""Debug one or more items with live data: prints the site's full analysis plus the raw series (compact),
+so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
+import json, sys, urllib.request
+import app
+
+UA = {"User-Agent": "osfs debug (github.com/ubnickbarten-blip/osfs)"}
+W = "https://prices.runescape.wiki/api/v1/osrs/"
+
+
+def get(path):
+    with urllib.request.urlopen(urllib.request.Request(W + path, headers=UA), timeout=30) as r:
+        return json.load(r)
+
+
+def compact(s):
+    return ";".join(f'{x["timestamp"]},{x.get("avgHighPrice") or 0},{x.get("avgLowPrice") or 0},'
+                    f'{x.get("highPriceVolume") or 0},{x.get("lowPriceVolume") or 0}' for x in s)
+
+
+mapping = {m["id"]: m for m in get("mapping")}
+for arg in sys.argv[1:]:
+    iid = int(arg)
+    meta = mapping[iid]
+    live = get(f"latest?id={iid}")["data"][str(iid)]
+    h = get(f"timeseries?id={iid}&timestep=1h")["data"]
+    m5 = get(f"timeseries?id={iid}&timestep=5m")["data"]
+    s6 = get(f"timeseries?id={iid}&timestep=6h")["data"]
+    m60 = [v for v in (app.mid_of(x) for x in s6[-240:]) if v]
+    lt = app.med(m60)
+    ltv = round(app.med([abs(v / lt - 1) for v in m60]) * 100, 2)
+    r = app.analyse(meta, live, {}, h, lt, ltv, m5)
+    print(f"=== {meta['name']} ({iid}) live {live}")
+    keep = {k: r.get(k) for k in ("level", "low", "high", "d1", "d3", "d7", "downs", "drift", "falling", "risk",
+                                  "tr24", "tr3d", "vs60", "lt", "ltv", "kL", "kH", "limit")}
+    print("SUMMARY " + json.dumps(keep))
+    for k in ("typ", "fast", "wide"):
+        print(f"BAND {k} " + json.dumps(r.get(k)))
+    L = r.get("ladder") or {}
+    print("LADDER b " + json.dumps(L.get("b")) + " s " + json.dumps(L.get("s")))
+    print("LOWBALL " + json.dumps(r.get("lowball")))
+    print(f"RAW1H {iid} {compact(h)}")
+    print(f"RAW5M {iid} {compact(m5)}")
+    print(f"RAWLIVE {iid} {json.dumps(live)} LT {lt} LTV {ltv}")
