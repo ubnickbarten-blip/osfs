@@ -128,7 +128,7 @@
   .optc.dim{opacity:.6}
   .sugg{background:var(--panel,#1c2028);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px}
   .sugg .sh{font-weight:600;margin-bottom:6px} .sbest{border:1px solid var(--acc);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
-  .sbest .sv{font-size:16px;margin:2px 0} .sw{overflow-x:auto;-webkit-overflow-scrolling:touch} .stbl{width:100%;font-size:12px;border-collapse:collapse} .stbl th,.stbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right} .stbl th:first-child,.stbl td:first-child{text-align:left;position:sticky;left:0;background:var(--panel)} @media (max-width:760px){.stbl{font-size:11px;min-width:640px}} .stbl td,.stbl th{white-space:normal} .stbl tr.hlrow td{background:rgba(224,165,38,.08)}
+  .sbest .sv{font-size:16px;margin:2px 0} .speak{border:1px solid #2e7d4f;background:rgba(46,125,79,.12);border-radius:8px;padding:8px 10px;margin:6px 0} .sw{overflow-x:auto;-webkit-overflow-scrolling:touch} .stbl{width:100%;font-size:12px;border-collapse:collapse} .stbl th,.stbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right} .stbl th:first-child,.stbl td:first-child{text-align:left;position:sticky;left:0;background:var(--panel)} @media (max-width:760px){.stbl{font-size:11px;min-width:640px}} .stbl td,.stbl th{white-space:normal} .stbl tr.hlrow td{background:rgba(224,165,38,.08)}
   .opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:8px}
   .optc.cust input{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;margin:3px 0 0}
   .optc.cust label{display:block}
@@ -2006,6 +2006,15 @@ function suggHtml(r){
   const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
   const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling: buys sit under the low and targets are lowered for the slide' : ''}</span></div>` : '';
   let h = `<div class="sugg"><div class="sh">Suggestions now <span class="m">· same as Flips, live prices</span></div>${warn}`;
+  // peak right now: buyers pay more than every target -> a sell moment for what you hold, not a reason to sell a new flip higher
+  const np = nowPx(r), topSell = Math.max(...opts.map(o => o.sell).filter(Boolean), 0);
+  if(np.hi && topSell && np.hi > topSell){
+    const held = POS.pos.some(p => !p.del && !p.done && p.item === r.id);
+    const ageMin = LIVE && LIVE[r.id] && LIVE[r.id].highTime ? Math.round(Date.now()/1000/60 - LIVE[r.id].highTime/60) : null;
+    h += `<div class="speak">📈 <b>Peak now</b>: buyers pay <b>${fmt(np.hi)}</b>${ageMin!=null?` <span class="m">(${ago(ageMin)})</span>`:''}, ${((np.hi/topSell-1)*100).toFixed(1)}% above the highest target here.
+      ${held ? `<b>You hold this:</b> a good moment to sell — <a href="#positions">Positions → Quick</a>.` : `If you hold one, sell now (Quick in Positions).`}
+      <span class="m">The flips below start with a buy, which usually only fills once the price is back down, so their sells stay at the normal daily top.</span></div>`;
+  }
   h += best
     ? `<div class="sbest"><div class="k">Best now: <b>${best.label}</b></div>
         <div class="sv">Buy <b>${fmt(best.buy)}</b>${flags(best)} → sell <b>${fmt(best.sell)}</b>${pflag(best)}</div>
