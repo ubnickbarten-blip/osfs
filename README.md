@@ -249,6 +249,14 @@ away. Charts open on 5-minute data (~30h) by default.
   **Items I hold** (tagged "holding" from your open Positions, or hidden) and **Risk**.
 - Filter values are remembered per tab in this browser; **Reset filters** puts the defaults back.
 
+## Positions layout
+
+Item icons from the Wiki. Open positions are folded to one line (icon · name · qty × buy · listed price · profit
+at Quick now · ⏰ when it needs attention); tap a line to open the full card, ▾ to fold it again, "Expand all /
+Collapse all" for everything (remembered per device). The tiles above the list jump straight to a position.
+"+ Add position" opens the add form (open by default when nothing is open). The header has a "My positions"
+button with the open count and how many need attention.
+
 ## Several buys of the same item (Positions)
 
 Adding an item you already hold asks whether to **combine** it with the open position (OK) or keep it separate

@@ -24,6 +24,7 @@
   .bar label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px}
   input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:5px 7px;border-radius:4px;font-size:12px}
   input[type=number]{width:96px}
+  summary.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
   button.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
   button.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
   table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px;overflow:hidden}
@@ -124,6 +125,17 @@
   .relist .acts{margin-top:6px}
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
   .pos .ph a{font-size:15px;font-weight:600}
+  .ico{width:28px;height:28px;object-fit:contain;flex:none;vertical-align:middle;image-rendering:pixelated}
+  .pos.fold{padding:6px 10px;margin-bottom:6px} .pfold{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:34px}
+  .pfn{font-weight:600;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pfq,.pfl{font-size:12px;color:var(--mut);white-space:nowrap} .pfp{font-weight:600;white-space:nowrap;min-width:56px;text-align:right}
+  .pfa{font-size:14px} .pfc{color:var(--mut);cursor:pointer;padding:0 2px} .pfc.open{font-size:14px}
+  .pos.flash{outline:2px solid var(--acc)}
+  .paddbox{margin:0 0 10px} .paddbox > summary{display:inline-block;list-style:none;cursor:pointer;margin-bottom:8px} .paddbox > summary::-webkit-details-marker{display:none} .paddbox[open] > summary{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
+  .ptiles{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+  .ptile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:56px;height:56px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:11px;cursor:pointer}
+  .ptile.attn{border-color:#ff8a3d} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
+  @media (max-width:760px){ .pfq{display:none} .pfl{font-size:11px} }
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
   .sugg{background:var(--panel,#1c2028);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px}
@@ -319,6 +331,7 @@
 
   <!-- POSITIONS -->
   <section id="positions">
+    <details id="paddbox" class="paddbox"><summary class="btn">+ Add position</summary>
     <div class="bar" id="padd">
       <label class="f-item">Item<input id="pq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:240px"></label>
       <label class="f-qty">Qty<input id="pqty" data-gp inputmode="decimal" placeholder="e.g. 5000" style="width:100px"><div class="sfx"><button type="button" data-sfx="k">k</button></div></label>
@@ -328,14 +341,16 @@
       <button class="btn" id="padd_btn">Add position</button>
       <span class="count" id="psync"></span>
     </div>
-    <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Fast</b> = reached within a day on ~90% of days (same as Fast in Flips) · <b>Day / overnight</b> = a price reached in ~25% of the last 72 hours · <b>Hold</b> = a price reached in ~10% of the last 7 days · <b>Custom</b> = your own price. Profit is after GE tax. <b>⏱</b> = estimated time to sell, based on how long it took the market to reach that price in the last week (and enough volume for all your items). Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
+    <div class="hint"><b>Quick</b> = just under the current insta-buy · <b>Fast</b> = reached within a day on ~90% of days (same as Fast in Flips) · <b>Day / overnight</b> = reached within a day on ~70% of days · <b>Hold</b> = reached within 3 days ~60% of the time · <b>Custom</b> = your own price. A card only shows Fast/Day/Hold when they beat the shorter option. Profit is after GE tax. <b>⏱</b> = estimated time to sell. Tap a price to copy it. <a href="#settings" style="color:var(--blue)">Set up sync</a> to share positions between phone and laptop.</div>
+    </details>
     <div class="posbar"><label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Search open<input id="posq" placeholder="item"></label>
       <label class="m" style="display:flex;flex-direction:column;gap:3px;font-size:11px">Sort open<select id="poss">
         <option value="attn">Needs attention first</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option>
         <option value="cost">Biggest cost</option><option value="quick">Best profit at quick price</option><option value="pct">Best % vs buy now</option><option value="be">Below break-even first</option></select></label></div>
-    <div class="tot" id="ptot"></div>
-    <h3 class="sub">Open <span class="m" id="pocount"></span></h3>
+    <h3 class="sub">Open <span class="m" id="pocount"></span> <button class="btn sec sm" id="pfoldall" type="button">Expand all</button></h3>
+    <div id="ptiles" class="ptiles"></div>
     <div id="popen"></div>
+    <div class="tot" id="ptot" style="margin-top:10px"></div>
     <h3 class="sub">Finished <span class="m" id="pccount"></span></h3>
     <div class="bar"><label>Search<input id="phq" placeholder="item"></label><label>Period<select id="phper"><option value="1">Today</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="0">All</option></select></label>
       <button class="btn sec sm" id="pexport">Export JSON</button><label class="btn sec sm" style="cursor:pointer;flex-direction:row;color:var(--txt)">Import JSON<input type="file" id="pimport" accept=".json,application/json" style="display:none"></label></div>
@@ -483,7 +498,7 @@ async function staticItem(id){
 const API = {
   status: () => MODE==='server' ? j('api/status') : j('data/status.json?'+Date.now()),
   scan:   () => MODE==='server' ? j('api/scan')   : j('data/scan.json?'+Date.now()),
-  items:  async () => MODE==='server' ? j('api/items') : (await cj(WIKI+'mapping',21600)).map(m=>({id:m.id,name:m.name,limit:m.limit,members:m.members})),
+  items:  async () => MODE==='server' ? j('api/items') : (await cj(WIKI+'mapping',21600)).map(m=>({id:m.id,name:m.name,limit:m.limit,members:m.members,icon:m.icon})),
   active: () => MODE==='server' ? j('api/active') : staticActive(),
   item:   id => MODE==='server' ? j('api/item/'+id) : staticItem(id),
   ts:     (id,step) => MODE==='server' ? j(`api/timeseries/${id}?timestep=${step}`) : cj(`${WIKI}timeseries?timestep=${step}&id=${id}`,60).then(x=>x.data),
@@ -1372,7 +1387,8 @@ $('#lbought').onclick = async () => {
   if(!currentItem) return;
   $('#pq').value = ID2ITEM[currentItem] ? ID2ITEM[currentItem].name : '';
   try{ const i = await API.item(currentItem); if(i.latest && i.latest.low) $('#pbuy').value = fmt(i.latest.low); }catch(e){}
-  go('#positions'); setTimeout(()=>$('#pqty').focus(), 50);
+  const d = $('#paddbox'); if(d){ d._auto = true; d.open = true; }
+  go('#positions'); setTimeout(()=>{ $('#pqty').focus(); d && d.scrollIntoView({block:'start'}); }, 50);
 };
 
 // ---- estimated time to sell at a price, from recent history
@@ -1587,9 +1603,20 @@ function optBox(p, key, title, price, sub, why, a){
     ${profitHtml(p, price)}${estHtml(p, price)}<div class="m">${sub}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
+function posFold(p, a){
+  const n = left(p), adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
+  const q = a && a.quick != null ? (a.quick - tax(a.quick, p.item) - p.buy) * (n || p.qty) : null;
+  return `<div class="pos fold${attn ? ' attn' : ''}" data-id="${p.id}"><div class="pfold" data-act="fold" data-id="${p.id}">
+    ${iconImg(p.item)}<span class="pfn">${esc(p.name)}</span>
+    <span class="pfq">${fmt(n)} × ${short(p.buy)}</span>
+    <span class="pfl">${p.list ? 'listed ' + short(p.list) : '<span class="m">not listed</span>'}</span>
+    <span class="pfp ${q == null ? 'm' : cls(q)}" title="profit if you sell everything left at Quick now">${q == null ? '…' : (q > 0 ? '+' : '') + short(q)}</span>
+    ${attn ? '<span class="pfa" title="needs attention: relist advice">⏰</span>' : ''}<span class="pfc">▸</span></div></div>`;
+}
 function posCard(p, a){
+  if(!POSX.has(p.id) && sellOpen !== p.id && editOpen !== p.id) return posFold(p, a);
   const n = left(p), cost = p.buy*p.qty, be = breakEven(p.buy, p.item), now = Date.now()/1000, l = (a&&a.l)||{};
-  const head = `<div class="ph"><a href="${itemHref(p.item)}">${esc(p.name)}</a>
+  const head = `<div class="ph"><span class="pfc open" data-act="fold" data-id="${p.id}" title="fold">▾</span>${iconImg(p.item)}<a href="${itemHref(p.item)}">${esc(p.name)}</a>
     <span>${fmt(p.qty)} × ${fmt(p.buy)} = <b>${short(cost)}</b></span>
     <span class="m">bought ${since(p.t)} ago${p.note?' · '+esc(p.note):''}</span>
     ${sold(p) ? `<span class="a">${fmt(sold(p))} sold, ${fmt(n)} left · realised <b class="${cls(realised(p))}">${short(realised(p))}</b></span>` : ''}</div>`;
@@ -1640,7 +1667,19 @@ function posCard(p, a){
   return `<div class="pos${attn ? ' attn' : ''}" data-id="${p.id}">${head}${body}</div>`;
 }
 
+// item icon from the Wiki (the mapping gives the file name)
+const iconUrl = id => { const it = ID2ITEM[id]; return it && it.icon ? 'https://oldschool.runescape.wiki/images/' + encodeURIComponent(it.icon.replace(/ /g, '_')) : ''; };
+const iconImg = (id, cls = 'ico') => { const u = iconUrl(id); return u ? `<img class="${cls}" src="${u}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<span class="${cls}"></span>`; };
+// folded cards: only the ones you open are expanded (remembered on this device)
+const POSX = new Set((() => { try{ return JSON.parse(localStorage.getItem('osfsPosOpen') || '[]'); }catch(e){ return []; } })());
+const saveFold = () => { try{ localStorage.setItem('osfsPosOpen', JSON.stringify([...POSX])); }catch(e){} };
+document.addEventListener('click', e => { if(!e.target.closest('#pfoldall')) return;
+  const open = POS.pos.filter(p => !p.del && !p.done), all = open.length && open.every(p => POSX.has(p.id));
+  open.forEach(p => all ? POSX.delete(p.id) : POSX.add(p.id)); saveFold(); renderPositions(); });
 // header button: open positions + how many need attention (all, not just the current search)
+function syncAddBox(){ const d = $('#paddbox'); if(!d || d.dataset.touched) return; const want = !POS.pos.some(p => !p.del && !p.done);
+  if(d.open !== want){ d._auto = true; d.open = want; } }
+document.addEventListener('toggle', e => { const d = e.target; if(!d || d.id !== 'paddbox') return; if(d._auto){ d._auto = false; return; } d.dataset.touched = '1'; }, true);
 function updateHeaderPos(){
   const el = $('#hposn'); if(!el) return;
   const open = POS.pos.filter(p => !p.del && !p.done);
@@ -1657,8 +1696,11 @@ function renderPositions(){
     attn:(a,b)=>{ const w = p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state==='stale'||r.state==='atmarket') ? 1 : 0; }; return (w(b)-w(a)) || (b.t-a.t); }};
   const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
   const nAttn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
-  updateHeaderPos();
+  updateHeaderPos(); syncAddBox();
   $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
+  $('#ptiles').innerHTML = open.length > 1 ? open.map(p => { const a = posAna[p.item], adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
+      return `<button type="button" class="ptile${attn ? ' attn' : ''}" data-act="tile" data-id="${p.id}" title="${esc(p.name)}">${iconImg(p.item, 'tico')}<span>${fmt(left(p))}</span>${attn ? '<i>⏰</i>' : ''}</button>`; }).join('') : '';
+  $('#pfoldall').textContent = open.length && open.every(p => POSX.has(p.id)) ? 'Collapse all' : 'Expand all';
   $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
   // totals of realised profit (every sale, also partial sales of open positions)
   const all = live.flatMap(p => (p.sales||[]).map(x => ({t:x.t, net:saleNet(x,p), cost:p.buy*x.qty})));
@@ -1705,6 +1747,9 @@ document.addEventListener('click', e => {
   const act = b.dataset.act, p = POS.pos.find(x=>x.id===b.dataset.id);
   if(act==='cancel'){ sellOpen = editOpen = null; renderPositions(); return; }
   if(!p) return;
+  if(act==='fold'){ if(POSX.has(p.id)) POSX.delete(p.id); else POSX.add(p.id); if(sellOpen===p.id) sellOpen=null; if(editOpen===p.id) editOpen=null; saveFold(); renderPositions(); return; }
+  if(act==='tile'){ POSX.add(p.id); saveFold(); renderPositions(); const el = document.querySelector(`#popen .pos[data-id="${p.id}"]`);
+    if(el){ el.scrollIntoView({behavior:'smooth', block:'start'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'), 900); } return; }
   if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; p.listT = p.list ? Date.now() : null; delete customDraft[p.id]; savePos(p); }
   else if(act==='relist'){ p.list = +b.dataset.price; p.listT = Date.now(); savePos(p); }
   else if(act==='keep'){ p.listT = Date.now(); savePos(p); }

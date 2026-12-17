@@ -1213,7 +1213,7 @@ async def active():
 
 @app.get("/api/items")
 async def items():
-    return [{"id": m["id"], "name": m["name"], "limit": m.get("limit"), "members": m.get("members")}
+    return [{"id": m["id"], "name": m["name"], "limit": m.get("limit"), "members": m.get("members"), "icon": m.get("icon")}
             for m in await api.mapping()]
 
 
