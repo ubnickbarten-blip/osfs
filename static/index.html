@@ -204,6 +204,7 @@
 <nav>
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
   <a href="#active" data-tab="active">Active flips (live)</a>
+  <a href="#lowball" data-tab="lowball">Lowball (overnight)</a>
   <a href="#positions" data-tab="positions">Positions</a>
   <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
   <a href="#recurring" data-tab="recurring">Recurring</a>
@@ -284,6 +285,29 @@
     <div class="wrap half"><table id="tspikesHi"></table></div>
     <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
     <div class="wrap half"><table id="tspikesLo"></table></div>
+  </section>
+
+  <!-- LOWBALL -->
+  <section id="lowball">
+    <div class="bar">
+      <label>Search<input id="lbq" placeholder="item name" autocomplete="off"></label>
+      <label>Depth<select id="ldepth" title="how deep under the current low the bid sits">
+        <option value="best">Best per item</option>
+        <option value="30">Deep (reached ~3 in 10 nights)</option>
+        <option value="50">Medium (~half the nights)</option>
+        <option value="70">Shallow (~7 in 10 nights)</option></select></label>
+      <label>Trend<select id="ltrend"><option value="all">All</option><option value="slide">Sliding now (3-day slope down)</option><option value="falling">Falling (risk tag)</option><option value="flat">Not falling</option></select></label>
+      <label>Backtest<select id="lbt"><option value="ev">Positive on average</option><option value="any">Any (also negative)</option></select></label>
+      <label>Min fill chance %<input type="number" id="lfill" value="0" step="5" title="how often the bid filled overnight in the backtest"></label>
+      <label>Max fill chance %<input type="number" id="lfillmax" value="100" step="5" title="lower = fewer nights it buys at all (lower risk, fewer flips)"></label>
+      <label>Min price<input id="lminp" data-gp inputmode="decimal" value="0"></label>
+      <label>Members<select id="lmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Volume (trades/24h)<select id="ltier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
+      <label>Holding<select id="lheld"><option value="show">Show</option><option value="hide">Hide items I hold</option></select></label>
+      <span class="count" id="lcount"></span>
+    </div>
+    <div class="hint">Overnight lowball: a bid under the current low that sits ~8–12h. Bid = the current low × how far the price slid further within 12 hours on 3 / 5 / 7 of 10 nights (last ~2 weeks), deeper if it is sliding faster now. Often it won't buy, which is the point: when it does, you bought the overnight overshoot. Sell = the usual daily peak 1½ days out (lowered if it keeps sliding). Fill chance and result come from a walk-forward backtest every 6h without hindsight (no fill = 0, not sold in 48h = relisted at the market). Qty = your share × units that traded at/below the bid on nights it filled, max 3 buy-limit windows and your budget. Exp/night = qty × average result per attempt (never more than today's margin × how often it completed).</div>
+    <div class="wrap"><table id="tlowball"></table></div>
   </section>
 
   <!-- POSITIONS -->
@@ -398,10 +422,10 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['flips','active','positions','spikes','recurring','lookup','settings'];
+const TABS = ['flips','active','lowball','positions','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {flips:{k:'xpd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const sortState = {lowball:{k:'xpn',d:-1}, flips:{k:'xpd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
 const SORTDEF = JSON.parse(JSON.stringify(sortState));   // default sort per table, for 'Reset sort'
 
 // ---------- utils
@@ -537,7 +561,7 @@ async function loadStatus(){
     return s;
   }catch(e){ $('#status').textContent = 'backend unreachable: '+e.message; }
 }
-async function loadData(){ const d = await API.scan(); DATA = d.results||[]; DMAP.clear(); DATA.forEach(r=>DMAP.set(r.id, r)); LASTSCAN = d.scanned_at||null; renderFlips(); renderSpikes(); renderRecurring(); }
+async function loadData(){ const d = await API.scan(); DATA = d.results||[]; DMAP.clear(); DATA.forEach(r=>DMAP.set(r.id, r)); LASTSCAN = d.scanned_at||null; renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }
 async function loadEvents(){
   try{ EVENTS = await API.events(); }catch(e){ EVENTS = {items:{}}; console.warn('event log:', e); }
   renderRecurring();
@@ -672,7 +696,7 @@ const TIP = {
   v1:'Volume last hour', l1:'Average price last hour', pot:'Potential profit per 4h window: qty × margin',
 };
 // default hidden columns on desktop (change with the Columns menu; saved in this browser)
-const COLDEF = {flips:['cap','dailyEdge','hitRate','buyHours','sellHours','limit','roi','tr3d','alts','ladderPd'],
+const COLDEF = {lowball:['limit','v24','cap','roi','reach'], flips:['cap','dailyEdge','hitRate','buyHours','sellHours','limit','roi','tr3d','alts','ladderPd'],
   active:['v5','l1','cap','limit','v24'], spikes:['base','ratio','evol','stability','v24','limit'],
   recurring:['weeksHit','rec','peakHours','trend','eroi','qty','est','v24','limit','lowNow','highNow']};
 const COLPREF = (() => { try{ return JSON.parse(localStorage.getItem('osfsCols')||'{}'); }catch(e){ return {}; } })();
@@ -1029,6 +1053,66 @@ function renderActive(){
 ['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
+const LBDEPTH = {30:'deep', 50:'medium', 70:'shallow'};
+function renderLowball(){
+  const el = $('#tlowball'); if(!el) return;
+  const q=$('#lbq').value.toLowerCase(), dsel=$('#ldepth').value, trf=$('#ltrend').value, btf=$('#lbt').value,
+        fmin=num('#lfill'), fmax=$('#lfillmax').value==='' ? 100 : num('#lfillmax'), minp=parseGp($('#lminp').value)||0,
+        mem=$('#lmem').value, tier=$('#ltier').value, held=heldIds(), hideHeld=$('#lheld').value==='hide';
+  const rows = [];
+  for(const r of DATA){
+    if(r.id === 13190 || !r.lowball) continue;
+    if(q && !nameMatch(r.name, q)) continue;
+    if(!memOk(r.members, mem)) continue;
+    if(!volOk(Math.min(r.volHigh24, r.volLow24), tier)) continue;
+    if(hideHeld && held.has(r.id)) continue;
+    const slide = r.lowball[0].slide;
+    if(trf==='slide' && !(slide < 0)) continue;
+    if(trf==='falling' && !r.falling) continue;
+    if(trf==='flat' && r.falling) continue;
+    const lo = nowPx(r).lo;
+    const opts = r.lowball.map(o => {
+      const buy = ruleBuy(o.buy), sell = ruleSell(o.sell), net = sell - tax(sell, r.id) - buy;
+      if(net <= 0 || buy < minp) return null;
+      const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
+      const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
+      const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
+      const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
+      return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
+              lowThere: !!(lo && lo <= buy), fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
+    }).filter(Boolean)
+      .filter(o => (btf === 'any' || (o.bt && o.bt.ev > 0)) && (o.fillPct == null ? fmin <= 0 : (o.fillPct >= fmin && o.fillPct <= fmax)));
+    if(!opts.length) continue;
+    const c = dsel === 'best' ? opts.sort((a,b)=>((b.xpn??-1e18)-(a.xpn??-1e18)))[0] : opts.find(o => String(o.depth) === dsel);
+    if(!c) continue;
+    rows.push({...r, ...withNow(r), ...c, v24: Math.min(r.volHigh24, r.volLow24), alts: opts.filter(o => o !== c)});
+  }
+  $('#lcount').textContent = rows.length + ' items';
+  table(el, [
+    {k:'name',h:'Item',f:nameCell},
+    {k:'depth',h:'Depth',f:r=>LBDEPTH[r.depth]||r.depth},
+    {k:'slide',h:'Trend',t:'slope of the last 3 days in % per day; the bid is deeper when it slides faster now than over the last 2 weeks',
+      f:r=>`${r.slide<0?`<span class="bad">${r.slide.toFixed(1)}%/d</span>`:'<span class="m">flat/up</span>'}${r.falling?' <span class="tag risk">falling</span>':''}`},
+    ...nowCols,
+    {k:'buy',h:'Bid (overnight)',wide:1,f:r=>`<b>${fmt(r.buy)}</b> <span class="m">${r.lowThere ? '<span class="a" title="the current low is already at/below this bid: it would fill now">low is there</span>' : '−'+r.below.toFixed(1)+'% under low'}</span>`},
+    {k:'fillPct',h:'Fill chance',t:'how often this bid filled within 12h in the backtest (last ~2 weeks, a test every 6h)',
+      f:r=>r.fillPct==null?'<span class="m">?</span>':`${Math.round(r.fillPct)}% <span class="m">(${r.bt.fill}/${r.bt.n})</span>`},
+    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
+    {opt:1,k:'roi',h:'ROI',f:r=>pctf(r.roi)},
+    {k:'qty',h:'Qty',t:'how many to bid: your share × the units that traded at/below the bid on nights it filled, max 3 buy-limit windows and your budget',f:r=>fmt(r.qty)},
+    {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
+    {k:'xpn',h:'Exp/night',t:'qty × average result per attempt in the backtest (nights without a fill count as 0)',f:r=>r.xpn==null?'–':`<b class="${cls(r.xpn)}">${short(r.xpn)}</b>`},
+    {k:'btWin',h:'Backtest',wide:1,tf:r=>{const b=r.bt; return b?`<span title="filled ${b.fill}/${b.n} nights · sold ${b.win}/${b.fill} · avg ${b.ev}% · worst ${b.worst}%">${b.win}/${b.fill} sold<br><span class="${cls(b.ev)}">${b.ev>0?'+':''}${b.ev}%</span></span>`:'<span class="m">untested</span>';},
+      f:r=>{const b=r.bt; if(!b) return '<span class="m">untested</span>'; return `filled ${b.fill}/${b.n} nights · sold at target ${b.win}/${b.fill} · relisted ${b.stuck}<br><span class="${cls(b.ev)}">avg ${b.ev>0?'+':''}${b.ev}% per attempt</span> <span class="m">· worst ${b.worst}%${b.hrs!=null?' · ~'+b.hrs+'h to done':''}</span>`;}},
+    {k:'alts',h:'Other depths',wide:1,f:r=>(r.alts||[]).length ? r.alts.map(a=>`${LBDEPTH[a.depth]}: ${fmt(a.buy)} · ${a.fillPct!=null?Math.round(a.fillPct)+'%':'?'} · ${a.xpn==null?'–':short(a.xpn)}/night`).join('<br>') : '<span class="m">–</span>',
+      tf:r=>(r.alts||[]).length ? r.alts.map(a=>`${LBDEPTH[a.depth]} ${a.xpn==null?'–':short(a.xpn)}`).join('<br>') : '<span class="m">–</span>'},
+    {k:'vs60',h:'Risk',f:riskCell},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`${r.limit}?`:r.limit},
+    {opt:1,k:'v24',h:'Vol 24h',f:r=>fmt(r.v24)},
+  ], rows, 'lowball', renderLowball);
+}
+['#lbq','#ldepth','#ltrend','#lbt','#lfill','#lfillmax','#lminp','#lmem','#ltier','#lheld'].forEach(s=>{ const e=$(s); if(e) e.addEventListener('input', renderLowball); });
 function renderSpikes(){
   const q=$('#sq').value.toLowerCase(), type=$('#stype').value, mem=$('#smem').value, days=num('#sdays'),
         roi=num('#sroi'), stab=num('#sstab'), last=num('#slast'), stf=$('#sstate').value;
@@ -1888,12 +1972,12 @@ function drawChart(name, pts, hist, marks){
 function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
 $('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
-  localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderSpikes(); renderActive(); renderRecurring();
+  localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderLowball(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
 
 // ---------- remember filter values per tab (this browser) + "Reset filters"
 const FKEY = 'osfsFilters';
-const FSECS = ['flips','active','spikes','recurring'];
+const FSECS = ['flips','active','lowball','spikes','recurring'];
 const FDEF = {};
 (function(){
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
@@ -1935,11 +2019,11 @@ document.querySelectorAll('section .bar').forEach(bar => {
   res.filter(r=>r.status==='rejected').forEach(r=>console.warn('load failed:', r.reason));
   route();
   loadEvents();
-  loadLive().then(() => { renderFlips(); renderSpikes(); renderRecurring(); });
+  loadLive().then(() => { renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); });
   setInterval(async () => { if(document.hidden || !['flips','spikes','recurring'].includes(parseRoute().tab)) return;
-    await loadLive(); renderFlips(); renderSpikes(); renderRecurring(); }, 60000);
+    await loadLive(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }, 60000);
   window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
-    document.body.classList.toggle('cardview', cardView()); renderFlips(); renderSpikes(); renderRecurring(); renderPositions(); renderActive(); });
+    document.body.classList.toggle('cardview', cardView()); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); renderPositions(); renderActive(); });
   // reload scan + event log only when a newer scan exists
   setInterval(async()=>{ const s=await loadStatus(); if(s && !s.running && s.scanned_at && s.scanned_at !== LASTSCAN){ await loadData(); loadEvents(); } }, 60000);
 })();

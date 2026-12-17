@@ -534,6 +534,122 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
             "hrs": round(med([o[2] for o in wins])) if wins else None}   # typical hours to a completed flip
 
 
+# ---------------------------------------------------------------- lowball overnight offers
+LOWBALL_REACH = (0.3, 0.5, 0.7)   # the dip is reached in 30% / 50% / 70% of 12-hour windows
+LOWBALL_HOURS = 12                # the offer sits ~8-12 hours (overnight)
+
+
+def slope_pd(mids, hours=72):
+    """%/day, least-squares slope of the last `hours` hourly mids (log scale)."""
+    pts = [(i, math.log(v)) for i, v in enumerate(mids[-hours:]) if v]
+    if len(pts) < hours * 0.5:
+        return None
+    mx = statistics.fmean(p[0] for p in pts); my = statistics.fmean(p[1] for p in pts)
+    den = sum((p[0] - mx) ** 2 for p in pts)
+    return sum((p[0] - mx) * (p[1] - my) for p in pts) / den * 24 * 100 if den else None
+
+
+def drops12(h):
+    """For every hour with real selling: the lowest insta-sell within the next 12 hours relative to that hour's
+    insta-sell price (1.0 = never went lower). = how much further it slid overnight."""
+    out = []
+    for i in range(len(h) - LOWBALL_HOURS):
+        a = h[i]
+        if not a.get("avgLowPrice") or (a.get("lowPriceVolume") or 0) < 2:
+            continue
+        nxt = [x["avgLowPrice"] for x in h[i + 1:i + 1 + LOWBALL_HOURS] if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
+        if len(nxt) >= 4:
+            out.append(min(min(nxt) / a["avgLowPrice"], 1.0))
+    return out
+
+
+def lowball_prices(h, mids, level, ref_low, reaches=LOWBALL_REACH):
+    """Low overnight bids: the current insta-sell price x how far it slid within the next 12 hours on `reach` of
+    the hours in the last ~2 weeks, deeper still if it is sliding faster now than over that period.
+    Sell = the usual daily peak at the level expected 1½ days out (same as Day), i.e. the rebound to normal.
+    Returns ([(reach, buy), ...], sell, slide) or None."""
+    dr, ws24 = drops12(h), windows(h, mids, 24, 3)
+    if len(dr) < 48 or len(ws24) < 6 or not level or not ref_low:
+        return None
+    sl, base = slope_pd(mids), slope_pd(mids, len(mids))
+    extra = min(0.0, (sl or 0.0) - min(0.0, base or 0.0))           # slide now beyond what the history already contains
+    dl = max(-8.0, min(0.0, sl)) if sl is not None else 0.0
+    S = level * (1 + dl / 100 * 1.5) * pct([w[0] for w in ws24], 0.30)
+    return [(r, ref_low * pct(dr, r) * (1 + extra / 100 * 0.5)) for r in reaches], S, dl
+
+
+def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
+    """Walk-forward, no hindsight, for all depths at once: every 6 hours compute the bids/sell from only the 120h
+    before (reference = that hour's insta-sell), then: a bid fills if within 12h real trades reached it; then sold if
+    within 48h the sell was reached, else relisted at the market (mid) at the end. No fill = 0 (the point of a
+    lowball: often nothing happens). Also counts the units that traded at/below the bid on nights it filled."""
+    n = len(h)
+    kL, kH = (M["kL"], M["kH"]) if M else (1.0, 1.0)
+    res = {r: [] for r in LOWBALL_REACH}
+    units = {r: [] for r in LOWBALL_REACH}
+    for t0 in range(hist, n - LOWBALL_HOURS - sell_wait + 1, every):
+        lv = [v for v in mids[t0 - 6:t0] if v]
+        ref = next((h[i]["avgLowPrice"] for i in range(t0 - 1, t0 - 4, -1) if h[i].get("avgLowPrice")), None)
+        if not lv or not ref:
+            continue
+        pr = lowball_prices(h[t0 - hist:t0], mids[t0 - hist:t0], med(lv), ref)
+        if not pr:
+            continue
+        bids, S, _ = pr
+        for r, B in bids:
+            if B <= 0 or S - ge_tax(S, item_id) - B <= 0 or S > B * 3:
+                continue
+            hits = [i for i in range(t0, t0 + LOWBALL_HOURS) if hit_low(h[i], B, kL)]
+            if not hits:
+                res[r].append(("nofill", 0.0, None))
+                continue
+            hb = hits[0]
+            units[r].append(sum(h[i].get("lowPriceVolume") or 0 for i in hits))
+            hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait)) if hit_high(h[i], S, kH)), None)
+            if hs is not None:
+                res[r].append(("win", (S - ge_tax(S, item_id) - B) / B, hs - t0))
+            else:
+                end = min(n - 1, hb + sell_wait)
+                ex = exit_price(h, end, hb, B)
+                res[r].append(("stuck", (ex - ge_tax(ex, item_id) - B) / B, end - t0))
+    out = {}
+    for r, o in res.items():
+        if len(o) < 6:
+            continue
+        pnl = [x[1] for x in o]
+        wins = [x for x in o if x[0] == "win"]
+        out[r] = {"n": len(o), "fill": sum(x[0] != "nofill" for x in o), "win": len(wins),
+                  "stuck": sum(x[0] == "stuck" for x in o), "ev": round(statistics.fmean(pnl) * 100, 2),
+                  "worst": round(min(pnl) * 100, 2), "hrs": round(med([x[2] for x in wins])) if wins else None,
+                  "units": round(med(units[r]), 1) if units[r] else 0}
+    return out
+
+
+def lowball(h, mids, cm, item_id, level, live_low, M=None):
+    """Overnight lowball offers at 3 depths (see lowball_prices). Only bids below the current low count."""
+    pr = lowball_prices(h, mids, level, live_low)
+    if not pr:
+        return None
+    bids, S, dl = pr
+    S = round(S)
+    try:
+        bts = lowball_backtest(h, mids, item_id, M)
+    except Exception:
+        bts = {}
+    out = []
+    for r, B in bids:
+        B = round(B)
+        if B <= 0 or (live_low and B >= live_low) or S > B * 3:
+            continue
+        net = S - ge_tax(S, item_id) - B
+        if net <= 0:
+            continue
+        out.append({"reach": round(r * 100), "buy": B, "sell": S, "net": net, "roi": round(net / B * 100, 2),
+                    "below": round((live_low - B) / live_low * 100, 2) if live_low else None,
+                    "slide": round(dl, 2), "bt": bts.get(r)})
+    return out or None
+
+
 def daily_edge(h, item_id):
     """Per local calendar day: 15th pct low -> 85th pct high, after tax. Median edge + hit rate >= 1.5%."""
     days = {}
@@ -792,6 +908,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low, M, drift, falling),   # fast: tighter prices, reached within 24h on ~90% of days
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M, drift, falling),   # hold 2-3 days: fills within 72h ~60% of the time
         "ladder": ladder(h, mids, cm, level, low, iid, M, drift),
+        "lowball": lowball(h, mids, cm, iid, level, low, M),
         "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,

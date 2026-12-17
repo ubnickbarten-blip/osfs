@@ -194,6 +194,19 @@ fetches each item's 5-minute series (~30h) and uses it for:
 
 The buy/sell prices themselves are unchanged (they still come from 15 days of daily windows applied to today's level).
 
+## Lowball (overnight)
+
+A bid under the current low that sits ~8–12h (overnight), meant to often NOT fill: when it does, you caught the
+overnight overshoot. Per item, three depths:
+- **Bid** = the current low × how far the price slid further within the next 12 hours on 3 / 5 / 7 of 10 hours
+  in the last ~2 weeks (deep / medium / shallow), deeper still if the 3-day slope is steeper now than over that period.
+- **Sell** = the usual daily peak 1½ days out, lowered for an ongoing slide (the rebound to normal).
+- **Fill chance / result**: walk-forward backtest every 6h without hindsight. No fill = 0; filled but not sold
+  within 48h = relisted at the market (mid).
+- **Qty** = your share × the units that traded at/below the bid on nights it filled, max 3 buy-limit windows and
+  your budget. **Exp/night** = qty × average result per attempt (capped at today's margin × completion rate).
+Filters: depth, trend (sliding / falling / not falling), backtest, min/max fill chance (low max = buys rarely).
+
 ## Header search
 
 The search box in the header jumps to an item's chart and empties itself, so you can type the next item straight
