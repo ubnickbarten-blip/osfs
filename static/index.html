@@ -13,6 +13,7 @@
   body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
   header{display:flex;align-items:center;gap:16px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
   header h1{font-size:16px;margin:0;color:var(--acc)}
+  .gsearch{flex:0 1 300px;min-width:180px} .gsearch input{width:100%} .gsearch .isearch{width:100%}
   #status{color:var(--mut);flex:1}
   nav{display:flex;gap:4px;padding:8px 16px 0;background:var(--panel);flex-wrap:wrap}
   nav a{color:var(--mut);padding:8px 14px;border-bottom:2px solid transparent;font-size:13px;text-decoration:none}
@@ -187,12 +188,14 @@
     .card{padding:8px}.card .v{font-size:14px}
     #chartBox{height:320px;padding:6px}
     #lq{width:100% !important}
+    .gsearch{flex:1 1 100%;order:2}
   }
 </style>
 </head>
 <body>
 <header>
   <h1>OSFS <span class="m" style="font-size:12px;font-weight:400">OSRS GE Flip Scanner</span></h1>
+  <div class="gsearch"><input id="gq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="🔍 Item… (e.g. zcb, inq mace)" title="Jump to an item's chart; the box empties after you pick one"></div>
   <span id="status">loading…</span>
   <button class="btn sec" id="btnReload">Reload data</button>
   <button class="btn" id="btnRescan">Rescan now</button>
@@ -339,8 +342,8 @@
       <label>Item<input id="lq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:280px"></label>
       <datalist id="itemlist"></datalist>
       <label>Data<select id="lstep">
-        <option value="5m">5 min (≈30 h)</option>
-        <option value="1h" selected>1 hour (≈15 d)</option>
+        <option value="5m" selected>5 min (≈30 h)</option>
+        <option value="1h">1 hour (≈15 d)</option>
         <option value="6h">6 hours (≈90 d)</option>
         <option value="24h">24 hours (≈1 y)</option>
         <option value="hist">GE guide price history (all)</option></select></label>
@@ -1753,6 +1756,8 @@ function eventMarkers(id){
 function lookupFromControls(){ const id = resolveItem($('#lq').value); if(id){ $('#lq').value = ID2ITEM[id].name; go(itemHref(id)); } }
 $('#lgo').onclick = lookupFromControls;
 $('#lq').addEventListener('change', lookupFromControls);
+// header search: jump to the item, then empty the box so the next search starts clean
+$('#gq').addEventListener('change', () => { const g = $('#gq'), id = resolveItem(g.value); if(!id) return; g.value = ''; g.blur(); go(itemHref(id)); });
 $('#lstep').addEventListener('change', lookupFromControls);
 $('#lrange').addEventListener('change', lookupFromControls);
 

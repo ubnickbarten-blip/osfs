@@ -237,7 +237,7 @@ def windows(h, mids, length, step):
     return out
 
 
-def band(h, mids, cm, length, step, reach, item_id, level, live_low):
+def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None):
     """Buy/sell for an offer that sits for `length` hours: the dip and the peak that were reached within such a
     window in `reach` (e.g. 70%) of the windows of the last ~15 days, relative to that window's own price
     level, applied to today's level. Volumes: traded per day in hours at/below the buy, at/above the sell."""
@@ -257,15 +257,100 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low):
     days = len(h) / 24
     vb = sum(x.get("lowPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgLowPrice") and x["avgLowPrice"] / c <= qb) / days
     vs = sum(x.get("highPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgHighPrice") and x["avgHighPrice"] / c >= qs) / days
+    # real volumes of the last 24h at these prices (5-minute data) replace the hourly estimate when available:
+    # hourly averages hide most trades at the extremes (Zaryte crossbow: 0.5/day vs 9.9/day really at the sell)
+    hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
+    vb, vs = blend_vol(vb, m5_vol(M, hc, qb=qb)), blend_vol(vs, m5_vol(M, hc, qs=qs))
     net = sell - ge_tax(sell, item_id) - buy
     res = {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "reach": round(reach * 100)}
     if net > 0:
         try:
-            res["bt"] = backtest(h, mids, length, step, reach, *BT_WAIT[length], item_id)
+            res["bt"] = backtest(h, mids, length, step, reach, *BT_WAIT[length], item_id, M=M)
         except Exception:
             res["bt"] = None
     return res
+
+
+def m5_model(m5, h):
+    """What hourly averages hide. From the item's 5-minute data (last ~30h):
+      - kL/kH: how far the real lowest insta-sell / highest insta-buy inside an hour typically go beyond that
+        hour's average (median over the hours both series cover). Used so the backtest sees real fills.
+      - lows/highs: every 5-minute slot of the last 24h as (price, units), for volumes at today's real prices."""
+    if not m5:
+        return None
+    hourly = {x["timestamp"] // 3600: x for x in h}
+    by_h = {}
+    for x in m5:
+        by_h.setdefault(x["timestamp"] // 3600, []).append(x)
+    rl, rh = [], []
+    for hr, xs in by_h.items():
+        a = hourly.get(hr)
+        if not a or len(xs) < 2:
+            continue
+        lo = [x["avgLowPrice"] for x in xs if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 1]
+        hi = [x["avgHighPrice"] for x in xs if x.get("avgHighPrice") and (x.get("highPriceVolume") or 0) >= 1]
+        if lo and a.get("avgLowPrice") and (a.get("lowPriceVolume") or 0) >= 2:
+            r = min(lo) / a["avgLowPrice"]
+            if 0.8 < r <= 1.0:
+                rl.append(r)
+        if hi and a.get("avgHighPrice") and (a.get("highPriceVolume") or 0) >= 2:
+            r = max(hi) / a["avgHighPrice"]
+            if 1.0 <= r < 1.25:
+                rh.append(r)
+    span = (max(x["timestamp"] for x in m5) - min(x["timestamp"] for x in m5) + 300) / 86400
+    return {"kL": max(0.9, med(rl)) if len(rl) >= 4 else 1.0,
+            "kH": min(1.1, med(rh)) if len(rh) >= 4 else 1.0,
+            "span": span,
+            "lows": [(x["timestamp"] // 3600, x["avgLowPrice"], x.get("lowPriceVolume") or 0) for x in m5 if x.get("avgLowPrice")],
+            "highs": [(x["timestamp"] // 3600, x["avgHighPrice"], x.get("highPriceVolume") or 0) for x in m5 if x.get("avgHighPrice")]}
+
+
+def m5_vol(M, hc, qb=None, qs=None):
+    """Units per day that really traded in the 5-minute data (~30h) at/below the buy or at/above the sell, measured
+    relative to each hour's own level (hc: hour -> centered mid), the same way the prices are set, so one day that
+    sat higher or lower doesn't zero it out. None when there is too little 5-minute coverage."""
+    if not M or M["span"] < 0.5:
+        return None
+    if qb is not None:
+        return sum(v for hr, p, v in M["lows"] if hc.get(hr) and qb * 0.8 <= p / hc[hr] <= qb) / M["span"]
+    return sum(v for hr, p, v in M["highs"] if hc.get(hr) and qs <= p / hc[hr] <= qs * 1.25) / M["span"]
+
+
+def blend_vol(hourly, five):
+    """Hourly averages undercount trades at the extremes; the 5-minute data is exact but covers only ~30h.
+    Use the average of both (the 5-minute figure alone if the hourly one has nothing)."""
+    if five is None:
+        return hourly
+    return (hourly + five) / 2 if hourly else five
+
+
+def hit_low(x, B, kL):
+    """Did this hour trade at/below B? Hourly average stretched by the item's intra-hour factor; a single trade
+    counts only near the price (a 1 gp junk dump is not a fill)."""
+    p, v = x.get("avgLowPrice"), x.get("lowPriceVolume") or 0
+    if not p or v < 1:
+        return False
+    return p * kL <= B if v >= 2 else B * 0.8 <= p <= B
+
+
+def hit_high(x, S, kH):
+    p, v = x.get("avgHighPrice"), x.get("highPriceVolume") or 0
+    if not p or v < 1:
+        return False
+    return p * kH >= S if v >= 2 else S <= p <= S * 1.25
+
+
+def exit_price(h, end, start, fallback):
+    """Stuck after the sell wait: relist at the market (between insta-sell and insta-buy, like the Quick option),
+    instead of dumping at the insta-sell price."""
+    for i in range(end, start, -1):
+        x = h[i]
+        if x.get("avgLowPrice") and x.get("avgHighPrice"):
+            return (x["avgLowPrice"] + x["avgHighPrice"]) / 2
+        if x.get("avgLowPrice"):
+            return x["avgLowPrice"]
+    return fallback
 
 
 BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h after; hold: 48h / 96h
@@ -274,7 +359,7 @@ BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h 
 LADDER_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def ladder(h, mids, cm, level, live_low, item_id=None):
+def ladder(h, mids, cm, level, live_low, item_id=None, M=None):
     """Price ladder for a day flip: for each step, the buy price that is reached within 24h on that share of days
     (50% = deep bid ... 95% = tight bid) with the volume traded per day at or below it, and the same for the sell
     side (price reached on that share of days, volume traded at or above it). Higher bid = more volume = more fills."""
@@ -289,22 +374,24 @@ def ladder(h, mids, cm, level, live_low, item_id=None):
     highs = [(x["avgHighPrice"] / c, x.get("highPriceVolume") or 0) for x, c in zip(h, cm)
              if c and x.get("avgHighPrice") and (x.get("highPriceVolume") or 0) >= 2]
     b, s = [], []
+    hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
     for r in LADDER_STEPS:
         qb, qs = pct([w[1] for w in ws], r), pct([w[0] for w in ws], 1 - r)
         bp, sp = round(level * qb), round(level * qs)
         if live_low and bp >= live_low:
             bp = live_low
-        b.append([round(r * 100), bp, round(sum(v for q, v in lows if q <= qb) / days, 1)])
-        s.append([round(r * 100), sp, round(sum(v for q, v in highs if q >= qs) / days, 1)])
+        b.append([round(r * 100), bp, round(blend_vol(sum(v for q, v in lows if q <= qb) / days, m5_vol(M, hc, qb=qb)), 1)])
+        s.append([round(r * 100), sp, round(blend_vol(sum(v for q, v in highs if q >= qs) / days, m5_vol(M, hc, qs=qs)), 1)])
     out = {"b": b, "s": s}
     try:
-        out["bt"] = backtest_grid(h, mids, item_id)
+        out["bt"] = backtest_grid(h, mids, item_id, M=M)
     except Exception:
         out["bt"] = None
     return out
 
 
-def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=48):
+def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=48, M=None):
+    kL, kH = (M["kL"], M["kH"]) if M else (1.0, 1.0)
     """Walk-forward backtest of every ladder combination (buy step i x sell step j), same rules as backtest():
     levels from only the `hist` hours before each start, buy within 24h, sell within 48h after, else dumped.
     Returns per pair: average result per attempt (% of buy), worst attempt, times sold at target; and per
@@ -323,21 +410,19 @@ def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=4
         B = [level * pct([w[1] for w in ws], r) for r in LADDER_STEPS]
         S = [level * pct([w[0] for w in ws], 1 - r) for r in LADDER_STEPS]
         for i, b in enumerate(B):
-            hb = next((t for t in range(t0, t0 + buy_wait) if h[t].get("avgLowPrice") and h[t]["avgLowPrice"] <= b
-                       and (h[t].get("lowPriceVolume") or 0) >= 2), None)
+            hb = next((t for t in range(t0, t0 + buy_wait) if hit_low(h[t], b, kL)), None)
             if hb is None:
                 for j in range(k):
                     pnl[i][j].append(0.0)
                 continue
             fills[i] += 1
             end = min(n - 1, hb + sell_wait)
-            ex = next((h[t]["avgLowPrice"] for t in range(end, hb, -1) if h[t].get("avgLowPrice")), None) or b
+            ex = exit_price(h, end, hb, b)
             for j, sp in enumerate(S):
                 if sp <= b or sp > b * 3:
                     pnl[i][j].append(0.0)
                     continue
-                hs = next((t for t in range(hb + 1, min(n, hb + 1 + sell_wait)) if h[t].get("avgHighPrice")
-                           and h[t]["avgHighPrice"] >= sp and (h[t].get("highPriceVolume") or 0) >= 2), None)
+                hs = next((t for t in range(hb + 1, min(n, hb + 1 + sell_wait)) if hit_high(h[t], sp, kH)), None)
                 if hs is not None:
                     wins[i][j] += 1
                     pnl[i][j].append((sp - ge_tax(sp, item_id) - b) / b)
@@ -350,15 +435,17 @@ def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=4
             "worst": [[round(min(c) * 100, 1) for c in row] for row in pnl]}
 
 
-def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12):
+def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=120, every=12, M=None):
     """Walk-forward test of the strategy on the last ~2 weeks, without hindsight: at each start hour t0, compute
     buy/sell from ONLY the `hist` hours before t0 (same method as band()), then replay what happened:
       - buy fills if within `buy_wait` hours an hour traded at/below the buy (hourly avg insta-sell <= buy, >= 2 trades)
       - then sell fills if within `sell_wait` hours an hour traded at/above the sell (avg insta-buy >= sell, >= 2 trades)
-      - not sold in time = stuck: dumped at the insta-sell price at the end (counted as the result)
+      - not sold in time = stuck: relisted at the market at the end (mid of insta-sell and insta-buy)
+      - fills use the real intra-hour extremes: the hourly average stretched by the item's 5-minute factor
       - buy never filled = no trade (0)
     Results are % of the buy price, so they compare with today's prices."""
     n = len(h)
+    kL, kH = (M["kL"], M["kH"]) if M else (1.0, 1.0)
     out = []
     for t0 in range(hist, n - buy_wait - sell_wait + 1, every):
         ws = windows(h[t0 - hist:t0], mids[t0 - hist:t0], length, step)
@@ -371,18 +458,16 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
         if B <= 0 or S > B * 3 or S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
         # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour
-        hb = next((i for i in range(t0, t0 + buy_wait) if h[i].get("avgLowPrice") and h[i]["avgLowPrice"] <= B
-                   and (h[i].get("lowPriceVolume") or 0) >= 2), None)
+        hb = next((i for i in range(t0, t0 + buy_wait) if hit_low(h[i], B, kL)), None)
         if hb is None:
             out.append(("nofill", 0.0, None))
             continue
-        hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait))
-                   if h[i].get("avgHighPrice") and h[i]["avgHighPrice"] >= S and (h[i].get("highPriceVolume") or 0) >= 2), None)
+        hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait)) if hit_high(h[i], S, kH)), None)
         if hs is not None:
             out.append(("win", (S - ge_tax(S, item_id) - B) / B, hs - t0))
         else:
             end = min(n - 1, hb + sell_wait)
-            ex = next((h[i]["avgLowPrice"] for i in range(end, hb, -1) if h[i].get("avgLowPrice")), None) or B
+            ex = exit_price(h, end, hb, B)
             out.append(("stuck", (ex - ge_tax(ex, item_id) - B) / B, end - t0))
     if len(out) < 4:
         return None
@@ -568,7 +653,7 @@ def log_dump():
     return json.dumps(LOG, separators=(",", ":"))
 
 
-def analyse(meta, live, d24, h, lt=None, ltv=None):
+def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     if len(h) < 120:
         return None
     iid = meta["id"]
@@ -581,6 +666,10 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
     now = time.time()
     cm = centered_mids(mids)
     level = current_level(mids, live)
+    try:
+        M = m5_model(m5, h)
+    except Exception:
+        M = None
 
     # daily-median stability over the window (how much the level itself moves)
     dm = []
@@ -599,6 +688,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
     m_first2, m_last2 = mean_range(0, 48), mean_range(n - 48, n)
     tr3d = round((m_last3 / m_prev3 - 1) * 100, 1) if m_last3 and m_prev3 else None
     trwin = round((m_last2 / m_first2 - 1) * 100, 1) if m_last2 and m_first2 else None
+    m_l24, m_p24 = mean_range(n - 24, n), mean_range(n - 48, n - 24)
+    tr24 = round((m_l24 / m_p24 - 1) * 100, 1) if m_l24 and m_p24 else None   # last 24h vs the 24h before
 
     edge, hit = daily_edge(h, iid)
     buy_h, sell_h = hour_pattern(h)
@@ -614,7 +705,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
         risk.append("above normal")
     if trwin is not None and trwin >= max(8, 2.5 * dev):
         risk.append("rally")
-    if (tr3d is not None and tr3d <= -max(4, 1.5 * dev)) or (trwin is not None and trwin <= -max(10, 2.5 * dev)):
+    if ((tr3d is not None and tr3d <= -max(4, 1.5 * dev)) or (trwin is not None and trwin <= -max(10, 2.5 * dev))
+            or (tr24 is not None and tr24 <= -max(3, 1.0 * dev))):
         risk.append("falling")
 
     state = "normal"
@@ -633,10 +725,11 @@ def analyse(meta, live, d24, h, lt=None, ltv=None):
         "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
         "level": round(level) if level else None,
-        "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low),    # day / overnight: fills within 24h on ~70% of days
-        "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low),   # fast: tighter prices, reached within 24h on ~90% of days
-        "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low),   # hold 2-3 days: fills within 72h ~60% of the time
-        "ladder": ladder(h, mids, cm, level, low, iid),
+        "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low, M),    # day / overnight: fills within 24h on ~70% of days
+        "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low, M),   # fast: tighter prices, reached within 24h on ~90% of days
+        "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M),   # hold 2-3 days: fills within 72h ~60% of the time
+        "ladder": ladder(h, mids, cm, level, low, iid, M),
+        "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
@@ -713,12 +806,16 @@ async def run_scan():
 
         series = await asyncio.gather(*[api.timeseries(c[0]["id"], "1h") for c in pool],
                                       return_exceptions=True)
+        # 5-minute data (~30h): real intra-hour extremes and real volumes of the last 24h (see m5_model)
+        series5 = await asyncio.gather(*[api.timeseries(c[0]["id"], "5m") for c in pool],
+                                       return_exceptions=True)
         results = []
-        for c, s in zip(pool, series):
+        for c, s, s5 in zip(pool, series, series5):
             if isinstance(s, Exception) or not s:
                 continue
             try:
-                r = analyse(c[0], c[1], c[2], s, rec_of(c).get("lt"), rec_of(c).get("ltv"))
+                r = analyse(c[0], c[1], c[2], s, rec_of(c).get("lt"), rec_of(c).get("ltv"),
+                            None if isinstance(s5, Exception) else s5)
             except Exception:  # one odd item must not kill the scan
                 r = None
             if r:

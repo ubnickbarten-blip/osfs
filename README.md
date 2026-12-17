@@ -170,6 +170,26 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   typical gap, so it is a rough expectation, not a promise. Depth and bid come from hourly events when
   there are at least 3; otherwise from 6 h averages (marked "6h"), which understate the real depth.
 
+## 5-minute data: real fills instead of hourly averages
+
+Hourly averages hide most trades at the extremes. Zaryte crossbow, Dec 2026: 9.9 sold per day at or above the
+day sell price in the 5-minute data, versus 0.5 per day according to the hourly averages. So the scan also
+fetches each item's 5-minute series (~30h) and uses it for:
+- **Volumes / Fills per day:** units that really traded at/below the buy and at/above the sell, measured relative
+  to each hour's own level (like the prices), averaged with the 15-day hourly estimate.
+- **Backtest fills:** the item's typical intra-hour reach (lowest trade vs the hourly average, highest vs the
+  hourly average) is applied to the 15 days of hourly data, so a buy/sell counts as filled when real trades reached it.
+- **Stuck in the backtest** = relisted at the market (mid of insta-sell and insta-buy, like the Quick option) after
+  the sell wait, instead of dumped at the insta-sell price.
+- **Risk "falling"** now also checks the last 24h against the 24h before.
+
+The buy/sell prices themselves are unchanged (they still come from 15 days of daily windows applied to today's level).
+
+## Header search
+
+The search box in the header jumps to an item's chart and empties itself, so you can type the next item straight
+away. Charts open on 5-minute data (~30h) by default.
+
 ## Filters
 
 - **Volume (trades/24h)** on Flips, Active flips, Spikes & dumps and Recurring: *Low* (< 1,000, e.g. Inquisitor's
