@@ -815,7 +815,9 @@ function ladderSteps(r){
     const net = y.price - tax(y.price, r.id) - x.price, q = Math.min(x.qty, y.qty);
     if(net <= 0 || q <= 0) return;
     if(G && G.fill[i] < 3) return;                          // too few test fills to trust
-    const ev = G ? Math.round(smooth[i][j]*100)/100 : null, xpd = ev != null ? q * ev / 100 * x.price : null;
+    // never more than TODAY's margin x how often the flip completed (the backtest scored past suggestions, whose margins could be bigger)
+    const evCap = G && G.n ? net / x.price * 100 * G.win[i][j] / G.n : null;
+    const ev = G ? Math.round(Math.min(smooth[i][j], evCap)*100)/100 : null, xpd = ev != null ? q * ev / 100 * x.price : null;
     const score = G ? xpd : net*q;
     if(!best || score > best.score) best = {buy:x, sell:y, i, j, net, q, pd: net*q, xpd, score,
       bt: G ? {n: G.n, fill: G.fill[i], win: G.win[i][j], stuck: G.fill[i]-G.win[i][j], ev, worst: G.worst[i][j]} : null};
@@ -875,7 +877,9 @@ function flipCalc(r, m){
   const rawF = Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy);   // expected fills per day
   const fills = rawF >= 0.5 ? Math.max(1, Math.round(rawF)) : 0;                  // slow, pricey items: one offer still has a fair chance
   // backtest: average result per attempt (% of buy, incl. no-fill = 0 and stuck = dumped) -> expected gp
-  const bt = m.bt || null, evGp = bt ? bt.ev / 100 * buy : null;
+  // expected gp per attempt: the backtest average, but never more than today's margin x how often the flip completed
+  // (the backtest scores past suggestions, whose margins could be bigger: Bowfa +1.08% vs a 0.16% margin today)
+  const bt = m.bt || null, evGp = bt ? Math.min(bt.ev / 100 * buy, bt.n ? net * bt.win / bt.n : Infinity) : null;
   const buyCap = qtyOf(Math.min(lim, S.share/100*m.vB, S.budget/buy));   // what you'd BUY per day if you list more
   return {buy, sell, net, roi: net/buy*100, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp,
           xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
@@ -1249,7 +1253,8 @@ function windowPeaks(H, mids, len, step){
   return out;
 }
 // same trend test as the scan (app.py trend/drift_of/is_falling): absolute %/day, not scaled to the item's swing
-function trendOf(mids){
+function trendOf(mids, ltv){
+  const dv = ltv ?? 4;
   const xs = mids.slice(-168), days = [];
   for(let i = xs.length - 168; i < xs.length; i += 24){ if(i < 0) continue; const w = xs.slice(i, i+24).filter(Boolean); if(w.length) days.push(median(w)); }
   let d7 = null, downs = null, d3 = null;
@@ -1259,7 +1264,7 @@ function trendOf(mids){
   if(pts.length >= 36){ const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
     const den = pts.reduce((a,p)=>a+(p[0]-mx)**2,0); if(den) d3 = pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/den*24*100; }
   const drift = (d3!=null && d7!=null && d3 < 0 && d7 < 0) ? Math.max(-5, (d3+d7)/2) : 0;
-  const falling = (d7!=null && downs!=null && d7 <= -0.3 && downs >= 4) || (d3!=null && d7!=null && d3 <= -0.8 && d7 < 0);
+  const falling = (d7!=null && downs!=null && d7 <= -Math.max(0.3, dv/8) && downs >= 4) || (d3!=null && d7!=null && d3 <= -Math.max(0.8, dv/3) && d7 < -Math.max(0.15, dv/20));
   return {d3, d7, downs, drift, falling};
 }
 function levels(H, l){
@@ -1335,7 +1340,8 @@ async function analysePos(item){
   // Day = a price reached within 24h on ~70% of days; Hold = reached within 72h ~60% of the time (same as Flips)
   const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
   // falling item: each target is for the level expected by the time it sells (Fast ~½ day, Day ~1 day, Hold ~2½ days)
-  const tr = trendOf(mids), lv = t => level ? level * (1 + tr.drift/100 * t) : null;
+  const scr = DATA.find(d=>d.id===item), tr = trendOf(mids, scr && scr.ltv); if(scr && scr.falling) tr.falling = true;
+  const lv = t => level ? level * (1 + tr.drift/100 * t) : null;
   let day = level && p24.length >= 6 ? lv(1) * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? lv(2.5) * quant(p72, 0.40) : null;
   let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
   if(quick!=null){ fast = fast!=null ? Math.max(fast, quick) : quick; }

@@ -270,9 +270,12 @@ def drift_of(mids):
     return max(-5.0, (d3 + d7) / 2)
 
 
-def is_falling(d3, d7, downs):
-    return bool((d7 is not None and downs is not None and d7 <= -0.3 and downs >= 4)
-                or (d3 is not None and d7 is not None and d3 <= -0.8 and d7 < 0))
+def is_falling(d3, d7, downs, ltv=None):
+    """Absolute floors (0.3%/day over a week, 0.8%/day over 3 days); very swingy cheap items (ltv = their normal
+    deviation in %) need a proportionally bigger slope, so noise isn't read as a trend."""
+    dv = ltv if ltv is not None else 4.0
+    return bool((d7 is not None and downs is not None and d7 <= -max(0.3, dv / 8) and downs >= 4)
+                or (d3 is not None and d7 is not None and d3 <= -max(0.8, dv / 3) and d7 < -max(0.15, dv / 20)))
 
 
 # how long until the buy / the sell typically happens (days), per offer length; a falling level keeps falling meanwhile
@@ -743,7 +746,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     tr24 = round((m_l24 / m_p24 - 1) * 100, 1) if m_l24 and m_p24 else None   # last 24h vs the 24h before
 
     d3, d7, downs = trend(mids)
-    falling = is_falling(d3, d7, downs)
+    falling = is_falling(d3, d7, downs, ltv)
     drift = drift_of(mids)
     vs60_ = (level / lt - 1) * 100 if level and lt else None
     # below its 60-day normal AND still going down over the last week = an ongoing slide (Bow of Faerdhinen Dec 2026)
