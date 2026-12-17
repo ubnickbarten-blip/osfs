@@ -48,7 +48,9 @@
   .wrap.half{max-height:calc(50vh - 120px);min-height:120px;margin-bottom:6px}
   h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
   .ftoggle{display:none}
-  .gpv{font-size:11px;min-height:13px}
+  .gpv{font-size:11px;min-height:14px;line-height:14px;display:block}
+  a.hpos{display:inline-block;white-space:nowrap;text-decoration:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:6px 12px;border-radius:4px;font-weight:600;font-size:13px} a.hpos:hover{border-color:var(--acc)}
+  @media (max-width:760px){ .hpos{order:1} }
   .isearch{position:relative}
   .ilist{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--panel2);border:1px solid var(--line);border-radius:6px;margin-top:2px;max-height:320px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.45)}
   .ilist div{padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--line);color:var(--txt);font-size:13px;display:flex;justify-content:space-between;gap:8px}
@@ -200,6 +202,7 @@
 <body>
 <header>
   <h1>OSFS <span class="m" style="font-size:12px;font-weight:400">OSRS GE Flip Scanner</span></h1>
+  <a class="btn sec hpos" id="hpos" href="#positions" title="your positions">📋 My positions <span id="hposn"></span></a>
   <div class="gsearch"><input id="gq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="🔍 Item… (e.g. zcb, inq mace)" title="Jump to an item's chart; the box empties after you pick one"></div>
   <span id="status">loading…</span>
   <button class="btn sec" id="btnReload">Reload data</button>
@@ -1282,6 +1285,17 @@ function applySfx(b){
   i.dispatchEvent(new Event('input', {bubbles:true})); i.focus({preventScroll:true});
   try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){}
 }
+// reserve the preview line under every gp field up front (empty), so the form doesn't jump when the
+// "= 294,100,000" appears on the first keystroke; also for fields added later (position cards)
+function prepGpv(root){
+  (root || document).querySelectorAll('input[data-gp]').forEach(i => {
+    if(i.parentElement.querySelector('.gpv')) return;
+    const pv = document.createElement('span'); pv.className = 'gpv'; const sx = i.parentElement.querySelector('.sfx'); (sx || i).after(pv);
+  });
+}
+new MutationObserver(() => prepGpv()).observe(document.body, {childList:true, subtree:true});
+setTimeout(() => { try{ updateHeaderPos(); }catch(e){} }, 0);
+document.addEventListener("DOMContentLoaded", () => prepGpv()); prepGpv();
 // live preview "= 294,100,000" under every gp field
 document.addEventListener('input', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
@@ -1308,6 +1322,7 @@ const dtLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset()
 const since = ms => dur((Date.now()-ms)/3600e3);
 
 function savePos(touched){
+  setTimeout(updateHeaderPos, 0);
   if(touched) touched.upd = Date.now();
   localStorage.setItem(POSKEY, JSON.stringify(POS));
   renderPositions();
@@ -1625,6 +1640,13 @@ function posCard(p, a){
   return `<div class="pos${attn ? ' attn' : ''}" data-id="${p.id}">${head}${body}</div>`;
 }
 
+// header button: open positions + how many need attention (all, not just the current search)
+function updateHeaderPos(){
+  const el = $('#hposn'); if(!el) return;
+  const open = POS.pos.filter(p => !p.del && !p.done);
+  const attn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
+  el.innerHTML = open.length ? `(${open.length}${attn ? ` · <span style="color:#ff8a3d">${attn}⏰</span>` : ''})` : '';
+}
 function renderPositions(){
   if(!$('#popen')) return;
   const live = POS.pos.filter(p=>!p.del), pq = $('#posq').value.toLowerCase(), ps = $('#poss').value;
@@ -1635,6 +1657,7 @@ function renderPositions(){
     attn:(a,b)=>{ const w = p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state==='stale'||r.state==='atmarket') ? 1 : 0; }; return (w(b)-w(a)) || (b.t-a.t); }};
   const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
   const nAttn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
+  updateHeaderPos();
   $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
   $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
   // totals of realised profit (every sale, also partial sales of open positions)
