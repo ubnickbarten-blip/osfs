@@ -293,9 +293,9 @@
       <label>Search<input id="lbq" placeholder="item name" autocomplete="off"></label>
       <label>Depth<select id="ldepth" title="how deep under the current low the bid sits">
         <option value="best">Best per item</option>
-        <option value="30">Deep (reached ~3 in 10 nights)</option>
-        <option value="50">Medium (~half the nights)</option>
-        <option value="70">Shallow (~7 in 10 nights)</option></select></label>
+        <option value="30">Deep (lowest bid)</option>
+        <option value="50">Medium</option>
+        <option value="70">Shallow (closest to the low)</option></select></label>
       <label>Trend<select id="ltrend"><option value="all">All</option><option value="slide">Sliding now (3-day slope down)</option><option value="falling">Falling (risk tag)</option><option value="flat">Not falling</option></select></label>
       <label>Backtest<select id="lbt"><option value="ev">Positive on average</option><option value="any">Any (also negative)</option></select></label>
       <label>Min fill chance %<input type="number" id="lfill" value="0" step="5" title="how often the bid filled overnight in the backtest"></label>
@@ -306,7 +306,7 @@
       <label>Holding<select id="lheld"><option value="show">Show</option><option value="hide">Hide items I hold</option></select></label>
       <span class="count" id="lcount"></span>
     </div>
-    <div class="hint">Overnight lowball: a bid under the current low that sits ~8–12h. Bid = the current low × how far the price slid further within 12 hours on 3 / 5 / 7 of 10 nights (last ~2 weeks), deeper if it is sliding faster now. Often it won't buy, which is the point: when it does, you bought the overnight overshoot. Sell = the usual daily peak 1½ days out (lowered if it keeps sliding). Fill chance and result come from a walk-forward backtest every 6h without hindsight (no fill = 0, not sold in 48h = relisted at the market). Qty = your share × units that traded at/below the bid on nights it filled, max 3 buy-limit windows and your budget. Exp/night = qty × average result per attempt (never more than today's margin × how often it completed).</div>
+    <div class="hint">Overnight lowball: a bid under the current low that sits ~8–12h. Bid = the current low × how far the price slid further within 12 hours (deep / medium / shallow = how far it got on 3 / 5 / 7 of 10 hourly starts, last ~2 weeks; real trades dip further inside an hour, so the actual Fill chance column is higher — go by that), deeper if it is sliding faster now. Often it won't buy, which is the point: when it does, you bought the overnight overshoot. Sell = the usual daily peak 1½ days out (lowered if it keeps sliding). Fill chance and result come from a walk-forward backtest every 6h without hindsight (no fill = 0, not sold in 48h = relisted at the market). Qty = your share × units that traded at/below the bid on nights it filled, max 3 buy-limit windows and your budget. Exp/night = qty × average result per attempt (never more than today's margin × how often it completed).</div>
     <div class="wrap"><table id="tlowball"></table></div>
   </section>
 
