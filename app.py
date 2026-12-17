@@ -261,15 +261,26 @@ def trend(mids):
     return d3, d7, downs
 
 
+def day_change(mids):
+    """%/day: average of the last 24 hours vs the 24 hours before. A full daily up-and-down cancels out, so an item
+    that just swings between the same values every day reads ~0 (a straight-line fit over 24h would follow the
+    phase of the swing: Dragon warhammer read -3.2%/day while flat vs the day before)."""
+    a = [v for v in mids[-24:] if v]
+    b = [v for v in mids[-48:-24] if v]
+    if len(a) < 12 or len(b) < 12:
+        return None
+    return (statistics.fmean(a) / statistics.fmean(b) - 1) * 100
+
+
 def drift_parts(mids):
     """(drift %/day, d1, d3, d7, downs). Drift = where the price is heading, used to move every target
     (Flips, ladder, lowball, backtest, Positions) to the level expected when the offer fills:
-      down: the steeper of the 3d/7d average (both down) and the last 24h (if clearly down, <= -1%/day,
+      down: the steeper of the 3d/7d average (both down) and the last 24h vs the day before (if clearly down, <= -1%,
             which also catches a decline after a spike while the 3 days still look up)
       up:   the 3d/7d average when 24h, 3d and 7d all point up (otherwise a bid under a rising price never fills)
     Down wins when the horizons disagree. Capped at -5 / +3 %/day."""
     d3, d7, downs = trend(mids)
-    d1 = slope_pd(mids, 24)
+    d1 = day_change(mids)
     down = []
     if d3 is not None and d7 is not None and d3 < 0 and d7 < 0:
         down.append((d3 + d7) / 2)
@@ -593,7 +604,7 @@ def lowball_prices(h, mids, level, ref_low, reaches=LOWBALL_REACH):
     dr, ws24 = drops12(h), windows(h, mids, 24, 3)
     if len(dr) < 48 or len(ws24) < 6 or not level or not ref_low:
         return None
-    s1, s3, base = slope_pd(mids, 24), slope_pd(mids, 72), slope_pd(mids, len(mids))
+    s1, s3, base = day_change(mids), slope_pd(mids, 72), slope_pd(mids, len(mids))
     cand = [x for x in (s1, s3) if x is not None]
     if not cand:
         sl = 0.0

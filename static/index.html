@@ -1380,7 +1380,10 @@ function trendOf(mids, ltv){
   const slope = hrs => { const pts = mids.slice(-hrs).map((v,i)=>v?[i,Math.log(v)]:null).filter(Boolean);
     if(pts.length < hrs*0.5) return null; const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
     const den = pts.reduce((a,p)=>a+(p[0]-mx)**2,0); return den ? pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/den*24*100 : null; };
-  d3 = slope(72); const d1 = slope(24);
+  // 24h = average of the last 24h vs the 24h before (a daily up-and-down cancels out), same as the scan's day_change
+  const avg = a => { const w = a.filter(Boolean); return w.length >= 12 ? w.reduce((x,y)=>x+y,0)/w.length : null; };
+  const a24 = avg(mids.slice(-24)), b24 = avg(mids.slice(-48,-24));
+  d3 = slope(72); const d1 = (a24 && b24) ? (a24/b24 - 1) * 100 : null;
   // same as the scan (app.py drift_parts): down = steeper of the 3d/7d average and a clear 24h drop; up = all three up
   const down = []; if(d3!=null && d7!=null && d3 < 0 && d7 < 0) down.push((d3+d7)/2); if(d1!=null && d1 <= -1) down.push(d1);
   const drift = down.length ? Math.max(-5, Math.min(...down)) : (d1!=null && d3!=null && d7!=null && d1 > 0 && d3 > 0 && d7 > 0) ? Math.min(3, (d3+d7)/2) : 0;
