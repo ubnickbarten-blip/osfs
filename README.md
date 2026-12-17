@@ -150,6 +150,16 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   its 60-day normal and still sliding. Then (Flips, ladder, backtest and Positions alike):
   buy/sell targets are set for the level expected when they fill (Day: buy ½ day, sell 1½ days ahead; Hold:
   1½ / 4 days), and the buy is never raised above the current low. Rising items keep today's targets.
+- **Trend in both directions** (drift): down = the steeper of the 3d/7d slope and a clear 24h drop (≤ −1%/day,
+  also catches a decline right after a spike); up = only when 24h, 3d and 7d all rise (max +3%/day). All targets
+  move to the level expected when the offer fills, so a bid under a rising price still fills and a bid on a
+  falling item sits where it is heading.
+- **Falling = never at the low**: the buy is always under the live low by at least the slide expected until it
+  fills (min 0.5%), in Flips, the ladder and Lowball. Not falling and already at its dip: just above the low.
+- **Re-anchoring**: the scan runs hourly; if the live low moved further in the trend direction since, the site
+  moves the buy/sell with it (live low ÷ scan low).
+- **Lowball checks**: bid = depth factor × min(live low, the item's normal low for today's level, so a spike
+  doesn't count); shown only when it is under the live low AND under every real trade of the last 6 hours.
 - **Buy limit**: if the Wiki has none (e.g. Bow of Faerdhinen (inactive)), 8 is assumed for items ≥ 10m ("8?").
 - **Gap now** = how far the current insta-sell is above your buy level. ≤ 0 % means it should fill fast.
 - **Spikes & dumps → Est/event** assumes you catch ~3 hours of the typical event volume at your share.

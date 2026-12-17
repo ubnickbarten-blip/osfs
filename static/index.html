@@ -825,9 +825,10 @@ const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
 function ladderSteps(r){
   const L = r.ladder; if(!L) return null;
   const lo = nowPx(r).lo, lim = r.limit ? r.limit*S.windows : Infinity;
-  const b = L.b.map(([pc, p, v]) => { let raw = p; if(lo && raw >= lo) raw = r.falling ? lo : lo + Math.max(1, Math.round(lo*(S.outbid||0)/100));
+  const k = anchorK(r);
+  const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
-  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(p); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * k)); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
   const G = L.bt; let best = null;
@@ -882,15 +883,30 @@ const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members
 const heldSet = () => heldIds();
 
 // ---------- flips
+// The scan runs hourly; if the price kept moving in its trend direction since, move the targets with it
+// (falling and the low dropped further, or rising and the low went up): factor = live low / scan low.
+function anchorK(r){
+  const lo = nowPx(r).lo;
+  if(!lo || !r.low) return 1;
+  const k = lo / r.low;
+  if((r.falling || (r.drift||0) < 0) && k < 1) return k;
+  if((r.drift||0) > 0 && !r.falling && k > 1) return Math.min(k, 1.03);
+  return 1;
+}
+// Buy price vs the live low. Falling: always UNDER the low, by at least the slide expected until it fills
+// (min 0.5%), never at it. Otherwise, at its dip already: just above the low so you fill first.
+function bidVsLow(r, raw, tb){
+  const lo = nowPx(r).lo;
+  if(!lo || raw < lo) return {raw, now:false};
+  if(r.falling) return {raw: Math.round(lo * Math.min(1 + Math.min(r.drift||0, 0) / 100 * (tb ?? 0.5), 0.995)), now:false};
+  return {raw: lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100)), now:true};
+}
 function flipCalc(r, m){
   if(!m) return null;
+  const k = anchorK(r);
+  m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * k)};
   const lo = nowPx(r).lo;
-  let rawBuy = m.buy, now = false;
-  if(lo && rawBuy >= lo){                                     // the price is at its dip already:
-    if(r.falling) rawBuy = lo;                                // falling: never outbid the low, let it come to you
-    else { rawBuy = lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100));   // bid just above the current low so you fill before the other bids there
-      now = true; }
-  }
+  let {raw: rawBuy, now} = bidVsLow(r, m.buy, m.tb);
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
   const px = nowPx(r), peak = !!(px.hi && px.hi > m.sell);
@@ -1072,14 +1088,19 @@ function renderLowball(){
     if(trf==='flat' && r.falling) continue;
     const lo = nowPx(r).lo;
     const opts = r.lowball.map(o => {
-      const buy = ruleBuy(o.buy), sell = ruleSell(o.sell), net = sell - tax(sell, r.id) - buy;
+      // re-anchor to the live low (the scan is up to an hour old): same depth under min(live low, scan reference)
+      const anchor = o.ref ? Math.min(lo || o.ref, o.ref) : lo, kk = o.ref && anchor ? anchor / o.ref : 1;
+      const buy = ruleBuy(o.f && anchor ? Math.round(o.f * anchor) : o.buy), sell = ruleSell(Math.round(o.sell * Math.min(1, kk))), net = sell - tax(sell, r.id) - buy;
       if(net <= 0 || buy < minp) return null;
+      // a lowball must be UNDER the live low and under every real trade of the last 6 hours, otherwise it simply fills now
+      if(lo && buy >= lo) return null;
+      if(o.min6h && buy >= o.min6h && kk >= 1) return null;
       const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
       const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
       const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
       const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
       return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
-              lowThere: !!(lo && lo <= buy), fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
+              lowThere: false, fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
     }).filter(Boolean)
       .filter(o => (btf === 'any' || (o.bt && o.bt.ev > 0)) && (o.fillPct == null ? fmin <= 0 : (o.fillPct >= fmin && o.fillPct <= fmax)));
     if(!opts.length) continue;
@@ -1344,12 +1365,16 @@ function trendOf(mids, ltv){
   let d7 = null, downs = null, d3 = null;
   if(days.length >= 5){ const sl = []; for(let i=0;i<days.length;i++) for(let j=i+1;j<days.length;j++) sl.push((days[j]-days[i])/(j-i));
     d7 = median(sl) / days[days.length-1] * 100; const t = days.slice(-7); downs = 0; for(let k=1;k<t.length;k++) if(t[k] < t[k-1]) downs++; }
-  const pts = mids.slice(-72).map((v,i)=>v?[i,Math.log(v)]:null).filter(Boolean);
-  if(pts.length >= 36){ const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
-    const den = pts.reduce((a,p)=>a+(p[0]-mx)**2,0); if(den) d3 = pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/den*24*100; }
-  const drift = (d3!=null && d7!=null && d3 < 0 && d7 < 0) ? Math.max(-5, (d3+d7)/2) : 0;
-  const falling = (d7!=null && downs!=null && d7 <= -Math.max(0.3, dv/8) && downs >= 4) || (d3!=null && d7!=null && d3 <= -Math.max(0.8, dv/3) && d7 < -Math.max(0.15, dv/20));
-  return {d3, d7, downs, drift, falling};
+  const slope = hrs => { const pts = mids.slice(-hrs).map((v,i)=>v?[i,Math.log(v)]:null).filter(Boolean);
+    if(pts.length < hrs*0.5) return null; const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
+    const den = pts.reduce((a,p)=>a+(p[0]-mx)**2,0); return den ? pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/den*24*100 : null; };
+  d3 = slope(72); const d1 = slope(24);
+  // same as the scan (app.py drift_parts): down = steeper of the 3d/7d average and a clear 24h drop; up = all three up
+  const down = []; if(d3!=null && d7!=null && d3 < 0 && d7 < 0) down.push((d3+d7)/2); if(d1!=null && d1 <= -1) down.push(d1);
+  const drift = down.length ? Math.max(-5, Math.min(...down)) : (d1!=null && d3!=null && d7!=null && d1 > 0 && d3 > 0 && d7 > 0) ? Math.min(3, (d3+d7)/2) : 0;
+  const falling = (d7!=null && downs!=null && d7 <= -Math.max(0.3, dv/8) && downs >= 4) || (d3!=null && d7!=null && d3 <= -Math.max(0.8, dv/3) && d7 < -Math.max(0.15, dv/20))
+    || (d1!=null && d1 <= -Math.max(1.5, dv/2));
+  return {d1, d3, d7, downs, drift, falling};
 }
 function levels(H, l){
   const mids = H.map(x => x.lo && x.hi ? (x.lo+x.hi)/2 : (x.lo || x.hi || null));

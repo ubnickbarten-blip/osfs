@@ -261,21 +261,40 @@ def trend(mids):
     return d3, d7, downs
 
 
+def drift_parts(mids):
+    """(drift %/day, d1, d3, d7, downs). Drift = where the price is heading, used to move every target
+    (Flips, ladder, lowball, backtest, Positions) to the level expected when the offer fills:
+      down: the steeper of the 3d/7d average (both down) and the last 24h (if clearly down, <= -1%/day,
+            which also catches a decline after a spike while the 3 days still look up)
+      up:   the 3d/7d average when 24h, 3d and 7d all point up (otherwise a bid under a rising price never fills)
+    Down wins when the horizons disagree. Capped at -5 / +3 %/day."""
+    d3, d7, downs = trend(mids)
+    d1 = slope_pd(mids, 24)
+    down = []
+    if d3 is not None and d7 is not None and d3 < 0 and d7 < 0:
+        down.append((d3 + d7) / 2)
+    if d1 is not None and d1 <= -1.0:
+        down.append(d1)
+    if down:
+        return max(-5.0, min(down)), d1, d3, d7, downs
+    if d1 is not None and d3 is not None and d7 is not None and d1 > 0 and d3 > 0 and d7 > 0:
+        return min(3.0, (d3 + d7) / 2), d1, d3, d7, downs
+    return 0.0, d1, d3, d7, downs
+
+
 def drift_of(mids):
-    """Expected move in %/day used to shift targets: only when the item is going down on both horizons
-    (rising items keep today's targets, so the site never gets greedy on a rally)."""
-    d3, d7, _ = trend(mids)
-    if d3 is None or d7 is None or d3 >= 0 or d7 >= 0:
-        return 0.0
-    return max(-5.0, (d3 + d7) / 2)
+    """Expected move in %/day (see drift_parts)."""
+    return drift_parts(mids)[0]
 
 
-def is_falling(d3, d7, downs, ltv=None):
+def is_falling(d3, d7, downs, ltv=None, d1=None):
     """Absolute floors (0.3%/day over a week, 0.8%/day over 3 days); very swingy cheap items (ltv = their normal
     deviation in %) need a proportionally bigger slope, so noise isn't read as a trend."""
     dv = ltv if ltv is not None else 4.0
     return bool((d7 is not None and downs is not None and d7 <= -max(0.3, dv / 8) and downs >= 4)
-                or (d3 is not None and d7 is not None and d3 <= -max(0.8, dv / 3) and d7 < -max(0.15, dv / 20)))
+                or (d3 is not None and d7 is not None and d3 <= -max(0.8, dv / 3) and d7 < -max(0.15, dv / 20))
+                # sharp drop in the last 24h (also right after a spike, while the 3 days still look up)
+                or (d1 is not None and d1 <= -max(1.5, dv / 2)))
 
 
 # how long until the buy / the sell typically happens (days), per offer length; a falling level keeps falling meanwhile
@@ -300,9 +319,12 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     if buy <= 0 or sell > buy * 3:                # not a realistic flip (junk prices on a thin item)
         return None
     now_fill = False
-    if live_low and buy >= live_low:          # never bid above the current low
-        buy = live_low
-        now_fill = not falling                # ... and on a falling item never outbid it either (wait for it to come down)
+    if live_low and buy >= live_low:
+        if falling:
+            # falling: always UNDER the current low, by at least the slide expected until it fills (min 0.5%)
+            buy = round(live_low * min(1 + min(drift, 0) / 100 * tb, 0.995))
+        else:
+            buy, now_fill = live_low, True    # at its dip already: bid at the low (the site adds the outbid margin)
     days = len(h) / 24
     vb = sum(x.get("lowPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgLowPrice") and x["avgLowPrice"] / c <= qb) / days
     vs = sum(x.get("highPriceVolume") or 0 for x, c in zip(h, cm) if c and x.get("avgHighPrice") and x["avgHighPrice"] / c >= qs) / days
@@ -311,7 +333,7 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
     vb, vs = blend_vol(vb, m5_vol(M, hc, qb=qb)), blend_vol(vs, m5_vol(M, hc, qs=qs))
     net = sell - ge_tax(sell, item_id) - buy
-    res = {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0,
+    res = {"buy": buy, "sell": sell, "net": net, "roi": round(net / buy * 100, 2) if buy else 0, "tb": tb,
            "vB": round(vb, 1), "vS": round(vs, 1), "now": now_fill, "reach": round(reach * 100)}
     if net > 0:
         try:
@@ -409,7 +431,7 @@ BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h 
 LADDER_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0):
+def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, falling=False):
     """Price ladder for a day flip: for each step, the buy price that is reached within 24h on that share of days
     (50% = deep bid ... 95% = tight bid) with the volume traded per day at or below it, and the same for the sell
     side (price reached on that share of days, volume traded at or above it). Higher bid = more volume = more fills."""
@@ -429,8 +451,8 @@ def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0):
         qb, qs = pct([w[1] for w in ws], r), pct([w[0] for w in ws], 1 - r)
         bp = round(level * (1 + drift / 100 * DRIFT_T[24][0]) * qb)
         sp = round(level * (1 + drift / 100 * DRIFT_T[24][1]) * qs)
-        if live_low and bp >= live_low:
-            bp = live_low
+        if live_low and bp >= live_low:   # falling: under the low by the expected slide (min 0.5%); else at the low
+            bp = round(live_low * min(1 + min(drift, 0) / 100 * DRIFT_T[24][0], 0.995)) if falling else live_low
         b.append([round(r * 100), bp, round(blend_vol(sum(v for q, v in lows if q <= qb) / days, m5_vol(M, hc, qb=qb)), 1)])
         s.append([round(r * 100), sp, round(blend_vol(sum(v for q, v in highs if q >= qs) / days, m5_vol(M, hc, qs=qs)), 1)])
     out = {"b": b, "s": s}
@@ -571,11 +593,20 @@ def lowball_prices(h, mids, level, ref_low, reaches=LOWBALL_REACH):
     dr, ws24 = drops12(h), windows(h, mids, 24, 3)
     if len(dr) < 48 or len(ws24) < 6 or not level or not ref_low:
         return None
-    sl, base = slope_pd(mids), slope_pd(mids, len(mids))
-    extra = min(0.0, (sl or 0.0) - min(0.0, base or 0.0))           # slide now beyond what the history already contains
-    dl = max(-8.0, min(0.0, sl)) if sl is not None else 0.0
-    S = level * (1 + dl / 100 * 1.5) * pct([w[0] for w in ws24], 0.30)
-    return [(r, ref_low * pct(dr, r) * (1 + extra / 100 * 0.5)) for r in reaches], S, dl
+    s1, s3, base = slope_pd(mids, 24), slope_pd(mids, 72), slope_pd(mids, len(mids))
+    cand = [x for x in (s1, s3) if x is not None]
+    if not cand:
+        sl = 0.0
+    elif min(cand) < 0:
+        sl = min(cand)                     # falling: the steeper of the last 24h and the last 3 days
+    else:
+        sl = min(cand) if len(cand) == 2 else 0.0   # rising: only what both horizons agree on
+    sl = max(-8.0, min(3.0, sl))
+    # move beyond what the 2-week history already contains (both directions: a rising price lifts the bid,
+    # otherwise it never fills; a faster slide pushes it deeper)
+    extra = sl - (base or 0.0)
+    S = level * (1 + sl / 100 * 1.5) * pct([w[0] for w in ws24], 0.30)
+    return [(r, ref_low * pct(dr, r) * (1 + extra / 100 * 0.5)) for r in reaches], S, sl
 
 
 def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
@@ -626,8 +657,13 @@ def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
 
 
 def lowball(h, mids, cm, item_id, level, live_low, M=None):
-    """Overnight lowball offers at 3 depths (see lowball_prices). Only bids below the current low count."""
-    pr = lowball_prices(h, mids, level, live_low)
+    """Overnight lowball offers at 3 depths (see lowball_prices). Only bids below the current low count.
+    Reference = the current low, but never above the item's normal low for today's level (a spiked low would
+    put the 'lowball' in the middle of the spike). Each offer carries its depth factor (bid / reference) so the
+    site re-anchors it to the live low, plus the lowest real trade of the last 6h (5-minute data)."""
+    lr = med([x["avgLowPrice"] / c for x, c in zip(h, cm) if c and x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2])
+    ref = min(live_low, level * lr) if (live_low and level and lr) else live_low
+    pr = lowball_prices(h, mids, level, ref)
     if not pr:
         return None
     bids, S, dl = pr
@@ -646,7 +682,16 @@ def lowball(h, mids, cm, item_id, level, live_low, M=None):
             continue
         out.append({"reach": round(r * 100), "buy": B, "sell": S, "net": net, "roi": round(net / B * 100, 2),
                     "below": round((live_low - B) / live_low * 100, 2) if live_low else None,
+                    "f": round(B / ref, 6) if ref else None, "ref": round(ref) if ref else None,
                     "slide": round(dl, 2), "bt": bts.get(r)})
+    if out and M:
+        t_hr = max(hr for hr, _, _ in M["lows"]) if M["lows"] else None
+        rec = [(p, v) for hr, p, v in M["lows"] if t_hr is not None and hr > t_hr - 6]
+        if rec:
+            m6 = round(min(p for p, v in rec))
+            for o in out:
+                o["min6h"] = m6
+                o["u6"] = sum(v for p, v in rec if p <= o["buy"])
     return out or None
 
 
@@ -861,9 +906,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     m_l24, m_p24 = mean_range(n - 24, n), mean_range(n - 48, n - 24)
     tr24 = round((m_l24 / m_p24 - 1) * 100, 1) if m_l24 and m_p24 else None   # last 24h vs the 24h before
 
-    d3, d7, downs = trend(mids)
-    falling = is_falling(d3, d7, downs, ltv)
-    drift = drift_of(mids)
+    drift, d1, d3, d7, downs = drift_parts(mids)
+    falling = is_falling(d3, d7, downs, ltv, d1)
     vs60_ = (level / lt - 1) * 100 if level and lt else None
     # below its 60-day normal AND still going down over the last week = an ongoing slide (Bow of Faerdhinen Dec 2026)
     if vs60_ is not None and d7 is not None and vs60_ <= -max(5, 2.0 * (ltv if ltv is not None else 4.0)) and d7 < 0:
@@ -907,9 +951,9 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low, M, drift, falling),    # day / overnight: fills within 24h on ~70% of days
         "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low, M, drift, falling),   # fast: tighter prices, reached within 24h on ~90% of days
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M, drift, falling),   # hold 2-3 days: fills within 72h ~60% of the time
-        "ladder": ladder(h, mids, cm, level, low, iid, M, drift),
+        "ladder": ladder(h, mids, cm, level, low, iid, M, drift, falling),
         "lowball": lowball(h, mids, cm, iid, level, low, M),
-        "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
+        "d1": round(d1, 2) if d1 is not None else None, "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dailyEdge": edge, "hitRate": hit,
