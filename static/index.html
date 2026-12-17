@@ -1105,7 +1105,7 @@ function renderLowball(){
       if(net <= 0 || buy < minp) return null;
       // a lowball must be UNDER the live low and under every real trade of the last 6 hours, otherwise it simply fills now
       if(lo && buy >= lo) return null;
-      if(o.min6h && buy >= o.min6h && kk >= 1) return null;
+      if(o.min6h && buy >= o.min6h) return null;                            // traded at/below the bid in the 6h before the scan
       if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
       const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
       const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
