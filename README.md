@@ -160,6 +160,10 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   Hold), moved along the trend. Per side the one that was really reached that often: buy = the higher, sell = the
   lower. Range-bound items (Ghrazi rapier capped at ~18.0m while its median crept up) no longer get sells
   nobody paid. Same in Flips, ladder, Lowball sell, backtest and Positions. Trend dead band: ≥ +0.5 / ≤ −0.3 %/day.
+  The absolute check only applies to items without a trend (a trending item has no fixed ceiling). A sell is never
+  set under the current insta-sell price.
+- **Positions**: Fast/Day/Hold are shown only when they beat the shorter option; otherwise the card says "buyers
+  already pay more right now: use Quick" or "waiting longer doesn't get a better price".
 - **Falling = never at the low**: the buy is always under the live low by at least the slide expected until it
   fills (min 0.5%), in Flips, the ladder and Lowball. Not falling and already at its dip: just above the low.
 - **Re-anchoring**: the scan runs hourly; if the live low moved further in the trend direction since, the site

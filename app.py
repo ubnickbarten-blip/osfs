@@ -247,17 +247,21 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None):
     tb, ts = DRIFT_T[length]
     ds = min(drift, 0.0)     # a rise lifts the buy (otherwise it never fills) but never the sell (that would be
                              # extrapolating a rally: Dragon warhammer/Tumeken's shadow sells nobody had paid in 7 days)
-    buy = level * (1 + drift / 100 * (tb + 0.5)) * pct([w[1] for w in ws], reach)
-    sell = level * (1 + ds / 100 * (ts + 0.5)) * pct([w[0] for w in ws], 1 - reach)
-    aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (7 if length <= 24 else 10))
-    if len(aw) >= 5:
-        # only while the price is still inside its recent range: after a breakout above the usual tops (Toxic blowpipe)
-        # or a breakdown below the usual bottoms the old absolute levels no longer apply
-        if level <= pct([hi for hi, lo, age in aw], 0.5):
-            sell = min(sell, pct([hi * (1 + ds / 100 * (age + ts)) for hi, lo, age in aw], 1 - reach))
-        if level >= pct([lo for hi, lo, age in aw], 0.5):
-            buy = max(buy, pct([lo * (1 + drift / 100 * (age + tb)) for hi, lo, age in aw], reach))
-    return buy, sell
+    lb, ls = level * (1 + drift / 100 * (tb + 0.5)), level * (1 + ds / 100 * (ts + 0.5))   # level when it fills
+    qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
+    buy, sell = lb * qb, ls * qs
+    # The absolute check is for items WITHOUT a trend (range-bound: a fixed ceiling/floor). A trending item has no
+    # fixed ceiling, and shifting old peaks along the trend counted the decline twice (Primordial boots: a Fast sell
+    # under the current low). So: no trend + price still inside its recent range -> also cap by what really traded.
+    if drift == 0:
+        aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (7 if length <= 24 else 10))
+        if len(aw) >= 5:
+            if level <= pct([hi for hi, lo, age in aw], 0.5):     # not broken out above its usual tops
+                sell = min(sell, pct([hi for hi, lo, age in aw], 1 - reach))
+            if level >= pct([lo for hi, lo, age in aw], 0.5):     # not broken down below its usual bottoms
+                buy = max(buy, pct([lo for hi, lo, age in aw], reach))
+    # relative depth of the final prices vs each window's own level (for counting the volume traded that deep)
+    return buy, sell, buy / lb, sell / ls
 
 
 def windows(h, mids, length, step):
@@ -364,9 +368,10 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     if len(ws) < 6:
         return None
     tb, ts = DRIFT_T[length]
-    b_, s_ = targets(h, mids, ws, level, length, reach, drift)
+    b_, s_, qb, qs = targets(h, mids, ws, level, length, reach, drift)
     buy, sell = round(b_), round(s_)
-    qb, qs = buy / level, sell / level         # relative depth of the final prices, for the volume counts
+    if live_low and sell < live_low:           # never a sell under what buyers pay instantly (level lags a jump)
+        sell = live_low
     if buy <= 0 or sell > buy * 3:                # not a realistic flip (junk prices on a thin item)
         return None
     now_fill = False
@@ -499,9 +504,8 @@ def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, fallin
     b, s = [], []
     hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
     for r in LADDER_STEPS:
-        b_, s_ = targets(h, mids, ws, level, 24, r, drift)
-        bp, sp = round(b_), round(s_)
-        qb, qs = bp / level, sp / level
+        b_, s_, qb, qs = targets(h, mids, ws, level, 24, r, drift)
+        bp, sp = round(b_), round(max(s_, live_low or 0))
         if live_low and bp >= live_low:   # falling: under the low by the expected slide (min 0.5%); else at the low
             bp = round(live_low * min(1 + min(drift, 0) / 100 * DRIFT_T[24][0], 0.995)) if falling else live_low
         b.append([round(r * 100), bp, round(blend_vol(sum(v for q, v in lows if q <= qb) / days, m5_vol(M, hc, qb=qb)), 1)])
@@ -580,7 +584,7 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
             continue
         level = med(lv)
         dr = drift_of(mids[max(0, t0 - 168):t0])
-        B, S = targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, length, reach, dr)
+        B, S = targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, length, reach, dr)[:2]
         if B <= 0 or S > B * 3 or S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
         # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour

@@ -123,6 +123,7 @@
   .pos .ph{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
   .pos .ph a{font-size:15px;font-weight:600}
   .pos .pl{margin-top:6px;font-size:12px}
+  .optc.dim{opacity:.6}
   .opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:8px}
   .optc.cust input{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;margin:3px 0 0}
   .optc.cust label{display:block}
@@ -1484,17 +1485,23 @@ async function analysePos(item){
   let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
   // ... but never above what was actually traded that often in the last 7 days (10 for Hold), moved along the trend:
   // a range-bound item (Ghrazi rapier capped at ~18.0m) otherwise got targets nobody paid
-  const capAbs = (v, len, step, days, q, t) => { if(v == null) return v; const a = absPeaks(H, len, step, days);
+  // (only for items WITHOUT a trend, not shifted along a trend: a falling item has no fixed ceiling, same as the scan)
+  const capAbs = (v, len, step, days, q) => { if(v == null || tr.drift !== 0) return v; const a = absPeaks(H, len, step, days);
     if(a.length < 5 || level > quant(a.map(x=>x[0]), 0.5)) return v;       // broke out above its recent tops: no cap
-    return Math.min(v, quant(a.map(([hi, age]) => hi * (1 + ds/100 * (age + t))), q)); };
-  fast = capAbs(fast, 24, 3, 7, 0.10, 0.5); day = capAbs(day, 24, 3, 7, 0.30, 1); hold = capAbs(hold, 72, 6, 10, 0.40, 2.5);
-  if(quick!=null){ fast = fast!=null ? Math.max(fast, quick) : quick; }
-  if(fast!=null){ day = day!=null ? Math.max(day, fast) : fast; }
-  if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
+    return Math.min(v, quant(a.map(x => x[0]), q)); };
+  fast = capAbs(fast, 24, 3, 7, 0.10); day = capAbs(day, 24, 3, 7, 0.30); hold = capAbs(hold, 72, 6, 10, 0.40);
+  // An option is only worth showing if it beats the shorter one: at/below Quick = the market already pays more now;
+  // Day at/below Fast or Hold at/below Day = waiting doesn't pay (usually a falling item). Shown as such, not as a
+  // copy of the other price (that made all four cards say the same number).
+  const why = {};
+  if(quick != null){ for(const k of ['fast','day','hold']){ const v = k==='fast'?fast:k==='day'?day:hold; if(v != null && v <= quick) why[k] = 'quick'; } }
+  if(!why.day && day != null && fast != null && !why.fast && day <= fast) why.day = 'wait';
+  if(!why.hold && hold != null && day != null && !why.day && hold <= day) why.hold = 'wait';
+  if(why.fast) fast = null; if(why.day) day = null; if(why.hold) hold = null;
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
   const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
-  const out = {at:Date.now(), l, level, tr, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  const out = {at:Date.now(), l, level, tr, why, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
   out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
@@ -1543,8 +1550,13 @@ function relistHtml(p, a){
     <div class="acts"><button class="btn sm" data-act="relist" data-id="${p.id}" data-price="${r.price}">Relist at ${fmt(r.price)}</button>
     <button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button></div></div>`;
 }
-function optBox(p, key, title, price, sub){
-  if(price==null) return `<div class="optc"><div class="k">${title}</div><div class="v m">–</div><div class="m">no data</div></div>`;
+function optBox(p, key, title, price, sub, why, a){
+  if(price==null){
+    const msg = why === 'quick' ? `buyers already pay more right now: use <b>Quick</b>${a && a.quick ? ' ('+fmt(a.quick)+')' : ''}`
+      : why === 'wait' ? `waiting longer doesn't get a better price${a && a.tr && a.tr.drift < 0 ? ` (falling ~${Math.abs(a.tr.drift).toFixed(1)}%/day)` : ''}: use the shorter option`
+      : 'no data';
+    return `<div class="optc dim"><div class="k">${title}</div><div class="v m">–</div><div class="m">${msg}</div></div>`;
+  }
   const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
   return `<div class="optc${p.list===price?' sel':''}"><div class="k">${title}</div>
     <div class="v" data-copy="${price}" title="tap to copy">${fmt(price)}</div>
@@ -1568,9 +1580,9 @@ function posCard(p, a){
     body += relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
-      optBox(p,'fast','Fast (within a day)', a.fast, a.fast===a.quick ? 'buyers already pay this or more right now' : a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '') +
-      optBox(p,'day','Day / overnight', a.day, a.day===a.quick ? 'buyers already pay more than the usual daily peak — quick is the best bet' : a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak') +
-      optBox(p,'hold','Hold 2–3 days', a.hold, a.hold===a.day ? 'no higher price expected within 3 days than the option on the left' : a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak') +
+      optBox(p,'fast','Fast (within a day)', a.fast, a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '', (a.why||{}).fast, a) +
+      optBox(p,'day','Day / overnight', a.day, a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak', (a.why||{}).day, a) +
+      optBox(p,'hold','Hold 2–3 days', a.hold, a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak', (a.why||{}).hold, a) +
       customBox(p, a) + `</div>`;
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
