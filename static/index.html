@@ -124,6 +124,9 @@
   .pos .ph a{font-size:15px;font-weight:600}
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
+  .sugg{background:var(--panel,#1c2028);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px}
+  .sugg .sh{font-weight:600;margin-bottom:6px} .sbest{border:1px solid var(--acc);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
+  .sbest .sv{font-size:16px;margin:2px 0} .sw{overflow-x:auto;-webkit-overflow-scrolling:touch} .stbl{width:100%;font-size:12px;border-collapse:collapse} .stbl th,.stbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right} .stbl th:first-child,.stbl td:first-child{text-align:left;position:sticky;left:0;background:var(--panel)} @media (max-width:760px){.stbl{font-size:11px;min-width:640px}} .stbl td,.stbl th{white-space:normal} .stbl tr.hlrow td{background:rgba(224,165,38,.08)}
   .opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:8px}
   .optc.cust input{width:100%;box-sizing:border-box;font-size:15px;font-weight:700;margin:3px 0 0}
   .optc.cust label{display:block}
@@ -380,6 +383,7 @@
       <button class="btn" id="lgo">Show</button>
       <button class="btn sec" id="lbought" title="add this item to Positions">+ I bought this</button>
     </div>
+    <div id="lsugg"></div>
     <div class="cards" id="lcards"></div>
     <div id="chartBox"><canvas id="chart"></canvas></div>
     <div class="cards" id="lstats" style="margin-top:10px"></div>
@@ -981,7 +985,7 @@ function renderFlips(){
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
     {k:'name',h:'Item',f:nameCell},
-    {k:'mode',h:'Mode',f:r=>r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]}</span></span>` : MODELBL[r.mode]},
+    {k:'mode',h:'Mode',f:r=>r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
@@ -1081,6 +1085,27 @@ function renderActive(){
 ['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
+// lowball offers for one item, re-anchored to the live low and checked against recent trades (Lowball tab + item page)
+function lowballOpts(r, minp = 0){
+  if(!r || !r.lowball) return [];
+  const lo = nowPx(r).lo, slide = r.lowball[0].slide;
+  return r.lowball.map(o => {
+      // re-anchor to the live low (the scan is up to an hour old): same depth under min(live low, scan reference)
+      const anchor = o.ref ? Math.min(lo || o.ref, o.ref) : lo, kk = o.ref && anchor ? anchor / o.ref : 1;
+      const buy = ruleBuy(o.f && anchor ? Math.round(o.f * anchor) : o.buy), sell = ruleSell(Math.round(o.sell * Math.min(1, kk))), net = sell - tax(sell, r.id) - buy;
+      if(net <= 0 || buy < minp) return null;
+      // a lowball must be UNDER the live low and under every real trade of the last 6 hours, otherwise it simply fills now
+      if(lo && buy >= lo) return null;
+      if(o.min6h && buy >= o.min6h) return null;                            // traded at/below the bid in the 6h before the scan
+      if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
+      const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
+      const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
+      const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
+      const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
+      return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
+              lowThere: false, fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
+  }).filter(Boolean);
+}
 const LBDEPTH = {30:'deep', 50:'medium', 70:'shallow'};
 function renderLowball(){
   const el = $('#tlowball'); if(!el) return;
@@ -1098,23 +1123,7 @@ function renderLowball(){
     if(trf==='slide' && !(slide < 0)) continue;
     if(trf==='falling' && !r.falling) continue;
     if(trf==='flat' && r.falling) continue;
-    const lo = nowPx(r).lo;
-    const opts = r.lowball.map(o => {
-      // re-anchor to the live low (the scan is up to an hour old): same depth under min(live low, scan reference)
-      const anchor = o.ref ? Math.min(lo || o.ref, o.ref) : lo, kk = o.ref && anchor ? anchor / o.ref : 1;
-      const buy = ruleBuy(o.f && anchor ? Math.round(o.f * anchor) : o.buy), sell = ruleSell(Math.round(o.sell * Math.min(1, kk))), net = sell - tax(sell, r.id) - buy;
-      if(net <= 0 || buy < minp) return null;
-      // a lowball must be UNDER the live low and under every real trade of the last 6 hours, otherwise it simply fills now
-      if(lo && buy >= lo) return null;
-      if(o.min6h && buy >= o.min6h) return null;                            // traded at/below the bid in the 6h before the scan
-      if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
-      const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
-      const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
-      const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
-      const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
-      return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
-              lowThere: false, fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
-    }).filter(Boolean)
+    const opts = lowballOpts(r, minp)
       .filter(o => (btf === 'any' || (o.bt && o.bt.ev > 0)) && (o.fillPct == null ? fmin <= 0 : (o.fillPct >= fmin && o.fillPct <= fmax)));
     if(!opts.length) continue;
     const c = dsel === 'best' ? opts.sort((a,b)=>((b.xpn??-1e18)-(a.xpn??-1e18)))[0] : opts.find(o => String(o.depth) === dsel);
@@ -1957,6 +1966,36 @@ $('#gq').addEventListener('change', () => { const g = $('#gq'), id = resolveItem
 $('#lstep').addEventListener('change', lookupFromControls);
 $('#lrange').addEventListener('change', lookupFromControls);
 
+// "Suggestions now" on the item page: the same options and numbers as Flips / Lowball, with live prices
+function suggHtml(r){
+  if(!r) return `<div class="sugg"><div class="m">Not in the last scan (too little trading or no profit), so no suggestion.</div></div>`;
+  const opts = [];
+  for(const m of ['typ','fast','wide']){ const c = r[m] && flipCalc(r, r[m]); if(c) opts.push({key:m, label:MODELBL[m], ...c}); }
+  const lad = ladderSteps(r), lb = lad && lad.best;
+  if(lb && lb.bt) opts.push({key:'ladder', label:`ladder ${lb.buy.pc}/${lb.sell.pc}`, buy:lb.buy.price, sell:lb.sell.price, net:lb.net, roi:lb.net/lb.buy.price*100,
+    fills:lb.q, xpd:lb.xpd, bt:lb.bt, now: !!(nowPx(r).lo && lb.buy.price >= nowPx(r).lo), peak: !!(nowPx(r).hi && nowPx(r).hi > lb.sell.price)});
+  const good = opts.filter(o => o.net > 0 && o.bt && o.bt.ev > 0 && o.xpd > 0).sort((a,b) => b.xpd - a.xpd);
+  const best = good[0];
+  const lbo = lowballOpts(r).filter(o => o.bt && o.bt.ev > 0).sort((a,b) => (b.xpn??-1) - (a.xpn??-1))[0];
+  const bt = o => o.bt ? `<span title="backtest: bought ${o.bt.fill}/${o.bt.n} · sold ${o.bt.win}/${o.bt.fill} · avg ${o.bt.ev}% · worst ${o.bt.worst}%">${o.bt.win}/${o.bt.fill} sold · <span class="${cls(o.bt.ev)}">${o.bt.ev>0?'+':''}${o.bt.ev}%</span></span>` : '<span class="m">untested</span>';
+  const fillPct = o => o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
+  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low">low +'+(S.outbid||0)+'%</span>' : '';
+  const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
+  const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling: buys sit under the low and targets are lowered for the slide' : ''}</span></div>` : '';
+  let h = `<div class="sugg"><div class="sh">Suggestions now <span class="m">· same as Flips, live prices</span></div>${warn}`;
+  h += best
+    ? `<div class="sbest"><div class="k">Best now: <b>${best.label}</b></div>
+        <div class="sv">Buy <b>${fmt(best.buy)}</b>${flags(best)} → sell <b>${fmt(best.sell)}</b>${pflag(best)}</div>
+        <div>Expected fills: <b>${fmt(best.fills)}/day</b>${fillPct(best)!=null?` <span class="m">(bid filled on ${fillPct(best)}% of tests)</span>`:''} · profit <span class="${cls(best.net)}">${best.net>0?'+':''}${fmt(best.net)}/ea</span> = <b class="${cls(best.net)}">${short(best.net*(best.fills||0))}/day</b> if all sell</div>
+        <div>Expected profit (backtest, incl. no fills and stuck sells): <b class="${cls(best.xpd)}">${short(best.xpd)}/day</b> · ${bt(best)}</div></div>`
+    : `<div class="sbest"><div class="k">Best now</div><div class="m">no option with profit and a positive backtest right now${r.falling ? ' (falling)' : ''}</div></div>`;
+  h += `<div class="sw"><table class="stbl"><thead><tr><th>Mode</th><th>Buy at</th><th>Sell at</th><th>Profit/ea</th><th title="how often the bid filled in the backtest">Fill chance</th><th>Fills/day</th><th title="fills × profit, if everything sells">Profit/day</th><th title="backtested: includes days without a fill and stuck sells">Exp/day</th><th>Backtest</th></tr></thead><tbody>` +
+    opts.map(o => `<tr${o===best?' class="hlrow"':''}><td>${o.label}</td><td>${fmt(o.buy)}${flags(o)}</td><td>${fmt(o.sell)}${pflag(o)}</td><td class="${cls(o.net)}">${fmt(o.net)}</td><td>${fillPct(o)!=null?fillPct(o)+'%':'–'}</td><td>${fmt(o.fills)}</td><td class="${cls(o.net)}">${short(o.net*(o.fills||0))}</td><td class="${cls(o.xpd)}">${o.xpd!=null?short(o.xpd):'–'}</td><td>${bt(o)}</td></tr>`).join('') +
+    (lbo ? `<tr><td>lowball (${LBDEPTH[lbo.depth]})</td><td>${fmt(lbo.buy)} <span class="m">−${lbo.below.toFixed(1)}% · fills ${lbo.fillPct!=null?Math.round(lbo.fillPct)+'% of nights':'?'}</span></td><td>${fmt(lbo.sell)}</td><td class="${cls(lbo.net)}">${fmt(lbo.net)}</td><td>${lbo.fillPct!=null?Math.round(lbo.fillPct)+'%':'–'}</td><td>${fmt(lbo.qty)}/night</td><td class="${cls(lbo.net)}">${short(lbo.net*(lbo.qty||0))}</td><td class="${cls(lbo.xpn)}">${lbo.xpn!=null?short(lbo.xpn)+'/night':'–'}</td><td>${bt(lbo)}</td></tr>` : '') +
+    (opts.length || lbo ? '' : `<tr><td colspan="9" class="m">no profitable option right now</td></tr>`) +
+    `</tbody></table></div></div>`;
+  return h;
+}
 function card(k,v,c=''){ return `<div class="card"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`; }
 
 async function showItem(id){
@@ -1978,12 +2017,11 @@ async function showItem(id){
   if(sc){
     cards += card('Trend 3d / window', `${pctf(sc.tr3d)} / ${pctf(sc.trWin)}`) +
       card('Cheapest / priciest hrs', `${hrs(sc.buyHours)} → ${hrs(sc.sellHours)}`) +
-      card('Typical buy → sell', sc.typ?`${short(sc.typ.buy)} → ${short(sc.typ.sell)}`:'–') +
-      card('Wide buy → sell', sc.wide?`${short(sc.wide.buy)} → ${short(sc.wide.sell)}`:'–') +
       card('Spikes / dumps (days)', `${sc.spike.days||0} / ${sc.dump.days||0}`) +
       card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`);
   }
   $('#lcards').innerHTML = cards;
+  $('#lsugg').innerHTML = suggHtml(DMAP.get(id));
   renderItemRecurring(id);
 
   let pts = [];

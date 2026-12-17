@@ -227,6 +227,14 @@ overnight overshoot. Per item, three depths:
   your budget. **Exp/night** = qty × average result per attempt (capped at today's margin × completion rate).
 Filters: depth, trend (sliding / falling / not falling), backtest, min/max fill chance (low max = buys rarely).
 
+## Item page: Suggestions now
+
+Opening an item shows the same options as Flips with live prices: **Best now** (highest expected profit per day)
+with expected fills per day, how often the bid filled in the backtest, profit per item and per day if everything
+sells, and the backtested expected profit (which includes days without a fill and stuck sells). Below it all modes
+side by side: Day, Fast, Hold, the best ladder pair and the best lowball offer. Chart tooltips show insta-buy and
+insta-sell at the touched moment.
+
 ## Header search
 
 The search box in the header jumps to an item's chart and empties itself, so you can type the next item straight
