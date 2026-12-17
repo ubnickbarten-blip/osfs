@@ -245,13 +245,18 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None):
     while its median crept up) then got sells nobody paid. Both move with the trend (drift) to when they fill;
     today's level is a 24h median, ~½ day old, so that half day is added."""
     tb, ts = DRIFT_T[length]
+    ds = min(drift, 0.0)     # a rise lifts the buy (otherwise it never fills) but never the sell (that would be
+                             # extrapolating a rally: Dragon warhammer/Tumeken's shadow sells nobody had paid in 7 days)
     buy = level * (1 + drift / 100 * (tb + 0.5)) * pct([w[1] for w in ws], reach)
-    sell = level * (1 + drift / 100 * (ts + 0.5)) * pct([w[0] for w in ws], 1 - reach)
+    sell = level * (1 + ds / 100 * (ts + 0.5)) * pct([w[0] for w in ws], 1 - reach)
     aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (7 if length <= 24 else 10))
     if len(aw) >= 5:
-        ab = pct([lo * (1 + drift / 100 * (age + tb)) for hi, lo, age in aw], reach)
-        asl = pct([hi * (1 + drift / 100 * (age + ts)) for hi, lo, age in aw], 1 - reach)
-        buy, sell = max(buy, ab), min(sell, asl)
+        # only while the price is still inside its recent range: after a breakout above the usual tops (Toxic blowpipe)
+        # or a breakdown below the usual bottoms the old absolute levels no longer apply
+        if level <= pct([hi for hi, lo, age in aw], 0.5):
+            sell = min(sell, pct([hi * (1 + ds / 100 * (age + ts)) for hi, lo, age in aw], 1 - reach))
+        if level >= pct([lo for hi, lo, age in aw], 0.5):
+            buy = max(buy, pct([lo * (1 + drift / 100 * (age + tb)) for hi, lo, age in aw], reach))
     return buy, sell
 
 
