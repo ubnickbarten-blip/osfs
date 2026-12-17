@@ -795,7 +795,17 @@ function colMenu(el, cols, key, rerender){
 const CARDLIM = {};
 // live current prices (Wiki /latest, straight from the browser; falls back to the scan's prices)
 let LIVE = null;
-async function loadLive(){ try{ LIVE = (await j(WIKI+'latest')).data; }catch(e){ LIVE = null; } }
+async function loadLive(){ try{ LIVE = (await j(WIKI+'latest')).data; }catch(e){ LIVE = null; } await loadRecent(); }
+// Lowest real insta-sell per item since the scan, from the Wiki's 5-minute snapshots (the scan's own 6-hour check
+// stops at scan time). Max 14 snapshots (~70 min); only new ones are fetched on each refresh.
+const RECENT = {min:{}, done:new Set()};
+async function loadRecent(){
+  const last = Math.floor(Date.now()/1000/300)*300 - 300, from = Math.max(last - 13*300, LASTSCAN ? Math.floor(LASTSCAN/300)*300 - 300 : last - 13*300);
+  const ts = []; for(let t = from; t <= last; t += 300) if(!RECENT.done.has(t)) ts.push(t);
+  await Promise.all(ts.map(async t => { try{ const d = (await j(WIKI+'5m?timestamp='+t)).data || {};
+    for(const id in d){ const x = d[id]; if(x.avgLowPrice && x.lowPriceVolume) RECENT.min[id] = Math.min(RECENT.min[id] ?? Infinity, x.avgLowPrice); }
+    RECENT.done.add(t); }catch(e){} }));
+}
 function nowPx(r){
   const l = LIVE && LIVE[String(r.id)], t = Date.now()/1000;
   if(l && (l.low || l.high)) return {lo:l.low||r.low, hi:l.high||r.high, loAge: l.lowTime ? Math.round((t-l.lowTime)/60) : null, hiAge: l.highTime ? Math.round((t-l.highTime)/60) : null};
@@ -827,7 +837,7 @@ function ladderSteps(r){
   const lo = nowPx(r).lo, lim = r.limit ? r.limit*S.windows : Infinity;
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
-    const price = ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
+    const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
   const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * k)); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
@@ -910,7 +920,8 @@ function flipCalc(r, m){
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
   const px = nowPx(r), peak = !!(px.hi && px.hi > m.sell);
-  const buy = ruleBuy(rawBuy), sell = ruleSell(m.sell);
+  // falling: never at/above the low, also not after the price rule (,000 -> ,505) or 1-gp rounding on cheap items
+  const buy = (r.falling && lo) ? Math.min(ruleBuy(rawBuy), lo - 1) : ruleBuy(rawBuy), sell = ruleSell(m.sell);
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
   const lim = r.limit ? r.limit*S.windows : Infinity;
@@ -1095,6 +1106,7 @@ function renderLowball(){
       // a lowball must be UNDER the live low and under every real trade of the last 6 hours, otherwise it simply fills now
       if(lo && buy >= lo) return null;
       if(o.min6h && buy >= o.min6h && kk >= 1) return null;
+      if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
       const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
       const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
       const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
