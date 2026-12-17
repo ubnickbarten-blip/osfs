@@ -140,8 +140,17 @@ On Windows edit `config.env`; real environment variables (e.g. from Docker) take
   days (smaller margin, more fills); *Hold* = reached within 3 days ~60 % of the time. "Best" shows, per item,
   the mode with the highest Exp/day; the others are listed under *Alternatives*.
 
-- **Fills/day** = min(buy limit × windows/day, volume share × volume traded at your price levels per
-  day, budget ÷ buy price). Default share is 10 %. Raise it if you consistently get filled faster.
+- **Fills/day** = how many to put up: min(buy limit × windows/day, your share × what trades at your buy AND at
+  your sell per day, budget ÷ buy price). Default share is 50 %: as the best bid near the low you get most of
+  what is sold there (10 % said "2" for a Bowfa that really bought 8). Orange "(buys ≤ N)" = at this bid you
+  would buy up to N per day, but only the Fills number sells again at the target, so list only that many.
+- **Falling items** (risk tag "falling −x%/d"): the trend is measured in absolute %/day, not scaled to the item's
+  swing: slope of the last 3 days and median slope of the last 7 daily medians, plus how many of the last 6 days
+  closed lower. Falling = most days lower and the week sloping down, or a clear drop on both horizons, or below
+  its 60-day normal and still sliding. Then (Flips, ladder, backtest and Positions alike):
+  buy/sell targets are set for the level expected when they fill (Day: buy ½ day, sell 1½ days ahead; Hold:
+  1½ / 4 days), and the buy is never raised above the current low. Rising items keep today's targets.
+- **Buy limit**: if the Wiki has none (e.g. Bow of Faerdhinen (inactive)), 8 is assumed for items ≥ 10m ("8?").
 - **Gap now** = how far the current insta-sell is above your buy level. ≤ 0 % means it should fill fast.
 - **Spikes & dumps → Est/event** assumes you catch ~3 hours of the typical event volume at your share.
   Spikes come irregularly (every 2–7 days), so expect to hold.

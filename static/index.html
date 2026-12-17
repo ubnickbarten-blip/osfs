@@ -364,7 +364,7 @@
   <!-- SETTINGS -->
   <section id="settings">
     <div class="bar">
-      <label>Volume share % (your share of volume at your prices)<input type="number" id="cshare" value="10" step="1"></label>
+      <label title="As the best bid near the low (or the cheapest ask near the high) you get most of what trades at your price. 50% is realistic; lower it only for very crowded items.">Your share of the volume at your price %<input type="number" id="cshare" value="50" step="5"></label>
       <label>Buy windows / day (4h limit resets you actually use)<input type="number" id="cwin" value="4"></label>
       <label>Budget per slot (gp)<input type="number" id="cbudget" value="400000000" style="width:130px"></label>
       <label>Apply price rule (,000→,505 buy / ,495 sell; round 100k ±5,505)<select id="crule"><option value="1">On</option><option value="0">Off</option></select></label>
@@ -392,7 +392,9 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:10, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:50, windows:4, budget:4e8, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+// v2: the old default 10% badly underestimated fills (best bid near the low gets most trades: Bowfa 'buys 2' really bought 8)
+if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
@@ -784,9 +786,10 @@ const withNow = r => { const n = nowPx(r); return {lowNow:n.lo, highNow:n.hi, lo
 // long-term risk: above its 60-day normal, rallied, or falling (from the scan)
 const RISKTIP = {'above normal':'Today\'s price is far above its 60-day median (2× its normal deviation, min 5%): it can fall back (like the BGS in Dec 2026)',
   'rally':'Rose a lot within ~2 weeks (2.5× its normal deviation, min 8%): buying into a rally risks the top',
-  'falling':'Falling fast for this item (3 days: 1.5× its normal deviation, min 4%; 2 weeks: 2.5×, min 10%): sells may not reach the target'};
+  'falling':'Going down: over the last week most days were lower than the day before, or a clear slope over 3 and 7 days, or below its 60-day normal and still sliding. Buy and sell targets are already lowered for the expected drop, and the buy never outbids the low.'};
+const trendTxt = r => (r.d7!=null || r.d3!=null) ? `3d ${r.d3!=null?(r.d3>0?'+':'')+r.d3.toFixed(1):'?'}%/day · 7d ${r.d7!=null?(r.d7>0?'+':'')+r.d7.toFixed(1):'?'}%/day · ${r.downs??'?'} of last 6 days down` : '';
 const riskCell = r => (r.risk && r.risk.length)
-  ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}">${x}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median (normal deviation ±${r.ltv??'?'}%)">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
+  ? r.risk.map(x=>`<span class="tag risk" title="${RISKTIP[x]||''}${x==='falling' && trendTxt(r) ? ' — '+trendTxt(r) : ''}">${x}${x==='falling' && r.drift ? ' '+r.drift.toFixed(1)+'%/d' : ''}</span>`).join(' ') + (r.vs60!=null ? ` <span class="m" title="today vs the 60-day median (normal deviation ±${r.ltv??'?'}%)">${r.vs60>0?'+':''}${r.vs60}%</span>` : '')
   : (r.vs60!=null ? `<span class="m" title="today vs the 60-day median">${r.vs60>0?'+':''}${r.vs60}%</span>` : '<span class="m" title="no 60-day data yet">–</span>');
 const volOk = (v, t) => t==='all' || (t==='low' ? v < S.volLo : t==='med' ? (v >= S.volLo && v < S.volHi) : v >= S.volHi);
 const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item));
@@ -798,7 +801,7 @@ const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
 function ladderSteps(r){
   const L = r.ladder; if(!L) return null;
   const lo = nowPx(r).lo, lim = r.limit ? r.limit*S.windows : Infinity;
-  const b = L.b.map(([pc, p, v]) => { let raw = p; if(lo && raw >= lo) raw = lo + Math.max(1, Math.round(lo*(S.outbid||0)/100));
+  const b = L.b.map(([pc, p, v]) => { let raw = p; if(lo && raw >= lo) raw = r.falling ? lo : lo + Math.max(1, Math.round(lo*(S.outbid||0)/100));
     const price = ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
   const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(p); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
@@ -858,8 +861,9 @@ function flipCalc(r, m){
   const lo = nowPx(r).lo;
   let rawBuy = m.buy, now = false;
   if(lo && rawBuy >= lo){                                     // the price is at its dip already:
-    rawBuy = lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100));   // bid just above the current low so you fill before the other bids there
-    now = true;
+    if(r.falling) rawBuy = lo;                                // falling: never outbid the low, let it come to you
+    else { rawBuy = lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100));   // bid just above the current low so you fill before the other bids there
+      now = true; }
   }
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
@@ -872,7 +876,8 @@ function flipCalc(r, m){
   const fills = rawF >= 0.5 ? Math.max(1, Math.round(rawF)) : 0;                  // slow, pricey items: one offer still has a fair chance
   // backtest: average result per attempt (% of buy, incl. no-fill = 0 and stuck = dumped) -> expected gp
   const bt = m.bt || null, evGp = bt ? bt.ev / 100 * buy : null;
-  return {buy, sell, net, roi: net/buy*100, fills, pd: fills*net, cap: fills*buy, now, peak, bt, evGp,
+  const buyCap = qtyOf(Math.min(lim, S.share/100*m.vB, S.budget/buy));   // what you'd BUY per day if you list more
+  return {buy, sell, net, roi: net/buy*100, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp,
           xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
@@ -927,7 +932,7 @@ function renderFlips(){
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
-    {opt:1,k:'fills',h:'Fills/day',t:'expected fills per day with your settings',f:r=>fmt(r.fills)},
+    {opt:1,k:'fills',h:'Fills/day',t:'how many to put up per day: what you can buy AND sell again at these prices. If buyers dump more at your bid you would buy more (shown in orange) — list only this many.',f:r=>r.fills==null?'–':fmt(r.fills)+(r.buyCap>r.fills?` <span class="a" title="at this bid you would buy up to ${r.buyCap}/day, but only ~${r.fills}/day sell again at the target — list only ${r.fills}">(buys ≤${r.buyCap})</span>`:'')},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
     {k:'btWinPct',h:'Backtest',f:btCell,tf:btShort,wide:1},
@@ -941,7 +946,7 @@ function renderFlips(){
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
     {opt:1,k:'buyHours',h:'Buy hrs',t:'cheapest local hours',f:r=>hrs(r.buyHours)},
     {opt:1,k:'sellHours',h:'Sell hrs',t:'priciest local hours',f:r=>hrs(r.sellHours)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
@@ -1010,7 +1015,7 @@ function renderActive(){
     {opt:1,k:'v5',h:'Vol 5m',t:'insta-sell / insta-buy volume last 5 min',f:r=>`${short(r.lv5)} / ${short(r.hv5)}`},
     {k:'v1',h:'Vol 1h',t:'insta-sell / insta-buy volume last hour',f:r=>`${short(r.lv1)} / ${short(r.hv1)}`},
     {opt:1,k:'l1',h:'Avg 1h',t:'avg insta-sell / insta-buy last hour',f:r=>`${short(r.l1)} / ${short(r.h1)}`},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
     {k:'qty',h:'Qty/4h',f:r=>fmt(r.qty)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pot',h:'Potential/4h',f:r=>`<b class="g">${short(r.pot)}</b>`},
@@ -1070,7 +1075,7 @@ function spikeTable(el, rows){
     {k:'est',h:'Est/event',f:r=>`<b class="g">${short(r.est)}</b>`},
     {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
   ], rows, 'spikes', renderSpikes);
 }
 ['#sq','#stype','#smem','#stier','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
@@ -1243,6 +1248,20 @@ function windowPeaks(H, mids, len, step){
   }
   return out;
 }
+// same trend test as the scan (app.py trend/drift_of/is_falling): absolute %/day, not scaled to the item's swing
+function trendOf(mids){
+  const xs = mids.slice(-168), days = [];
+  for(let i = xs.length - 168; i < xs.length; i += 24){ if(i < 0) continue; const w = xs.slice(i, i+24).filter(Boolean); if(w.length) days.push(median(w)); }
+  let d7 = null, downs = null, d3 = null;
+  if(days.length >= 5){ const sl = []; for(let i=0;i<days.length;i++) for(let j=i+1;j<days.length;j++) sl.push((days[j]-days[i])/(j-i));
+    d7 = median(sl) / days[days.length-1] * 100; const t = days.slice(-7); downs = 0; for(let k=1;k<t.length;k++) if(t[k] < t[k-1]) downs++; }
+  const pts = mids.slice(-72).map((v,i)=>v?[i,Math.log(v)]:null).filter(Boolean);
+  if(pts.length >= 36){ const mx = pts.reduce((a,p)=>a+p[0],0)/pts.length, my = pts.reduce((a,p)=>a+p[1],0)/pts.length;
+    const den = pts.reduce((a,p)=>a+(p[0]-mx)**2,0); if(den) d3 = pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/den*24*100; }
+  const drift = (d3!=null && d7!=null && d3 < 0 && d7 < 0) ? Math.max(-5, (d3+d7)/2) : 0;
+  const falling = (d7!=null && downs!=null && d7 <= -0.3 && downs >= 4) || (d3!=null && d7!=null && d3 <= -0.8 && d7 < 0);
+  return {d3, d7, downs, drift, falling};
+}
 function levels(H, l){
   const mids = H.map(x => x.lo && x.hi ? (x.lo+x.hi)/2 : (x.lo || x.hi || null));
   const cm = mids.map((_,i) => { const w = mids.slice(Math.max(0,i-12), i+13).filter(Boolean); return w.length >= 6 ? median(w) : null; });
@@ -1315,18 +1334,20 @@ async function analysePos(item){
   let quick = fresh ? l.high - 1 : recent5.length ? Math.min(l.high || Infinity, median(recent5)) - 1 : (l.high ? l.high - 1 : null);
   // Day = a price reached within 24h on ~70% of days; Hold = reached within 72h ~60% of the time (same as Flips)
   const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
-  let day = level && p24.length >= 6 ? level * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? level * quant(p72, 0.40) : null;
-  let fast = level && p24.length >= 6 ? level * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
+  // falling item: each target is for the level expected by the time it sells (Fast ~½ day, Day ~1 day, Hold ~2½ days)
+  const tr = trendOf(mids), lv = t => level ? level * (1 + tr.drift/100 * t) : null;
+  let day = level && p24.length >= 6 ? lv(1) * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? lv(2.5) * quant(p72, 0.40) : null;
+  let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
   if(quick!=null){ fast = fast!=null ? Math.max(fast, quick) : quick; }
   if(fast!=null){ day = day!=null ? Math.max(day, fast) : fast; }
   if(day!=null){ hold = hold!=null ? Math.max(hold, day) : day; }
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
   const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
-  const out = {at:Date.now(), l, level, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
-  out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*level>=out.day).length/p24.length*100 : null;
-  out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*level>=out.fast).length/p24.length*100 : null;
-  out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*level>=out.hold).length/p72.length*100 : null;
+  const out = {at:Date.now(), l, level, tr, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
+  out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
+  out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
   const rec = EVENTS && EVENTS.items[String(item)];
   if(rec && out.sc){ const st = recStats(rec, 'spike', {period:90, depth:0.1, bf:true});
@@ -1393,6 +1414,7 @@ function posCard(p, a){
     const instNet = l.low ? l.low - tax(l.low,p.item) - p.buy : null;
     body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
+    if(a.tr && a.tr.falling) body += `<div class="pl bad" title="3d ${a.tr.d3!=null?a.tr.d3.toFixed(1):'?'}%/day · 7d ${a.tr.d7!=null?a.tr.d7.toFixed(1):'?'}%/day · ${a.tr.downs??'?'} of the last 6 days down">⚠ Falling about ${Math.abs(a.tr.drift||a.tr.d7||0).toFixed(1)}% per day — every day you wait costs roughly that. Fast/Day/Hold are already lowered for it; Quick or Fast is the safer choice.</div>`;
     body += relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
@@ -1718,7 +1740,7 @@ function recTable(el, rows){
     {opt:1,k:'est',h:'Est/event',f:r=>short(r.est)},
     {k:'wk',h:'Est/week',f:r=>`<b class="g">${short(r.wk)}</b>`},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit??'?'},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
   ], rows, 'recurring', renderRecurring);
 }
 ['#rq','#rtype','#rmem','#rtier','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth'].forEach(s=>$(s).addEventListener('input', renderRecurring));
