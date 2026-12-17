@@ -153,7 +153,8 @@
     .sfx button{min-height:36px;font-size:15px} }
   .sfx{display:flex;gap:6px;margin-top:4px}
   .sfx button{flex:1;text-transform:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
-  .sfx button:active{background:var(--acc);color:#111}
+  .sfx button:active, .sfx button.hit{background:var(--acc);color:#111}
+  .sfx{touch-action:manipulation;-webkit-user-select:none;user-select:none} .gpv{display:block}
   .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
   .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
   #lrec .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1117,10 +1118,21 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); const b = document.querySelector(`[data-act="listcustom"][data-id="${e.target.dataset.custom}"]`); if(b) b.click();
 });
 // k / m / b buttons under gp fields (the iPhone number pad has no letters)
-document.addEventListener('pointerdown', e => { if(e.target.closest('[data-sfx]')) e.preventDefault(); });   // keep focus + keyboard
+// Phones: act on the touch itself and cancel it, so the price box keeps focus, the keyboard stays open and nothing
+// jumps (on iPhone the tap otherwise blurs the box, the keyboard closes and the tap is lost). Mouse: click.
+let sfxTouchT = 0;
+document.addEventListener('touchstart', e => { if(e.target.closest && e.target.closest('[data-sfx]')) e.preventDefault(); }, {passive:false, capture:true});
+document.addEventListener('touchend', e => { const b = e.target.closest && e.target.closest('[data-sfx]'); if(!b) return;
+  e.preventDefault(); sfxTouchT = Date.now(); applySfx(b); }, {passive:false, capture:true});
+document.addEventListener('mousedown', e => { if(e.target.closest && e.target.closest('[data-sfx]')) e.preventDefault(); }, true);   // keep focus
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-sfx]'); if(!b) return;
+  const b = e.target.closest && e.target.closest('[data-sfx]'); if(!b) return;
   e.preventDefault(); e.stopPropagation();
+  if(Date.now() - sfxTouchT < 800) return;   // already handled by the touch
+  applySfx(b);
+}, true);
+function applySfx(b){
+  b.classList.add('hit'); setTimeout(()=>b.classList.remove('hit'), 150);
   const i = b.closest('label').querySelector('input'); if(!i) return;
   // typed digits: k/m/b sets or replaces the unit (31,8 + k + m -> 31,8m)
   // after a conversion (or on a full number): k/m/b/gp converts the same amount (31,800,000 -> 31,8m -> 31800k)
@@ -1131,15 +1143,15 @@ document.addEventListener('click', e => {
     if(Math.round(x * u) === v && x >= 0.01){ i.value = String(x).replace('.', ',') + b.dataset.sfx; i.dataset.conv = '1'; }  // only if nothing gets lost
   }
   else i.value = cur.replace(/[kmb]$/i, '') + b.dataset.sfx;
-  i.dispatchEvent(new Event('input', {bubbles:true})); i.focus();
+  i.dispatchEvent(new Event('input', {bubbles:true})); i.focus({preventScroll:true});
   try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){}
-}, true);
+}
 // live preview "= 294,100,000" under every gp field
 document.addEventListener('input', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
   if(e.isTrusted) delete i.dataset.conv;   // typing by hand ends "convert" mode
   let pv = i.parentElement.querySelector('.gpv');
-  if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; i.after(pv); }
+  if(!pv){ pv = document.createElement('span'); pv.className = 'gpv'; const sx = i.parentElement.querySelector('.sfx'); (sx || i).after(pv); }
   const v = parseGp(i.value);
   pv.textContent = i.value.trim() === '' ? '' : isNaN(v) ? '?' : '= ' + fmt(v);
   pv.style.color = isNaN(v) ? 'var(--bad)' : 'var(--mut)';
