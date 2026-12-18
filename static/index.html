@@ -879,7 +879,7 @@ function ladderSteps(r){
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
-  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * Math.min(k, 1))); /* a rise never lifts the sell */ return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.max(Math.round(p * Math.min(k, 1)), lo || 0)); /* a rise never lifts the sell; never under the live low */ return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
   const G = L.bt; let best = null;
@@ -973,7 +973,8 @@ function flipCalc(r, m){
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
   const px = nowPx(r), peak = !!(px.hi && px.hi > m.sell);
   // falling: never at/above the low, also not after the price rule (,000 -> ,505) or 1-gp rounding on cheap items
-  const buy = (r.falling && lo) ? Math.min(ruleBuy(rawBuy), lo - 1) : ruleBuy(rawBuy), sell = ruleSell(m.sell);
+  // sell never under the live low (buy offers already pay that: same rule as the scan); the low can have risen since
+  const buy = (r.falling && lo) ? Math.min(ruleBuy(rawBuy), lo - 1) : ruleBuy(rawBuy), sell = ruleSell(lo ? Math.max(m.sell, lo) : m.sell);
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
   const lim = r.limit ? r.limit*S.windows : Infinity;
