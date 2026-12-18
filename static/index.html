@@ -249,6 +249,7 @@
         <option value="fast">Fast (tighter prices, fills more often)</option>
         <option value="ladder">Ladder (best tested buy/sell combination)</option>
         <option value="wide">Hold 2–3 days (bigger margin)</option></select></label>
+      <label>Rank by<select id="frank" title="Per day: profit if you re-list every 4h buy-limit window. Per offer: ONE buy limit per flip (what you'd really put up for an overnight/day flip): min(buy limit, what the market fills in the offer's time, budget) × profit — so 30 fills/day on a limit of 8 counts as 8, and 5 fills/day on a limit of 8 counts as 5."><option value="offer">Per offer (1 buy limit)</option><option value="day">Per day (re-list every 4h)</option></select></label>
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min profit/ea<input id="fminea" data-gp inputmode="decimal" value="0" style="width:100px"></label>
@@ -460,7 +461,7 @@ document.body.classList.toggle('cardview', cardView());
 const TABS = ['flips','active','lowball','positions','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {lowball:{k:'xpn',d:-1}, flips:{k:'xpd',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const sortState = {lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
 const SORTDEF = JSON.parse(JSON.stringify(sortState));   // default sort per table, for 'Reset sort'
 
 // ---------- utils
@@ -951,6 +952,14 @@ function bidVsLow(r, raw, tb){
   if(r.falling) return {raw: Math.round(lo * Math.min(1 + Math.min(r.drift||0, 0) / 100 * (tb ?? 0.5), 0.995)), now:false};
   return {raw: lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100)), now:true};
 }
+// one offer = ONE buy limit (an overnight/day flip): min(limit, what the market fills in the offer's time, budget).
+// Fills/day already counts every 4h limit window; 30 fills/day on a limit of 8 is still 8 per offer, 5 is 5.
+function offerOf(r, c){
+  if(!c || c.net == null || !c.buy) return {oq:null, opd:null, oxp:null};
+  const days = c.mode === 'wide' ? 2.5 : 1, mkt = (c.fills || 0) * days;
+  const oq = Math.max(0, Math.floor(Math.min(r.limit || Infinity, mkt >= 0.5 ? Math.max(1, mkt) : 0, S.budget / c.buy)));
+  return {oq, opd: oq * c.net, oxp: c.evGp != null ? oq * c.evGp : null};
+}
 function flipCalc(r, m){
   if(!m) return null;
   const k = anchorK(r);
@@ -1034,11 +1043,14 @@ function renderFlips(){
     const passes = c => !(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap) || c.net < minEa
       || (bst==='now' && !c.now) || (bst==='dip' && c.now)
       || (btf !== 'any' && !(c.bt && c.bt.ev > 0)) || (btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)));
-    const byXpd = (a,b) => ((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd);
+    all.forEach(c => Object.assign(c, offerOf(r, c)));
+    const byXpd = $('#frank').value === 'offer'
+      ? (a,b) => ((b.oxp ?? -1e18) - (a.oxp ?? -1e18)) || (b.opd - a.opd)
+      : (a,b) => ((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd);
     const ok = all.filter(passes).sort(byXpd);
     if(!ok.length) continue;
     const c = mode==='best' ? ok[0] : (all.find(x=>x.mode===mode) ||
-      {mode, none:true, buy:null, sell:null, net:null, roi:null, fills:null, pd:null, cap:null, bt:null, xpd:null, btWinPct:null, gap:null});
+      {mode, none:true, buy:null, sell:null, net:null, roi:null, fills:null, pd:null, cap:null, bt:null, xpd:null, btWinPct:null, gap:null, oq:null, opd:null, oxp:null});
     const alts = all.filter(x=>x !== c);
     rows.push({...r, ...c, ...withNow(r), trendv: trendVal(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lb ? (lb.xpd ?? lb.pd) : null});
   }
@@ -1058,8 +1070,12 @@ function renderFlips(){
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
     {k:'btWinPct',h:'Backtest',f:btCell,tf:btShort,wide:1},
     {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
+    {k:'opd',h:'Per offer',t:'ONE buy limit per flip: qty = min(buy limit, what the market fills in the offer\'s time, budget) × profit/ea. (qty / limit) shown next to it.',
+      f:r=>r.opd==null?'<span class="m">–</span>':`<span class="g">${short(r.opd)}</span> <span class="m" title="you'd fill ${r.oq} of your buy limit ${r.limit ?? '?'}">(${r.oq}/${r.limit==null?'?':r.limit}${r.limitGuess?'?':''})</span>`},
+    {k:'oxp',h:'Exp/offer',t:'Per offer × the backtest: what one buy-limit offer earned on average, including times it did not fill or got stuck',
+      f:r=>r.oxp==null?'<span class="m">–</span>':`<b class="${cls(r.oxp)}">${short(r.oxp)}</b>`},
     {k:'ladderPd',h:'Price ladder',wide:1,f:ladderCell,tf:ladderShort},
-    {k:'alts',h:'Alternatives',wide:1,tf:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day">${MODELBL[a.mode]} ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>',f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
+    {k:'alts',h:'Alternatives',wide:1,tf:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day">${MODELBL[a.mode]} ${(()=>{ const v = $('#frank').value==='offer' ? a.oxp : a.xpd; return v==null?'–':short(v); })()}</span>`).join('<br>') : '<span class="m">–</span>',f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {k:'vs60',h:'Risk',wide:1,f:riskCell},
@@ -1071,7 +1087,8 @@ function renderFlips(){
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
-['#fq','#fmode','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
+$('#frank').addEventListener('input', () => { sortState.flips = SORTDEF.flips = {k: $('#frank').value==='offer' ? 'oxp' : 'xpd', d:-1}; });
+['#fq','#fmode','#frank','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
 async function loadActive(){
@@ -2251,6 +2268,8 @@ const FDEF = {};
     bar.appendChild(b);
   }
 })();
+
+sortState.flips = SORTDEF.flips = {k: $('#frank').value==='day' ? 'xpd' : 'oxp', d:-1};   // match a remembered 'Rank by'
 
 // ---------- phone: collapsible filters
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;

@@ -242,6 +242,14 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## Per offer (one buy limit)
+
+Fills/day counts every 4h buy-limit window, which is not how an overnight/day flip works. **Per offer** = what ONE
+buy-limit offer gives: qty = min(buy limit, what the market fills in the offer's time (1 day; Hold 2.5 days),
+budget) × profit/ea, with (qty/limit) next to it. 30 fills/day on a limit of 8 counts as 8; 5 fills/day on a limit
+of 8 counts as 5. **Exp/offer** = the same × the backtest. Flips → "Rank by" (default Per offer) picks each item's
+best mode and the sort by Exp/offer; "Per day" goes back to Exp/day.
+
 ## Recent floor for buys
 
 Without a clear trend the drift is 0, so a market that stepped up overnight kept getting yesterday's dip as its buy
