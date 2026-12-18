@@ -18,8 +18,14 @@ def compact(s):
 
 
 mapping = {m["id"]: m for m in get("mapping")}
-for arg in sys.argv[1:]:
-    iid = int(arg)
+byname = {m["name"].lower(): m["id"] for m in mapping.values()}
+# ids or names; names with spaces as one argument separated by commas: "Masori chaps,Zaryte crossbow"
+args = [a.strip() for a in " ".join(sys.argv[1:]).split(",")] if "," in " ".join(sys.argv[1:]) else sys.argv[1:]
+for arg in args:
+    iid = int(arg) if arg.isdigit() else byname.get(arg.lower())
+    if iid not in mapping:
+        print(f"=== unknown item: {arg}")
+        continue
     meta = mapping[iid]
     live = get(f"latest?id={iid}")["data"][str(iid)]
     h = get(f"timeseries?id={iid}&timestep=1h")["data"]

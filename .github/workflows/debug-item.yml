@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       ids:
-        description: "Item ids, space separated (e.g. 22324 for Ghrazi rapier)"
+        description: "Item ids (space separated) or names (comma separated), e.g. 22324 or Masori chaps,Ghrazi rapier"
         required: true
 jobs:
   debug:
@@ -15,4 +15,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q -r requirements.txt
-      - run: python debug_item.py ${{ github.event.inputs.ids }}
+      - run: python debug_item.py "${{ github.event.inputs.ids }}"
