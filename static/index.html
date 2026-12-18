@@ -20,8 +20,16 @@
   nav a.on{color:var(--txt);border-color:var(--acc)}
   main{padding:12px 16px}
   section{display:none}section.on{display:block}
-  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--panel);padding:10px;border-radius:6px;margin-bottom:10px}
-  .bar label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px}
+  .bar{display:flex;flex-wrap:wrap;gap:16px 10px;align-items:end;background:var(--panel);padding:10px 10px 14px;border-radius:6px;margin-bottom:10px}
+  .bar label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px;position:relative}
+  /* the "= 1,000,000" preview floats under the field in filter bars, so it never shifts a field out of line */
+  .bar input:not([type=checkbox]):not([type=radio]), .bar select{height:30px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+  .bar label > .gpv{position:absolute;left:0;top:100%;margin-top:1px;min-height:0;line-height:12px;font-size:10px;white-space:nowrap;pointer-events:none}
+  /* slim dark scrollbars that match the site (Chrome/Edge/Safari + Firefox) */
+  *{scrollbar-width:thin;scrollbar-color:#3a4150 transparent}
+  ::-webkit-scrollbar{width:8px;height:8px} ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#3a4150;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background:#565f73;background-clip:padding-box;border:2px solid transparent} ::-webkit-scrollbar-corner{background:transparent}
   input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:5px 7px;border-radius:4px;font-size:12px}
   input[type=number]{width:96px}
   summary.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
@@ -68,7 +76,7 @@
   tbody tr.open td{background:#2a2f38 !important}
   tr.det td{position:static;background:#20242b !important;padding:10px 12px;white-space:normal;text-align:left}
   tr.det .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}
-  tr.det .kv > div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
+  tr.det .kv > div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px solid var(--line);padding:4px 0;min-width:0} tr.det .kv > div:not(.full) .v{text-align:right;white-space:normal}
   tr.det .kv .k{color:var(--mut);font-size:11px} tr.det .kv .v{white-space:nowrap}
   tr.det .kv > div.full{grid-column:1/-1;justify-content:flex-start;gap:16px} tr.det .kv > div.full .v{white-space:normal;text-align:left}
   tr.det .dacts{margin-top:8px} tr.det .dacts a.btn{display:inline-block;text-decoration:none;color:var(--txt)}
@@ -743,6 +751,7 @@ function fitTable(el){
 }
 const fitAll = () => document.querySelectorAll('.wrap > table').forEach(fitTable);
 let fitT; window.addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitAll, 120); });
+const DETBIG = new Set(['btWinPct','btWin','ladderPd','alts']);   // details shown full-width (multi-line blocks)
 function table(el, cols, rows, key, rerender){
   const st = sortState[key];
   rows.sort((a,b)=>{ const x=a[st.k], y=b[st.k];
@@ -757,9 +766,12 @@ function table(el, cols, rows, key, rerender){
     rows.slice(0,400).forEach((r,i) => {
       const open = DETOPEN[key] === rowId(r);
       h += `<tr data-i="${i}" class="${open?'open':''}">` + vis.map(c=>`<td>${c.tf ? c.tf(r) : cell(c,r)}</td>`).join('') + '</tr>';
-      if(open) h += `<tr class="det"><td colspan="${vis.length}"><div class="kv">` +
-        cols.slice(1).filter(c=>c.h).map(c=>`<div class="${c.wide?'full':''}" title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
-        `</div>${r.id!=null && ID2ITEM[r.id] ? `<div class="dacts"><a class="btn sec sm" href="${itemHref(r.id)}">Chart &amp; details</a> <button class="btn sec sm" data-addpos="${r.id}">+ I bought this</button></div>` : ''}</td></tr>`;
+      // desktop details: all short fields packed in the grid first, the big blocks (backtest, price ladder,
+      // alternatives) full-width underneath, so no short field (High now, Exp/day, Risk) ends up alone on a line
+      if(open){ const dc = cols.slice(1).filter(c=>c.h), big = c => DETBIG.has(c.k);
+        h += `<tr class="det"><td colspan="${vis.length}"><div class="kv">` +
+        [...dc.filter(c=>!big(c)), ...dc.filter(big)].map(c=>`<div class="${big(c)?'full':''}" title="${esc(c.t||TIP[c.k]||'')}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
+        `</div>${r.id!=null && ID2ITEM[r.id] ? `<div class="dacts"><a class="btn sec sm" href="${itemHref(r.id)}">Chart &amp; details</a> <button class="btn sec sm" data-addpos="${r.id}">+ I bought this</button></div>` : ''}</td></tr>`; }
     });
     el.innerHTML = h + '</tbody>';
     el.querySelectorAll('th').forEach(th => th.onclick = () => { const k=th.dataset.k;
