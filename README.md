@@ -242,6 +242,26 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## ★ Best plan (the combined overview, opens first)
+
+One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same
+way: **expected profit for ONE offer** = qty (≤ one buy limit and your budget per slot) × the backtested average
+result per attempt (no-fills and stuck sells included). Per item only its best option counts; the best ones fill
+your free GE slots, highest first, within your gp.
+
+- **Session**: *Day* (you check every few hours: Fast, Day and Ladder flips) or *Night* (8-12h untouched:
+  Day/overnight flips and Lowball offers).
+- **Free GE slots**: empty = 8 minus your listed positions (held ones don't count). **Total gp**: empty = slots ×
+  budget per slot.
+- "Put these up now" + "Next best" for when a slot frees up. Active flips stay on their own tab.
+
+## Active flips: realistic sell
+
+Sell = the live insta-buy, but never above the last hour's average insta-buy (one high trade on a thin item made
+Tonalztics show a 2.9m margin while that hour's average spread was negative), minus ~2h of slide for falling items.
+The trend cell also says "flat 18h" when a falling item has stopped falling for now (the day-vs-day number still
+contains the drop).
+
 ## Positions: Hold and "stop asking"
 
 - **⏸ Hold**: take a position off the GE to free the slot and relist later. It shows "holding", never needs

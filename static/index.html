@@ -231,6 +231,7 @@
   <button class="btn" id="btnRescan">Rescan now</button>
 </header>
 <nav>
+  <a href="#plan" data-tab="plan">★ Best plan</a>
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
   <a href="#active" data-tab="active">Active flips (live)</a>
   <a href="#lowball" data-tab="lowball">Lowball (overnight)</a>
@@ -240,6 +241,26 @@
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
 <main>
+  <!-- BEST PLAN: the best of Flips + Lowball combined, filled into your free GE slots -->
+  <section id="plan">
+    <div class="bar">
+      <label>Session<select id="plsess" title="Day: you check every few hours (Fast, Day and Ladder flips). Night: offers sit 8–12h untouched (Day/overnight flips and lowball offers)."><option value="day">Day — I check every few hours</option><option value="night">Night — 8–12h, no checking</option></select></label>
+      <label>Free GE slots<input type="number" id="plslots" value="" min="1" max="8" style="width:70px" title="empty = 8 minus your positions that are listed (held ones don't count)"></label>
+      <label>Total gp to use<input id="plgp" data-gp inputmode="decimal" value="" placeholder="slots × budget" style="width:120px" title="empty = free slots × your budget per slot (Settings)"></label>
+      <label>Trend<select id="pltrend" title="green = rising, yellow = flat, red = falling"><option value="all">All</option><option value="notfalling">Not falling</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option></select></label>
+      <label>Members<select id="plmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
+      <label>Items I hold<select id="plheld"><option value="hide">Hide</option><option value="show">Show</option></select></label>
+      <label>Risk tags<select id="plrisk"><option value="all">Allow</option><option value="hide">Hide items with a risk tag</option></select></label>
+      <span class="count" id="plcount"></span>
+    </div>
+    <div class="hint">One list instead of five: every Flip mode and Lowball offer that made money in the backtest, scored the same way — <b>expected profit for ONE offer</b> (qty ≤ one buy limit and your budget per slot × the backtested average result, so no-fills and stuck sells are already counted). The best one per item fills your free slots, highest first, within your gp. Active flips stay on their own tab.</div>
+    <div class="cards" id="pltot"></div>
+    <h3 class="sub">Put these up now</h3>
+    <div class="wrap half"><table id="tplan"></table></div>
+    <h3 class="sub">Next best <span class="m">(if a slot frees up or one of the above isn't for you)</span></h3>
+    <div class="wrap half"><table id="tplan2"></table></div>
+  </section>
+
   <!-- FLIPS -->
   <section id="flips">
     <div class="bar">
@@ -460,10 +481,10 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['flips','active','lowball','positions','spikes','recurring','lookup','settings'];
+const TABS = ['plan','flips','active','lowball','positions','spikes','recurring','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'score',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
 const SORTDEF = JSON.parse(JSON.stringify(sortState));   // default sort per table, for 'Reset sort'
 
 // ---------- utils
@@ -552,7 +573,7 @@ function setTitle(){
 // #flips | #active | #spikes | #recurring | #settings | #lookup/<id>/<step>/<range>
 function parseRoute(){
   const [tab, id, step, range] = location.hash.replace(/^#/,'').split('/');
-  return {tab: TABS.includes(tab) ? tab : 'flips', id: +id || null, step: step || null, range: range || null};
+  return {tab: TABS.includes(tab) ? tab : 'plan', id: +id || null, step: step || null, range: range || null};
 }
 function go(hash){ if(location.hash !== hash) location.hash = hash; else route(); }
 const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}`;
@@ -1095,8 +1116,73 @@ function renderFlips(){
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
+  renderPlan();
+}
+// ---------- best plan: the best of Flips + Lowball per item, scored as expected profit for ONE offer
+function planCands(r, sess){
+  const out = [], cap = c => Math.max(0, Math.floor(Math.min(r.limit || Infinity, S.budget / c.buy, c.q)));
+  const add = (src, c, bt, evGp, fill) => { if(!c || !bt || evGp == null || !(evGp > 0) || !(c.net > 0)) return;
+    const q = cap(c); if(q < 1) return;
+    out.push({src, buy:c.buy, sell:c.sell, net:c.net, roi:c.net/c.buy*100, q, capital:q*c.buy, exp:q*evGp, ifAll:q*c.net, bt, fill, now:!!c.now}); };
+  const modes = sess === 'day' ? [['fast','Flip · fast'], ['typ','Flip · day']] : [['typ','Flip · overnight']];
+  for(const [md, lbl] of modes){ const c = flipCalc(r, r[md]); if(!c) continue;
+    const o = offerOf(r, {...c, mode: md}); add(lbl, {...c, q: o.oq || 0}, c.bt, c.evGp, c.bt && c.bt.n ? c.bt.fill / c.bt.n * 100 : null); }
+  if(sess === 'day'){ const L = ladderSteps(r), lb = L && L.best;
+    if(lb && lb.bt){ const lo = nowPx(r).lo;
+      add(`Flip · ladder ${lb.buy.pc}/${lb.sell.pc}`, {buy: lb.buy.price, sell: lb.sell.price, net: lb.net, q: lb.q, now: !!(lo && lb.buy.price >= lo)}, lb.bt, lb.bt.ev / 100 * lb.buy.price, lb.bt.n ? lb.bt.fill / lb.bt.n * 100 : null); } }
+  if(sess === 'night') for(const o of lowballOpts(r))
+    add(`Lowball · ${LBDEPTH[o.depth] || o.depth}`, {buy:o.buy, sell:o.sell, net:o.net, q:o.qty}, o.bt, o.evGp, o.fillPct);
+  return out.sort((a, b) => b.exp - a.exp);
+}
+function renderPlan(){
+  if(!$('#tplan') || !DATA.length) return;
+  const sess = $('#plsess').value, mem = $('#plmem').value, held = heldIds(), hideHeld = $('#plheld').value === 'hide', rk = $('#plrisk').value;
+  const listed = POS.pos.filter(p => !p.del && !p.done && p.list && !p.hold).length;
+  const slots = Math.max(1, Math.min(8, num('#plslots') || (8 - listed)));
+  const gp = parseGp($('#plgp').value) || slots * S.budget;
+  const best = [];
+  for(const r of DATA){
+    if(r.id === 13190) continue;
+    if(!memOk(r.members, mem) || !trendOk(r, $('#pltrend').value)) continue;
+    if(hideHeld && held.has(r.id)) continue;
+    if(rk === 'hide' && r.risk && r.risk.length) continue;
+    const c = planCands(r, sess)[0]; if(c) best.push({...r, ...c, ...withNow(r), trendv: trendVal(r), held: held.has(r.id)});
+  }
+  best.sort((a, b) => b.exp - a.exp);
+  const pick = [], rest = []; let used = 0;
+  for(const c of best){
+    if(pick.length < slots && used + c.capital <= gp){ pick.push(c); used += c.capital; }
+    else if(pick.length < slots && used < gp){   // fewer units so it still fits the gp that's left
+      const q = Math.floor((gp - used) / c.buy); if(q >= 1){
+        const k = q / c.q; pick.push({...c, q, capital: q * c.buy, exp: c.exp * k, ifAll: c.ifAll * k, partial: true}); used += q * c.buy; }
+      else rest.push(c); }
+    else rest.push(c);
+  }
+  const tE = pick.reduce((s, x) => s + x.exp, 0), tA = pick.reduce((s, x) => s + x.ifAll, 0);
+  $('#plcount').textContent = `${best.length} candidates · ${slots} slot${slots>1?'s':''}${listed ? ` (${listed} in use by positions)` : ''}`;
+  $('#pltot').innerHTML = card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">of ${short(gp)}</span>`) +
+    card('Expected profit', short(tE), cls(tE)) + card('If everything fills & sells', short(tA), 'g') + card('Session', sess === 'day' ? 'Day' : 'Night');
+  const cols = [
+    {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
+    {k:'src',h:'What',t:'which overview this comes from: Flip (fast / day / overnight / ladder) or Lowball (offer under the current low)',f:r=>`<span class="${r.src.startsWith('Lowball')?'lb':''}">${r.src}</span>`},
+    ...nowCols,
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="at the current low: fills soon">at low</span>':''}`},
+    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
+    {k:'q',h:'Qty',t:'one offer: at most one buy limit and your budget per slot',f:r=>`${fmt(r.q)} <span class="m">/ ${r.limit==null?'?':r.limit}</span>`},
+    {k:'capital',h:'Capital',f:r=>short(r.capital)},
+    {k:'fill',h:'Fills',t:'how often the buy filled in the backtest',f:r=>r.fill==null?'–':Math.round(r.fill)+'%'},
+    {k:'btw',h:'Backtest',f:r=>btShort(r)},
+    {k:'exp',h:'Exp profit',t:'qty × backtested average result per attempt (no-fills and stuck sells included)',f:r=>`<b class="${cls(r.exp)}">${short(r.exp)}</b>`},
+    {k:'ifAll',h:'If all sells',f:r=>`<span class="g">${short(r.ifAll)}</span>`},
+    {k:'vs60',h:'Risk',wide:1,f:riskCell},
+  ];
+  table($('#tplan'), cols, pick, 'plan', renderPlan);
+  table($('#tplan2'), cols, rest.slice(0, 25), 'plan2', renderPlan);
 }
 $('#frank').addEventListener('input', () => { sortState.flips = SORTDEF.flips = {k: $('#frank').value==='offer' ? 'oxp' : 'xpd', d:-1}; });
+['#plsess','#plslots','#plgp','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
 ['#fq','#fmode','#frank','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
@@ -1782,7 +1868,7 @@ function renderPositions(){
     attn:(a,b)=>{ const w = p => needsAttn(p, posAna[p.item]) ? 2 : p.hold ? 0 : 1; return (w(b)-w(a)) || (b.t-a.t); }};
   const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
   const nAttn = open.filter(p => needsAttn(p, posAna[p.item])).length, nHold = open.filter(p => p.hold).length;
-  updateHeaderPos(); syncAddBox();
+  updateHeaderPos(); syncAddBox(); if(typeof renderPlan === 'function') renderPlan();
   $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nHold ? ` · ${nHold} holding` : ''}${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
   $('#ptiles').innerHTML = open.length > 1 ? open.map(p => { const a = posAna[p.item], attn = needsAttn(p, a);
       return `<button type="button" class="ptile${attn ? ' attn' : ''}${p.hold ? ' held' : ''}" data-act="tile" data-id="${p.id}" title="${esc(p.name)}${p.hold ? ' · holding (not listed)' : ''}">${iconImg(p.item, 'tico')}<span>${fmt(left(p))}</span>${attn ? '<i>⏰</i>' : p.hold ? '<i>⏸</i>' : ''}</button>`; }).join('') : '';
@@ -2284,7 +2370,7 @@ $('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.
 
 // ---------- remember filter values per tab (this browser) + "Reset filters"
 const FKEY = 'osfsFilters';
-const FSECS = ['flips','active','lowball','spikes','recurring'];
+const FSECS = ['plan','flips','active','lowball','spikes','recurring'];
 const FDEF = {};
 (function(){
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
