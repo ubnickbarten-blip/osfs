@@ -2201,7 +2201,7 @@ const FDEF = {};
 // ---------- phone: collapsible filters
 const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
 document.querySelectorAll('section .bar').forEach(bar => {
-  if(['lookup','settings','positions'].includes(bar.parentElement.id)) return;   // forms that must stay visible
+  if(['lookup','settings','positions'].includes((bar.closest('section')||{}).id)) return;   // forms that must stay visible (also nested, e.g. the add-position form)
   const b = document.createElement('button');
   b.className = 'btn sec ftoggle'; b.type = 'button';
   const label = () => b.textContent = (bar.classList.contains('collapsed') ? 'Show filters ▾' : 'Hide filters ▴');
