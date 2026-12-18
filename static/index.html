@@ -247,6 +247,7 @@
       <label>Session<select id="plsess" title="Day: you check every few hours (Fast, Day and Ladder flips). Night: offers sit 8–12h untouched (Day/overnight flips and lowball offers)."><option value="day">Day — I check every few hours</option><option value="night">Night — 8–12h, no checking</option></select></label>
       <label>Free GE slots<input type="number" id="plslots" value="" min="1" max="8" style="width:70px" title="empty = 8 minus your positions that are listed (held ones don't count)"></label>
       <label>Total gp to use<input id="plgp" data-gp inputmode="decimal" value="" placeholder="slots × budget" style="width:120px" title="empty = free slots × your budget per slot (Settings)"></label>
+      <label>Min fill ≤12h %<input type="number" id="plfill" value="60" min="0" max="100" step="5" style="width:70px" title="buys less likely than this to fill within 12h from the current price go to 'Next best' instead"></label>
       <label>Trend<select id="pltrend" title="green = rising, yellow = flat, red = falling"><option value="all">All</option><option value="notfalling">Not falling</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option></select></label>
       <label>Members<select id="plmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Items I hold<select id="plheld"><option value="hide">Hide</option><option value="show">Show</option></select></label>
@@ -1181,7 +1182,9 @@ function renderPlan(){
   }
   best.sort((a, b) => b.exp - a.exp);
   const pick = [], rest = []; let used = 0;
+  const minFill = num('#plfill') || 0;
   for(const c of best){
+    if(c.fill != null && c.fill < minFill){ rest.push(c); continue; }   // won't fill within 12h often enough
     if(pick.length < slots && used + c.capital <= gp){ pick.push(c); used += c.capital; }
     else if(pick.length < slots && used < gp){   // fewer units so it still fits the gp that's left
       const q = Math.floor((gp - used) / c.buy); if(q >= 1){
@@ -1213,7 +1216,7 @@ function renderPlan(){
   table($('#tplan2'), cols, rest.slice(0, 25), 'plan2', renderPlan);
 }
 $('#frank').addEventListener('input', () => { sortState.flips = SORTDEF.flips = {k: $('#frank').value==='offer' ? 'oxp' : 'xpd', d:-1}; });
-['#plsess','#plslots','#plgp','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
+['#plsess','#plslots','#plgp','#plfill','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
 ['#fq','#fmode','#frank','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
