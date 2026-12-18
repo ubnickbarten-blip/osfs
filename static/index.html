@@ -35,14 +35,14 @@
   summary.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
   button.btn{background:var(--acc);color:#111;border:0;padding:6px 12px;border-radius:4px;cursor:pointer;font-weight:600}
   button.btn.sec{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
-  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:6px;overflow:hidden}
+  table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);border-radius:6px;overflow:clip}
   th,td{padding:6px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
   th{background:var(--panel2);color:var(--mut);font-weight:600;cursor:pointer;position:sticky;top:0;user-select:none;z-index:1}
   th:first-child,td:first-child{text-align:left}
   tr:hover td{background:#262b34}
   td a{color:var(--blue);cursor:pointer;text-decoration:none}
   td a:hover{text-decoration:underline}
-  .g{color:var(--good)}.b{color:var(--bad)}.m{color:var(--mut)}.a{color:var(--acc)}
+  .lb{color:#7fd8c4}.hb{color:#f0c674}.g{color:var(--good)}.b{color:var(--bad)}.m{color:var(--mut)}.a{color:var(--acc)}
   .tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:11px;background:var(--panel2)}
   .tag.spiking{background:#3a2f12;color:var(--acc)}
   .tag.risk{background:#3a1c1c;color:#ff8a80}.tag.dumping{background:#123a2a;color:var(--good)}
@@ -299,7 +299,7 @@
   <section id="spikes">
     <div class="bar">
       <label>Search<input id="sq" placeholder="item name"></label>
-      <label>Type<select id="stype"><option value="both">Spikes + dumps</option><option value="spike">Spikes (buy base, sell spike)</option><option value="dump">Dumps (bid dump, sell base)</option></select></label>
+      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it)"><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="low">Buy low (dumps + lowballs)</option><option value="high">Sell high (spikes + highballs)</option><option value="dump">Dumps</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
@@ -311,7 +311,7 @@
       <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
       <span class="count" id="scount"></span>
     </div>
-    <div class="hint">An event only counts if it is short and the price returns to its 48h base within 12h, so pumps and crashes (level shifts) are excluded. Qty = your volume share × typical volume per event hour × ~3 hours (min 1), capped by buy limit and budget. Est/event = qty × profit/ea.</div>
+    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 2× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. Est/event = qty × profit/ea.</div>
     <h3 class="sub">High volume <span class="m" id="shcount"></span></h3>
     <div class="wrap half"><table id="tspikesHi"></table></div>
     <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
@@ -373,7 +373,7 @@
   <section id="recurring">
     <div class="bar">
       <label>Search<input id="rq" placeholder="item name"></label>
-      <label>Type<select id="rtype"><option value="dump">Dumps (bid dump, sell base)</option><option value="spike">Spikes (buy base, sell spike)</option><option value="both">Both</option></select></label>
+      <label>Type<select id="rtype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume"><option value="low">Buy low (dumps + lowballs)</option><option value="high">Sell high (spikes + highballs)</option><option value="fast">Dumps + spikes (fast)</option><option value="slow">Lowballs + highballs (slow)</option><option value="all">All</option><option value="dump">Dumps</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="rmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="rtier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Period<select id="rper"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">1 year</option><option value="0">Everything logged</option></select></label>
@@ -715,7 +715,7 @@ const TIP = {
   dailyEdge:'Median gap between each day\'s low and high (after tax), last 15 days', hitRate:'Share of days where that low→high gap was at least 1.5%',
   buyHours:'Cheapest hours of the day (your time) — best moments for buys to fill', sellHours:'Priciest hours of the day (your time) — best for sells',
   limit:'GE buy limit per 4 hours', vol:'24h volume (the lower of buys and sells)', v24:'24h volume (the lower of buys and sells)',
-  kind:'Dump = buy the dip, sell back at base; Spike = sell into the spike', state:'Is it dumping or spiking right now?',
+  kind:'Dump = fast drop on a volume burst (bid into it); Lowball = slow dip at normal volume (standing low bid); Spike = fast rise on a volume burst; Highball = slow peak (standing high listing)', state:'Is it dumping or spiking right now?',
   base:'Normal price: median of the previous 48 hours', bid:'Buy offer price', lst:'Sell offer price', eroi:'Profit ÷ buy price',
   days:'Days with a dump/spike in the last ~15 days (number of events)', ratio:'Typical size of the move vs base',
   evol:'Market volume in a typical event hour', lastH:'Time since the last event', qty:'Items per event/4h with your settings',
@@ -978,9 +978,21 @@ function flipCalc(r, m){
 }
 // ---- trend (same test as the prices): rising = upward drift, falling = falling flag or downward drift, else flat
 const trendKind = r => !r || (r.d3 == null && r.drift == null) ? null : (r.falling || (r.drift||0) < 0) ? 'falling' : (r.drift||0) > 0 ? 'rising' : 'flat';
-const trendVal = r => !r ? null : (r.drift ? r.drift : (r.d3 ?? null));
+const trendVal = r => { if(!r) return null; if(r.drift) return r.drift;
+  if(r.falling){ const neg = [r.d1, r.d3, r.d7].filter(v => v != null && v < 0); return neg.length ? Math.min(...neg) : null; }
+  return r.d3 ?? null; };
 const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = trendKind(r); if(!k) return sel === 'notfalling';
   return sel === 'notfalling' ? k !== 'falling' : k === sel; };
+// ---- event kinds: dump/spike = fast move with a volume burst; lowball/highball = slow dip/peak at normal volume
+const EVK = {dump:'dump', spike:'spike', lowball:'lowballEv', highball:'highballEv'};   // scan keys ('lowball' = overnight lowball offers)
+const LOWK = k => k==='dump' || k==='lowball' || k==='anylow';
+const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 2x the normal hourly sells) — people panic-selling. Bid into it while it happens, sell back at base.'],
+  lowball:['lb','lowball','Lowball: a slow dip at normal volume — a few sales well below the usual range. Leave a standing low bid and wait; sell back at base.'],
+  spike:['a','spike','Spike: fast rise (<= 3h) on a volume burst (>= 2x the normal hourly buys). Hold stock bought at base and sell into it.'],
+  highball:['hb','highball','Highball: a slow peak at normal volume — a few buyers paying well above the usual range. Leave a standing high listing for stock bought at base.']};
+const kindCell = r => { const K = KINDS[r.kind] || ['m', r.kind, '']; return `<span class="${K[0]}" title="${esc(K[2])}">${K[1]}</span>`; };
+// qty per event: one buy-limit window (a move doesn't last 4 windows) and your share of that hour's volume
+const evQty = (r, vol, bid) => Math.max(0, Math.floor(Math.min(r.limit || Infinity, Math.max(1, S.share/100*(vol||0)), S.budget/bid)));
 const TRENDTIP = 'green ▲ rising, yellow ● flat, red ▼ falling — the same trend test the buy/sell prices use (3-day & 7-day slope, last 24h vs the day before)';
 function trendCell(r){
   const k = trendKind(r); if(!k) return '<span class="m">?</span>';
@@ -1216,15 +1228,15 @@ function renderSpikes(){
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
     if(stab && r.stability!=null && r.stability > stab) continue;
     if(stf!=='all' && r.state!==stf) continue;
-    for(const kind of ['spike','dump']){
-      if(type!=='both' && type!==kind) continue;
-      const e = r[kind]; if(!e || !e.events || e.days < days) continue;
+    for(const kind of ['dump','lowball','spike','highball']){
+      if(type!=='all' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
+         && !(type==='low' && LOWK(kind)) && !(type==='high' && !LOWK(kind))) continue;
+      const e = r[EVK[kind]]; if(!e || !e.events || e.days < days) continue;
       const bid = ruleBuy(e.bid), lst = ruleSell(e.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(eroi < roi || net<=0) continue;
       if(last && e.lastH > last) continue;
-      const lim = r.limit ? r.limit*S.windows : Infinity;
-      const qty = Math.max(0, Math.floor(Math.min(lim, Math.max(1, S.share/100*e.vol*3), S.budget/bid)));
-      rows.push({...r, kind, ...withNow(r), trendv: trendVal(r), events:e.events, days:e.days, ratio:e.ratio, evol:e.vol, lastH:e.lastH,
+      const qty = evQty(r, e.vol, bid);
+      rows.push({...r, kind, ...withNow(r), trendv: trendVal(r), events:e.events, days:e.days, ratio:e.ratio, evol:e.vol, enorm:e.norm, ehours:e.hours, lastH:e.lastH,
                  bid, lst, net, eroi, qty, est: qty*net, score: e.days*qty*net, v24: Math.min(r.volHigh24, r.volLow24)});
     }
   }
@@ -1240,7 +1252,7 @@ function spikeTable(el, rows){
   table(el, [
     {k:'name',h:'Item',f:nameCell},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
-    {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
+    {k:'kind',h:'Type',f:kindCell},
     {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
     ...nowCols,
     {opt:1,k:'base',h:'Base 48h',f:r=>fmt(r.base)},
@@ -1250,7 +1262,8 @@ function spikeTable(el, rows){
     {k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
     {k:'days',h:'Days (15)',t:'distinct days with an event in the window',f:r=>`${r.days} <span class="m">(${r.events}×)</span>`},
     {opt:1,k:'ratio',h:'Typical move',f:r=>pctf((r.ratio-1)*100)},
-    {opt:1,k:'evol',h:'Vol/event hr',t:'typical market volume in a spike/dump hour',f:r=>short(r.evol)},
+    {opt:1,k:'evol',h:'Vol/event hr',t:'typical volume on that side in the event hour (vs the normal hour)',f:r=>`${short(r.evol)}${r.enorm?` <span class="m">(${(r.evol/r.enorm).toFixed(1)}×)</span>`:''}`},
+    {opt:1,k:'ehours',h:'Lasts',t:'how long a move typically lasts',f:r=>r.ehours==null?'–':r.ehours+'h'},
     {k:'lastH',h:'Last',f:r=>r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
     {k:'qty',h:'Qty',f:r=>fmt(r.qty)},
     {k:'est',h:'Est/event',f:r=>`<b class="g">${short(r.est)}</b>`},
@@ -1582,7 +1595,7 @@ async function analysePos(item){
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
   // recurring spike target (from the long-term log), if this item spikes regularly
   const rec = EVENTS && EVENTS.items[String(item)];
-  if(rec && out.sc){ const st = recStats(rec, 'spike', {period:90, depth:0.1, bf:true});
+  if(rec && out.sc){ const st = recStats(rec, 'anyhigh', {period:90, depth:0.1, bf:true});
     if(st && st.n >= 3) out.spike = {price: ruleSell(Math.round((level || out.sc.base)*st.ratio)), every: st.mInt, due: st.due, reg: regLabel(st.cv)}; }
   posAna[item] = out; return out;
 }
@@ -1909,17 +1922,19 @@ function episodes(evs){
 }
 function recStats(rec, kind, o){
   if(!rec) return null;
-  const nowH = Date.now()/3600e3, k = kind==='dump' ? 0 : 1;
+  const nowH = Date.now()/3600e3, k = LOWK(kind) ? 0 : 1;
   const h0 = rec.h0 ?? Infinity, useQ = o.bf && rec.q;
   const c0 = Math.min(h0, useQ ? (rec.q0 ?? Infinity) : Infinity);
   if(!isFinite(c0)) return null;
   const ps = o.period ? Math.max(c0, nowH - o.period*24) : c0, spanH = nowH - ps;
   if(spanH < 72) return null;
-  const conv = (e,res) => ({h:e[0], ratio:e[2]/1000, depth: k ? e[2]/1000-1 : 1-e[2]/1000, vol:e[3]/res, rec:e[4], price:e[5], res});
+  const conv = (e,res) => ({h:e[0], ratio:e[2]/1000, depth: k ? e[2]/1000-1 : 1-e[2]/1000, vol:e[3]/res, rec:e[4], price:e[5], res, sg:e[6], hrs:e[7]});
+  // fast kinds: surge flag set (old log entries without the flag count as fast); slow kinds: surge 0
+  const kOk = e => kind==='anylow' || kind==='anyhigh' ? true : (kind==='lowball' || kind==='highball') ? e[6]===0 : e[6]!==0;
   // at least 4 gp of movement (same as the scan): on a 2-5 gp item a 1 gp tick is 20-50% and means nothing
   const ticks = e => !e.price || !e.ratio || Math.abs(e.price - e.price / e.ratio) >= 4;
-  let evs = (rec.h||[]).filter(e => e[1]===k && e[0]>=ps).map(e=>conv(e,1)).filter(e => e.depth >= o.depth && ticks(e));
-  if(useQ) evs = evs.concat(rec.q.filter(e => e[1]===k && e[0]>=ps && e[0]<h0).map(e=>conv(e,6)).filter(e => e.depth >= o.depth*0.6 && ticks(e)));
+  let evs = (rec.h||[]).filter(e => e[1]===k && kOk(e) && e[0]>=ps).map(e=>conv(e,1)).filter(e => e.depth >= o.depth && ticks(e));
+  if(useQ) evs = evs.concat(rec.q.filter(e => e[1]===k && kOk(e) && e[0]>=ps && e[0]<h0).map(e=>conv(e,6)).filter(e => e.depth >= o.depth*0.6 && ticks(e)));
   evs.sort((a,b)=>a.h-b.h);
   const ep = episodes(evs), n = ep.length;
   if(!n) return null;
@@ -1950,11 +1965,10 @@ function recStats(rec, kind, o){
 function recTrade(r, kind, st){
   const base = r.level || r.base;   // today's level (falls back to the 48h base for old scan files)
   let bid, lst;
-  if(kind==='dump'){ bid = ruleBuy(Math.round(base*st.ratio)); lst = ruleSell(Math.round(base*1.01)); }
+  if(LOWK(kind)){ bid = ruleBuy(Math.round(base*st.ratio)); lst = ruleSell(Math.round(base*1.01)); }
   else { bid = ruleBuy(Math.round(base*0.99)); lst = ruleSell(Math.round(base*st.ratio)); }
   const net = lst - tax(lst, r.id) - bid;
-  const lim = r.limit ? r.limit*S.windows : Infinity;
-  const qty = Math.max(0, Math.floor(Math.min(lim, Math.max(1, S.share/100*(st.vol||0)*3), S.budget/bid)));
+  const qty = evQty(r, st.vol, bid);
   return {bid, lst, net, eroi: net/bid*100, qty, est: qty*net, wk: qty*net*st.perWeek};
 }
 function renderRecurring(){
@@ -1970,8 +1984,9 @@ function renderRecurring(){
     if(stf!=='all' && r.state!==stf) continue;
     if(r.id===13190) continue;  // bond: excluded
     const rec = EVENTS.items[String(r.id)]; if(!rec) continue;
-    for(const kind of ['dump','spike']){
-      if(type!=='both' && type!==kind) continue;
+    for(const kind of ['dump','lowball','spike','highball']){
+      if(type!=='all' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
+         && !(type==='low' && LOWK(kind)) && !(type==='high' && !LOWK(kind))) continue;
       const st = recStats(rec, kind, o);
       if(!st || st.n < minEv || st.weeksHit < wks) continue;
       if(reg==='semi' && !(st.cv!=null && st.cv<0.8)) continue;
@@ -1994,7 +2009,7 @@ function recTable(el, rows){
   table(el, [
     {k:'name',h:'Item',f:nameCell},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
-    {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
+    {k:'kind',h:'Type',f:kindCell},
     {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
     {k:'n',h:'Events',t:'events in the period (days covered)',f:r=>`${r.n} <span class="m">/ ${Math.round(r.spanD)}d</span>`},
     {k:'perWeek',h:'/week',f:r=>r.perWeek.toFixed(1)},
@@ -2036,9 +2051,9 @@ function renderItemRecurring(id){
   const o = recOpts(), sc = DATA.find(r=>r.id===id);
   const perLabel = o.period ? `last ${o.period} days` : 'everything logged';
   let html = `<h3 class="sub">Recurring pattern <span class="m">(${perLabel}, min depth ${Math.round(o.depth*100)}% — set on the Recurring tab)</span></h3><div class="grid2">`;
-  for(const kind of ['dump','spike']){
-    const st = recStats(rec, kind, o);
-    html += `<div class="box"><b class="${kind==='dump'?'g':'a'}">${kind==='dump'?'Dumps':'Spikes'}</b>`;
+  for(const kind of ['anylow','anyhigh']){
+    const st = recStats(rec, kind, o), lowS = kind==='anylow';
+    html += `<div class="box"><b class="${lowS?'g':'a'}">${lowS?'Dumps & lowballs':'Spikes & highballs'}</b>`;
     if(!st){ html += `<div class="hint">none in this period</div></div>`; continue; }
     const t = sc ? recTrade(sc, kind, st) : null;
     html += `<div class="cards" style="margin-top:6px">` +
@@ -2047,12 +2062,12 @@ function renderItemRecurring(id){
       card('Typical depth', pctf(st.depth*100,0)+(st.lvlFrom6h?' <span class="m" style="font-size:11px">6h avg</span>':'')) + card('Recovery', st.rec==null?'–':st.rec+'h') +
       card('Last', dur(st.lastAgo)+' ago') + card('Next', st.due==null?'–':st.due<0?'overdue '+dur(-st.due):'in '+dur(st.due)) +
       (t ? card('Bid → list', `${short(t.bid)} → ${short(t.lst)}`) + card('Est/week', short(t.wk), 'g') : '') +
-      `</div><div class="k m">Day of week</div>${strip(DOW, st.dow, kind==='dump'?'63,178,127':'224,165,38')}` +
-      `<div class="k m">Hour of day (local, hourly events)</div>${strip([...Array(24).keys()].map(h=>String(h).padStart(2,'0')), st.hrc, kind==='dump'?'63,178,127':'224,165,38')}`;
+      `</div><div class="k m">Day of week</div>${strip(DOW, st.dow, lowS?'63,178,127':'224,165,38')}` +
+      `<div class="k m">Hour of day (local, hourly events)</div>${strip([...Array(24).keys()].map(h=>String(h).padStart(2,'0')), st.hrc, lowS?'63,178,127':'224,165,38')}`;
     const recent = st.ep.slice(-12).reverse();
-    html += `<table><thead><tr><th>When</th><th>Move</th><th>Price</th><th>Vol/h</th><th>Back in</th></tr></thead><tbody>` +
+    html += `<table><thead><tr><th>When</th><th>Type</th><th>Move</th><th>Price</th><th>Vol/h</th><th>Back in</th></tr></thead><tbody>` +
       recent.map(e=>`<tr><td>${new Date(e.h*3600e3).toLocaleString(undefined,{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${e.res===6?' <span class="m">(6h)</span>':''}</td>
-        <td>${pctf((e.ratio-1)*100,0)}</td><td>${fmt(e.price)}</td><td>${short(e.vol)}</td><td>${e.res===1&&e.rec>=0?e.rec+'h':'–'}</td></tr>`).join('') +
+        <td>${e.sg==null?'<span class="m">–</span>':kindCell({kind: lowS ? (e.sg ? 'dump' : 'lowball') : (e.sg ? 'spike' : 'highball')})}</td><td>${pctf((e.ratio-1)*100,0)}</td><td>${fmt(e.price)}</td><td>${short(e.vol)}</td><td>${e.res===1&&e.rec>=0?e.rec+'h':'–'}</td></tr>`).join('') +
       `</tbody></table></div>`;
   }
   el.innerHTML = html + '</div>';
@@ -2060,7 +2075,7 @@ function renderItemRecurring(id){
 function eventMarkers(id){
   const rec = EVENTS && EVENTS.items[String(id)]; if(!rec) return null;
   const o = {...recOpts(), period:0}, out = {};
-  for(const kind of ['dump','spike']){ const st = recStats(rec, kind, o); out[kind] = st ? st.ep.map(e=>({x:e.h*3600e3, y:e.price})) : []; }
+  for(const kind of ['dump','spike']){ const st = recStats(rec, kind==='dump' ? 'anylow' : 'anyhigh', o); out[kind] = st ? st.ep.map(e=>({x:e.h*3600e3, y:e.price})) : []; }
   return out;
 }
 
@@ -2133,7 +2148,7 @@ async function showItem(id){
   if(sc){
     cards += card('Trend 3d / window', `${pctf(sc.tr3d)} / ${pctf(sc.trWin)}`) +
       card('Cheapest / priciest hrs', `${hrs(sc.buyHours)} → ${hrs(sc.sellHours)}`) +
-      card('Spikes / dumps (days)', `${sc.spike.days||0} / ${sc.dump.days||0}`) +
+      card('Spikes / dumps (days)', `${sc.spike.days||0} / ${sc.dump.days||0}` + ((sc.highballEv||sc.lowballEv) ? ` <span class="m" style="font-size:11px">+ slow ${sc.highballEv?.days||0} / ${sc.lowballEv?.days||0}</span>` : '')) +
       card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`);
   }
   $('#lcards').innerHTML = cards;
@@ -2227,7 +2242,7 @@ const FDEF = {};
     const bar = document.querySelector(`#${sec} .bar`); if(!bar) continue;
     const fields = [...bar.querySelectorAll('input[id],select[id]')];
     FDEF[sec] = Object.fromEntries(fields.map(f=>[f.id, f.value]));
-    for(const f of fields){ if(saved[f.id] != null) f.value = saved[f.id];
+    for(const f of fields){ if(saved[f.id] != null){ f.value = saved[f.id]; if(f.tagName==='SELECT' && f.value==='') f.value = FDEF[sec][f.id]; }   // option renamed/removed -> default
       f.addEventListener('input', () => { const cur = JSON.parse(localStorage.getItem(FKEY)||'{}'); cur[f.id] = f.value; localStorage.setItem(FKEY, JSON.stringify(cur)); }); }
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sec sm'; b.textContent = 'Reset filters';
     b.onclick = () => { const cur = JSON.parse(localStorage.getItem(FKEY)||'{}');

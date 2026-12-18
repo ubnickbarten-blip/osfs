@@ -828,14 +828,46 @@ def event_threshold(mids, x_max):
     return min(x_max, max(0.04, 4 * med(dev)))
 
 
+SURGE_X = 2.0      # a real dump/spike: that side traded >= 2x its normal hourly volume ...
+SURGE_MAX_H = 3    # ... and the move was over within 3 hours. Otherwise it's a slow dip/peak: a lowball/highball
+
+
+def side_norm(h, i, key, nb=48):
+    """Median volume of one side (lowPriceVolume / highPriceVolume) per bucket over the nb buckets before i."""
+    return med([(h[j].get(key) or 0) for j in range(max(0, i - nb), i)]) if i > 0 else 0
+
+
+def episodes_of(hits, gap):
+    """Group detected buckets [(i, ts, ratio, vol, norm), ...] into episodes: buckets <= gap apart are one move."""
+    out = []
+    for e in hits:
+        if out and e[0] - out[-1][-1][0] <= gap:
+            out[-1].append(e)
+        else:
+            out.append([e])
+    return out
+
+
+def classify(ep, low, step_h=1):
+    """One episode -> (ts, ratio, vol, norm, surge, hours). Extreme bucket = lowest insta-sell (dump) or highest
+    insta-buy (spike). surge = short and a real volume burst on that side; else it's a slow dip/peak."""
+    ext = min(ep, key=lambda e: e[2]) if low else max(ep, key=lambda e: e[2])
+    hours = (ep[-1][0] - ep[0][0] + 1) * step_h
+    burst = max((e[3] / e[4]) if e[4] else (9 if e[3] >= 5 else 0) for e in ep)
+    return ext[1], ext[2], ext[3], ext[4], hours <= max(SURGE_MAX_H, step_h) and burst >= SURGE_X, hours
+
+
 def events(h, mids, item_id, base_now):
-    """Short-lived spikes (insta-buy >= base*(1+X)) and dumps (insta-sell <= base*(1-X)) that RETURN to the
-    local 48h base within 12h. Level shifts / pumps are ignored because the price does not come back.
-    X is per item (event_threshold) and the move must be at least MIN_TICKS gp."""
+    """Short-lived moves that RETURN to the local 48h base within 12h (level shifts / pumps are ignored).
+    X is per item (event_threshold) and the move must be at least MIN_TICKS gp. Consecutive hours are ONE move.
+    Each move is either
+      dump / spike      : fast (<= 3h) with a volume burst (>= 2x the normal hourly volume on that side):
+                          people panic-sell / panic-buy; catch it with an offer while it happens
+      lowball / highball: a slow dip / peak at normal volume (hours long): just a few sales below/above the
+                          usual range; you catch these with a standing low bid / high listing."""
     x_pct = event_threshold(mids, CFG["spike_pct"])
     n = len(h)
-    spikes, dumps = [], []
-    last_s = last_d = -99
+    hs, hd = [], []
     for i in range(48, n):
         win = [v for v in mids[i - 48:i] if v]
         if len(win) < 30:
@@ -844,19 +876,17 @@ def events(h, mids, item_id, base_now):
         fut = [v for v in mids[i + 1:i + 13] if v]
         if len(fut) < 4 and i < n - 3:
             continue
-        returns = abs((med(fut) if fut else base) / base - 1) < 0.05
-        if not returns:
+        if abs((med(fut) if fut else base) / base - 1) >= 0.05:
             continue
         x = h[i]
         # troll trades on thin items (Rocking chair "x292" on one sale) are not events: >= 2 trades and within x3 / x0.33
-        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and x["avgHighPrice"] - base >= MIN_TICKS \
-                and x["avgHighPrice"] <= base * 3 and (x.get("highPriceVolume") or 0) >= 2 and i - last_s >= 6:
-            spikes.append((x["timestamp"], x["avgHighPrice"] / base, x.get("highPriceVolume") or 0))
-            last_s = i
-        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and base - x["avgLowPrice"] >= MIN_TICKS \
-                and x["avgLowPrice"] >= base / 3 and (x.get("lowPriceVolume") or 0) >= 2 and i - last_d >= 6:
-            dumps.append((x["timestamp"], x["avgLowPrice"] / base, x.get("lowPriceVolume") or 0))
-            last_d = i
+        hp, lp = x.get("avgHighPrice"), x.get("avgLowPrice")
+        if hp and hp >= base * (1 + x_pct) and hp - base >= MIN_TICKS and hp <= base * 3 \
+                and (x.get("highPriceVolume") or 0) >= 2:
+            hs.append((i, x["timestamp"], hp / base, x.get("highPriceVolume") or 0, side_norm(h, i, "highPriceVolume")))
+        if lp and lp <= base * (1 - x_pct) and base - lp >= MIN_TICKS and lp >= base / 3 \
+                and (x.get("lowPriceVolume") or 0) >= 2:
+            hd.append((i, x["timestamp"], lp / base, x.get("lowPriceVolume") or 0, side_norm(h, i, "lowPriceVolume")))
 
     def summary(ev, kind):
         if not ev:
@@ -864,7 +894,7 @@ def events(h, mids, item_id, base_now):
         ratio = med([e[1] for e in ev])
         vol = med([e[2] for e in ev])
         days = len({datetime.fromtimestamp(e[0], TZ).date() for e in ev})
-        if kind == "spike":
+        if kind in ("spike", "highball"):
             bid = round(base_now * 0.99)
             lst = round(base_now * ratio)
         else:
@@ -872,27 +902,33 @@ def events(h, mids, item_id, base_now):
             lst = round(base_now * 1.01)
         net = lst - ge_tax(lst, item_id) - bid
         return {"events": len(ev), "days": days, "ratio": round(ratio, 3), "vol": round(vol),
+                "norm": round(med([e[3] for e in ev]), 1), "hours": round(med([e[5] for e in ev]), 1),
                 "lastH": round((time.time() - ev[-1][0]) / 3600), "bid": bid, "list": lst, "net": net,
                 "roi": round(net / bid * 100, 1) if bid else 0,
                 "times": [e[0] for e in ev][-12:]}
 
-    sp, du = summary(spikes, "spike"), summary(dumps, "dump")
-    sp["thr"] = du["thr"] = round(x_pct * 100, 1)
-    return sp, du
+    out = {}
+    for hits, low, fast, slow in ((hs, False, "spike", "highball"), (hd, True, "dump", "lowball")):
+        eps = [classify(ep, low) for ep in episodes_of(hits, 2)]
+        out[fast] = summary([e for e in eps if e[4]], fast)
+        out[slow] = summary([e for e in eps if not e[4]], slow)
+    for v in out.values():
+        v["thr"] = round(x_pct * 100, 1)
+    return out
 
 
 def detect(h, step_h, thr):
-    """Raw short-lived dumps/spikes for the long-term log, same rules as events() but for any timestep:
-    base = median of the prior 48h, the price must be back within 5% of base within 12h.
-    Returns (first timestamp where detection was possible, [(ts, kind, ratio, vol, recovery_h, price)])."""
+    """Dumps/spikes for the long-term log, same rules as events() but for any timestep: base = median of the prior
+    48h, the price must be back within 5% of base within 12h; consecutive buckets are ONE move (its extreme bucket).
+    Returns (first timestamp where detection was possible,
+             [(ts, kind, ratio, vol, recovery_h, price, surge 1/0, hours)]). surge 0 = slow dip/peak (lowball/highball)."""
     nb, nf = 48 // step_h, 12 // step_h
-    cool = max(1, 6 // step_h)
     min_b, min_f, tail = max(3, int(nb * 0.62)), max(1, 4 // step_h), max(1, 3 // step_h)
     mids = [mid_of(x) for x in h]
     n = len(h)
     if n <= nb:
         return None, []
-    out, last = [], {"d": -99, "s": -99}
+    hits = {0: [], 1: []}
     for i in range(nb, n):
         win = [v for v in mids[i - nb:i] if v]
         if len(win) < min_b:
@@ -903,30 +939,38 @@ def detect(h, step_h, thr):
             continue
         if abs((med(fut) if fut else base) / base - 1) >= 0.05:
             continue
-
-        def recovery():
-            for j in range(i + 1, min(n, i + 1 + nf * 2)):
-                if mids[j] and abs(mids[j] / base - 1) < 0.05:
-                    return (j - i) * step_h
-            return -1
-
         x = h[i]
         lp, hp = x.get("avgLowPrice"), x.get("avgHighPrice")
         if lp and lp <= base * (1 - thr) and base - lp >= MIN_TICKS and lp >= base / 3 \
-                and (x.get("lowPriceVolume") or 0) >= 2 and i - last["d"] >= cool:
-            out.append((x["timestamp"], 0, lp / base, x.get("lowPriceVolume") or 0, recovery(), lp))
-            last["d"] = i
+                and (x.get("lowPriceVolume") or 0) >= 2:
+            hits[0].append((i, x["timestamp"], lp / base, x.get("lowPriceVolume") or 0,
+                            side_norm(h, i, "lowPriceVolume", nb), base, lp))
         if hp and hp >= base * (1 + thr) and hp - base >= MIN_TICKS and hp <= base * 3 \
-                and (x.get("highPriceVolume") or 0) >= 2 and i - last["s"] >= cool:
-            out.append((x["timestamp"], 1, hp / base, x.get("highPriceVolume") or 0, recovery(), hp))
-            last["s"] = i
+                and (x.get("highPriceVolume") or 0) >= 2:
+            hits[1].append((i, x["timestamp"], hp / base, x.get("highPriceVolume") or 0,
+                            side_norm(h, i, "highPriceVolume", nb), base, hp))
+    out = []
+    for k, hl in hits.items():
+        for ep in episodes_of(hl, max(1, 2 // step_h)):
+            ts, ratio, vol, _, surge, hours = classify(ep, k == 0, step_h)
+            ext = next(e for e in ep if e[1] == ts)
+            i, base = ep[-1][0], ext[5]
+            rec = -1
+            for j in range(i + 1, min(n, i + 1 + nf * 2)):
+                if mids[j] and abs(mids[j] / base - 1) < 0.05:
+                    rec = (j - ext[0]) * step_h
+                    break
+            out.append((ts, k, ratio, vol, rec, ext[6], 1 if surge else 0, hours))
+    out.sort()
     return h[nb]["timestamp"], out
 
 
 # ----------------------------------------------------------------------------- long-term event log
 # items[id] = {"n": name, "h": [...hourly events], "h0": first covered hour, "ht": last update hour,
 #              "q": [...6h backfill events], "q0": first covered hour, "qt": last backfill hour}
-# event = [hour index (unix ts // 3600), kind 0=dump 1=spike, price/base x1000, volume, recovery h (-1 = n/a), price]
+# event = [hour index (unix ts // 3600), kind 0=dump 1=spike, price/base x1000, volume, recovery h (-1 = n/a), price,
+#          surge 1 = fast + volume burst (dump/spike) / 0 = slow dip/peak (lowball/highball), hours the move lasted]
+# (older entries have no surge/hours: shown as dump/spike)
 EVENTS_FILE = DATA / "events.json"
 LOG = {"v": 1, "updated": None, "items": {}}
 
@@ -947,7 +991,7 @@ def log_merge(item_id, name, step_h, win_start, evs):
     key = "h" if step_h == 1 else "q"
     ws = int(win_start // 3600)
     kept = [e for e in rec.get(key, []) if e[0] < ws]
-    new = [[int(ts // 3600), k, round(r * 1000), int(v), int(rh), round(p)] for ts, k, r, v, rh, p in evs]
+    new = [[int(ts // 3600), k, round(r * 1000), int(v), int(rh), round(p), int(sg), int(hr)] for ts, k, r, v, rh, p, sg, hr in evs]
     cut = int(time.time() // 3600) - CFG["event_keep_days"] * 24
     rec[key] = [e for e in kept + new if e[0] >= cut]
     rec[key + "0"] = max(min(rec.get(key + "0", ws), ws), cut)
@@ -1012,7 +1056,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         falling = True
     edge, hit = daily_edge(h, iid)
     buy_h, sell_h = hour_pattern(h)
-    spike, dump = events(h, mids, iid, level or base_now)
+    ev = events(h, mids, iid, level or base_now)
 
     # long-term context: today's level vs the 60-day median (from the 6h data). Catches buying into a pump/rally
     # that only looks "normal" in the last 2 weeks (e.g. the BGS rally of Dec 2026).
@@ -1058,7 +1102,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,
         "base": round(base_now), "state": state, "vs60": vs60, "lt": round(lt) if lt else None, "ltv": ltv, "risk": risk,
-        "spike": spike, "dump": dump,
+        "spike": ev["spike"], "dump": ev["dump"], "lowballEv": ev["lowball"], "highballEv": ev["highball"],
     }
 
 

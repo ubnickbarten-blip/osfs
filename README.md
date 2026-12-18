@@ -244,11 +244,23 @@ Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not
 
 ## Spikes & dumps: what counts
 
-A spike/dump must move at least **4 gp** (a 1 gp tick on a 2-5 gp item is 20-50% and means nothing) and at least
-the item's own threshold: ~4× its normal hourly deviation from the 48h median, between 4% and 10%. A calm, very
-liquid item (Astral rune, ~1% normal swing) counts its 5-9% dumps; jumpy items keep 10%. Troll trades are
-ignored: an event needs >= 2 trades in that hour and a move within x3 / x0.33. Same rules for the long-term log
-and the Recurring view.
+A move must be at least **4 gp** (a 1 gp tick on a 2-5 gp item is 20-50% and means nothing) and at least the
+item's own threshold: ~4× its normal hourly deviation from the 48h median, between 4% and 10%. A calm, very liquid
+item (Astral rune, ~1% normal swing) counts its 5-9% dumps; jumpy items keep 10%. Troll trades are ignored: an hour
+needs >= 2 trades and a move within x3 / x0.33. The price must be back near its 48h base within 12h.
+
+Consecutive hours are **one** move (no more 6 "events" for one slow 30-hour wave). Each move gets a type:
+
+| Type | What it is | How you catch it |
+|---|---|---|
+| **Dump** | fast drop (≤ 3h) on a volume burst: ≥ 2× the normal hourly insta-sells | bid into it while it happens, sell back at base |
+| **Lowball** | slow dip at normal volume: a few sales well below the usual range | leave a standing low bid and wait |
+| **Spike** | fast rise (≤ 3h) on a volume burst: ≥ 2× the normal hourly insta-buys | sell stock bought at base into it |
+| **Highball** | slow peak at normal volume: a few buyers paying well over the range | leave a standing high listing |
+
+**Qty per event** = your volume share of that hour (min 1), capped by **one** buy limit (a move is over long before
+four 4h windows pass) and your budget. Before, Occult necklace (limit 8) showed qty 32. Same rules in the
+long-term log (each logged move stores surge 1/0 and how long it lasted), the Recurring view and the item page.
 
 ## Header search
 

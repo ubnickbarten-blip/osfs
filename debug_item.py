@@ -25,7 +25,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
     for r in R:
         if r["id"] == 13190:
             continue
-        for kind in ("spike", "dump"):
+        for kind in ("spike", "dump", "highballEv", "lowballEv"):
             e = r.get(kind) or {}
             if not e.get("events") or e.get("days", 0) < 3 or (e.get("roi") or 0) < 5:
                 continue
@@ -69,6 +69,7 @@ for arg in args:
     print("LADDER b " + json.dumps(L.get("b")) + " s " + json.dumps(L.get("s")))
     print("LOWBALL " + json.dumps(r.get("lowball")))
     print("EVENTS spike " + json.dumps(r.get("spike")) + " dump " + json.dumps(r.get("dump")) + " state " + json.dumps(r.get("state")))
+    print("EVENTS highball " + json.dumps(r.get("highballEv")) + " lowball " + json.dumps(r.get("lowballEv")))
     print(f"RAW1H {iid} {compact(h)}")
     print(f"RAW5M {iid} {compact(m5)}")
     print(f"RAWLIVE {iid} {json.dumps(live)} LT {lt} LTV {ltv}")
