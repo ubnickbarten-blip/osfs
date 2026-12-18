@@ -35,7 +35,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
             tier = "high" if v >= 100000 else "med" if v >= 1000 else "low"
             rows.append((tier, kind, r["name"], r["low"], e["ratio"], e["thr"] if "thr" in e else None, e["days"], e["events"], e["bid"], e["list"], e["net"], e["roi"], v, e["lastH"]))
     for t in ("high", "med", "low"):
-        sel = sorted([x for x in rows if x[0] == t], key=lambda x: -x[11])
+        sel = sorted([x for x in rows if x[0] == t], key=lambda x: -(x[6] * x[10]))   # ~ the tab's score: days x net
         print(f"=== {t}: {len(sel)} rows")
         for x in sel[:25]:
             print(f"  {x[1]:5} {x[2][:30]:30} low {x[3]:>11,} move x{x[4]} thr {x[5]}% days {x[6]} ev {x[7]} bid {x[8]:,} list {x[9]:,} net {x[10]:,} roi {x[11]}% vol {x[12]:,} last {x[13]}h")

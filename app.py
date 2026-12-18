@@ -848,10 +848,13 @@ def events(h, mids, item_id, base_now):
         if not returns:
             continue
         x = h[i]
-        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and x["avgHighPrice"] - base >= MIN_TICKS and i - last_s >= 6:
+        # troll trades on thin items (Rocking chair "x292" on one sale) are not events: >= 2 trades and within x3 / x0.33
+        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and x["avgHighPrice"] - base >= MIN_TICKS \
+                and x["avgHighPrice"] <= base * 3 and (x.get("highPriceVolume") or 0) >= 2 and i - last_s >= 6:
             spikes.append((x["timestamp"], x["avgHighPrice"] / base, x.get("highPriceVolume") or 0))
             last_s = i
-        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and base - x["avgLowPrice"] >= MIN_TICKS and i - last_d >= 6:
+        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and base - x["avgLowPrice"] >= MIN_TICKS \
+                and x["avgLowPrice"] >= base / 3 and (x.get("lowPriceVolume") or 0) >= 2 and i - last_d >= 6:
             dumps.append((x["timestamp"], x["avgLowPrice"] / base, x.get("lowPriceVolume") or 0))
             last_d = i
 
@@ -909,10 +912,12 @@ def detect(h, step_h, thr):
 
         x = h[i]
         lp, hp = x.get("avgLowPrice"), x.get("avgHighPrice")
-        if lp and lp <= base * (1 - thr) and base - lp >= MIN_TICKS and i - last["d"] >= cool:
+        if lp and lp <= base * (1 - thr) and base - lp >= MIN_TICKS and lp >= base / 3 \
+                and (x.get("lowPriceVolume") or 0) >= 2 and i - last["d"] >= cool:
             out.append((x["timestamp"], 0, lp / base, x.get("lowPriceVolume") or 0, recovery(), lp))
             last["d"] = i
-        if hp and hp >= base * (1 + thr) and hp - base >= MIN_TICKS and i - last["s"] >= cool:
+        if hp and hp >= base * (1 + thr) and hp - base >= MIN_TICKS and hp <= base * 3 \
+                and (x.get("highPriceVolume") or 0) >= 2 and i - last["s"] >= cool:
             out.append((x["timestamp"], 1, hp / base, x.get("highPriceVolume") or 0, recovery(), hp))
             last["s"] = i
     return h[nb]["timestamp"], out

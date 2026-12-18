@@ -246,8 +246,9 @@ Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not
 
 A spike/dump must move at least **4 gp** (a 1 gp tick on a 2-5 gp item is 20-50% and means nothing) and at least
 the item's own threshold: ~4× its normal hourly deviation from the 48h median, between 4% and 10%. A calm, very
-liquid item (Astral rune, ~1% normal swing) counts its 5-9% dumps; jumpy items keep 10%. Same rules for the
-long-term log and the Recurring view.
+liquid item (Astral rune, ~1% normal swing) counts its 5-9% dumps; jumpy items keep 10%. Troll trades are
+ignored: an event needs >= 2 trades in that hour and a move within x3 / x0.33. Same rules for the long-term log
+and the Recurring view.
 
 ## Header search
 
