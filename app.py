@@ -277,6 +277,15 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
                 sell = min(sell, pct([hi for hi, lo, age in aw], 1 - reach))
             if level >= pct([lo for hi, lo, age in aw], 0.5):     # not broken down below its usual bottoms
                 buy = max(buy, pct([lo for hi, lo, age in aw], reach))
+    # Recent floor: never bid under every low of the last H hours (H = how long the offer should take to fill:
+    # Fast/Day ~12-14h, Hold ~2 days; less reach = longer). Without a clear trend the drift is 0, so a market that
+    # stepped up overnight kept getting yesterday's dip as its buy (Masori body: 54.8m bid, lows 55.3m+ for 13h).
+    # Not for falling items (they bid under the live low, see band) and only with enough hours of real trading.
+    if drift >= 0:
+        H = max(6, round(24 * tb * (1.9 - reach)))
+        rl = [x["avgLowPrice"] for x in h[-H:] if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
+        if len(rl) >= H * 0.6:
+            buy = max(buy, min(rl))
     # relative depth of the final prices vs each window's own level (for counting the volume traded that deep)
     return buy, sell, buy / lb, sell / ls
 

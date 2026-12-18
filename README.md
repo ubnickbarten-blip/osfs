@@ -242,6 +242,14 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## Recent floor for buys
+
+Without a clear trend the drift is 0, so a market that stepped up overnight kept getting yesterday's dip as its buy
+(Masori body: a 54.8m bid while every low for 13 hours was 55.3m+). Every buy (Fast, Day, Hold, ladder, backtest)
+is now at least the lowest real insta-sell (hours with >= 2 trades) of the last H hours, H = how long the offer
+should take to fill: Fast ~12h, Day ~14h, Hold ~2 days. Not for falling items: those always bid under the live low.
+If that leaves no margin, the mode is hidden instead of showing a bid that won't fill.
+
 ## Spikes & dumps: what counts
 
 A move must be at least **4 gp** (a 1 gp tick on a 2-5 gp item is 20-50% and means nothing) and at least the
