@@ -44,6 +44,7 @@ for arg in args:
     L = r.get("ladder") or {}
     print("LADDER b " + json.dumps(L.get("b")) + " s " + json.dumps(L.get("s")))
     print("LOWBALL " + json.dumps(r.get("lowball")))
+    print("EVENTS spike " + json.dumps(r.get("spike")) + " dump " + json.dumps(r.get("dump")) + " state " + json.dumps(r.get("state")))
     print(f"RAW1H {iid} {compact(h)}")
     print(f"RAW5M {iid} {compact(m5)}")
     print(f"RAWLIVE {iid} {json.dumps(live)} LT {lt} LTV {ltv}")
