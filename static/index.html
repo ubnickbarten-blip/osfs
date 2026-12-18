@@ -143,7 +143,7 @@
   .ptiles{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
   .ptile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:56px;height:56px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:11px;cursor:pointer}
   .cview{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px} .cview button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 10px;font-size:12px;cursor:pointer} .cview button.on{border-color:var(--acc);color:var(--acc);font-weight:600} .cview .m{align-self:center;font-size:11px;margin-left:4px}
-  .ptile.attn{border-color:#ff8a3d} .ptile.held{opacity:.6} .holdt{color:#7fb3ff} .holdn{color:#9cc3ff} .pos.held{opacity:.85} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
+  .pos.flash{box-shadow:0 0 0 2px var(--acc)} .ptile.attn{border-color:#ff8a3d} .ptile.held{opacity:.6} .holdt{color:#7fb3ff} .holdn{color:#9cc3ff} .pos.held{opacity:.85} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
   @media (max-width:760px){ .pfq{display:none} .pfl{font-size:11px} }
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
@@ -1548,13 +1548,17 @@ function addPosition(item, qty, buy, t, note){
     const rem = left(ex), avg = Math.round((ex.buy * rem + buy * qty) / (rem + qty));
     if(confirm(`You already hold ${fmt(rem)} × ${fmt(ex.buy)} of ${ex.name}.\n\nOK = combine into one position: ${fmt(rem + qty)} at an average of ${fmt(avg)}.\nCancel = keep it as a separate position.`)){
       mergeInto(ex, qty, buy, t); if(note) ex.note = [ex.note, note].filter(Boolean).join(' · ');
-      savePos(ex); refreshPosAnalysis(); return;
+      POSX.add(ex.id); saveFold(); savePos(ex); refreshPosAnalysis(); showPos(ex.id); return;
     }
   }
   const it = ID2ITEM[item];
   const p = {id:uid(), item, name: it ? it.name : String(item), qty, buy, t: t||Date.now(), note: note||'', list:null, sales:[], done:false, doneT:null, upd:Date.now()};
-  POS.pos.push(p); savePos(p); refreshPosAnalysis();
+  POSX.add(p.id); saveFold();                       // open it right away so you can set the price
+  POS.pos.push(p); savePos(p); refreshPosAnalysis(); showPos(p.id);
 }
+// scroll to a position card (after it rendered) and briefly highlight it
+function showPos(id){ setTimeout(() => { const el = document.querySelector(`#popen .pos[data-id="${id}"]`);
+  if(el){ el.scrollIntoView({block:'start', behavior:'smooth'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }, 120); }
 $('#pt').value = dtLocal(Date.now());
 $('#padd_btn').onclick = () => {
   const id = resolveItem($('#pq').value), qty = parseGp($('#pqty').value), buy = parseGp($('#pbuy').value);
@@ -1562,6 +1566,7 @@ $('#padd_btn').onclick = () => {
   if(!(qty>0) || !(buy>0)){ alert('Fill in quantity and buy price (e.g. 5000 and 12,222 or 14.8m).'); return; }
   const t = $('#pt').value ? new Date($('#pt').value).getTime() : Date.now();
   addPosition(id, qty, buy, t, $('#pnote').value.trim());
+  const d = $('#paddbox'); if(d && d.open){ d._auto = true; d.open = false; }   // fold the form so the new card is in view
   ['#pq','#pqty','#pbuy','#pnote'].forEach(x=>$(x).value=''); $('#pt').value = dtLocal(Date.now());
   document.querySelectorAll('#padd .gpv').forEach(x=>x.textContent='');
   if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
