@@ -2225,6 +2225,11 @@ document.querySelectorAll('section .bar').forEach(bar => {
   route();
   loadEvents();
   loadLive().then(() => { renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); });
+  // positions in the background, whatever tab is open: sync from the gist, fetch their prices, so the header
+  // count / ⏰ (and the 'holding' tags) are right straight away; again every 5 min (every minute on the tab itself)
+  (async () => { try{ if(SY.tok && parseRoute().tab !== 'positions') await syncNow(); }catch(e){}
+    if(parseRoute().tab !== 'positions') refreshPosAnalysis(); })();
+  setInterval(() => { if(!document.hidden && !posTimer) refreshPosAnalysis(); }, 5*60e3);
   setInterval(async () => { if(document.hidden || !['flips','spikes','recurring'].includes(parseRoute().tab)) return;
     await loadLive(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }, 60000);
   window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
