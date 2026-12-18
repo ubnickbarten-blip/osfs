@@ -250,6 +250,8 @@ dropped within 12h / 24h over the last ~15 days (dd12 / dd24, 19 quantiles). Eve
 Hold ~60h, ladder 24h) gets **Fill now** = the chance its bid is reached from the current low, and Exp/day,
 Exp/offer, the ladder's best step and the Best plan are scaled by Fill now ÷ the backtest fill rate (never up).
 Lowball offers already start from the live low in their backtest, so they keep their own fill rate.
+When the last 18h rose (d18 > +0.5%/day) it uses dd12u / dd24u: only past starts that also came after a rise.
+Some items keep climbing after a rally, others fall back; the item's own history decides.
 
 ## ★ Best plan (the combined overview, opens first)
 

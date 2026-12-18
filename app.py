@@ -1029,7 +1029,7 @@ def log_dump():
     return json.dumps(LOG, separators=(",", ":"))
 
 
-def drop_quantiles(h, H, kL=1.0):
+def drop_quantiles(h, H, kL=1.0, mids=None, up=False):
     """How far the insta-sell price drops below the current one within the next H hours, over the last ~15 days:
     19 quantiles (5%..95%) of 'deepest low in the next H hours vs the low now', in %. The frontend turns this into
     the chance that a bid X% under the live low fills within H hours: a backtest fill rate is an average over all
@@ -1039,6 +1039,10 @@ def drop_quantiles(h, H, kL=1.0):
     for i in range(max(0, len(lows) - 360), len(lows) - H):
         if not lows[i]:
             continue
+        if up:   # only starts that came after a rising 18h, like now (a rally makes a dip back less likely)
+            sl = recent_slope(mids[:i + 1])
+            if sl is None or sl <= 0.5:
+                continue
         fut = [v for v in lows[i + 1:i + 1 + H] if v]
         if len(fut) < H * 0.4:
             continue
@@ -1139,6 +1143,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
+        "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
         "tr3d": tr3d, "trWin": trwin, "stability": stability,

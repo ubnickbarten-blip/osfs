@@ -999,8 +999,11 @@ function dropP(dd, gap){
 function fillNow(r, buy, H){
   const lo = nowPx(r).lo; if(!lo || !buy) return null;
   const gap = (lo - buy) / lo * 100; if(gap <= 0) return 1;
-  if(H <= 12) return dropP(r.dd12, gap);
-  const p24 = dropP(r.dd24, gap); return p24 == null ? null : 1 - Math.pow(1 - p24, H / 24);
+  // after a rising 18h (like now) use only past starts that also came after a rise: some items keep going, others
+  // fall back (Masori body dropped back MORE after its rallies)
+  const up = r.d18 != null && r.d18 > 0.5, d12 = up && r.dd12u ? r.dd12u : r.dd12, d24 = up && r.dd24u ? r.dd24u : r.dd24;
+  if(H <= 12) return dropP(d12, gap);
+  const p24 = dropP(d24, gap); return p24 == null ? null : 1 - Math.pow(1 - p24, H / 24);
 }
 // factor for the backtest's expected gp: chance now vs the backtest's own fill rate (never above 1)
 const fillFactor = (pNow, bt) => pNow == null || !bt || !bt.n || !bt.fill ? 1 : Math.min(1, pNow / (bt.fill / bt.n));
