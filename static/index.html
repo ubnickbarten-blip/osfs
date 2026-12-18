@@ -58,7 +58,7 @@
   h3.sub{font-size:13px;margin:12px 0 6px;color:var(--acc)}
   .ftoggle{display:none}
   .gpv{font-size:11px;min-height:14px;line-height:14px;display:block}
-  a.hpos{display:inline-block;white-space:nowrap;text-decoration:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:6px 12px;border-radius:4px;font-weight:600;font-size:13px} a.hpos:hover{border-color:var(--acc)}
+  a.hpos{display:inline-block;white-space:nowrap;text-decoration:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:6px 12px;border-radius:4px;font-weight:600;font-size:13px} a.hpos:hover{border-color:var(--acc)} a.hpos.on{border-color:var(--acc);background:rgba(224,165,38,.12)}
   @media (max-width:760px){ .hpos{order:1} }
   .isearch{position:relative}
   .ilist{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--panel2);border:1px solid var(--line);border-radius:6px;margin-top:2px;max-height:320px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.45)}
@@ -233,7 +233,6 @@
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
   <a href="#active" data-tab="active">Active flips (live)</a>
   <a href="#lowball" data-tab="lowball">Lowball (overnight)</a>
-  <a href="#positions" data-tab="positions">Positions</a>
   <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
   <a href="#recurring" data-tab="recurring">Recurring</a>
   <a href="#lookup" data-tab="lookup">Item lookup</a>
@@ -576,6 +575,7 @@ async function route(){
   }
   if(r.tab === 'active') startActive(); else stopActive();
   if(r.tab === 'positions') startPositions(); else stopPositions();
+  $('#hpos').classList.toggle('on', r.tab === 'positions');   // the header button is the Positions tab
   setTitle();
 }
 // nav: plain links, so Shift/Ctrl/middle-click open a new tab natively
