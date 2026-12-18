@@ -242,6 +242,18 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## Positions: Hold and "stop asking"
+
+- **⏸ Hold**: take a position off the GE to free the slot and relist later. It shows "holding", never needs
+  attention, and listing it again at any price ends the hold.
+- **Keep, stop asking** (in the relist advice): you keep it listed at this price on purpose, so it isn't flagged ⏰
+  any more (🔕 on the folded card, "flag again" to undo). Listing at another price is a new decision and flags normally.
+
+## Chart view buttons
+
+On an item page the chart has buttons right above it: 6h · 24h · 30h (5-minute data) · 3d · 7d · 15d (hourly) ·
+30d · 90d (6-hourly) · 1y (daily) · All (GE guide history).
+
 ## Per offer (one buy limit)
 
 Fills/day counts every 4h buy-limit window, which is not how an overnight/day flip works. **Per offer** = what ONE

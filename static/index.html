@@ -142,7 +142,8 @@
   .paddbox{margin:0 0 10px} .paddbox > summary{display:inline-block;list-style:none;cursor:pointer;margin-bottom:8px} .paddbox > summary::-webkit-details-marker{display:none} .paddbox[open] > summary{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
   .ptiles{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
   .ptile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:56px;height:56px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:11px;cursor:pointer}
-  .ptile.attn{border-color:#ff8a3d} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
+  .cview{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px} .cview button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 10px;font-size:12px;cursor:pointer} .cview button.on{border-color:var(--acc);color:var(--acc);font-weight:600} .cview .m{align-self:center;font-size:11px;margin-left:4px}
+  .ptile.attn{border-color:#ff8a3d} .ptile.held{opacity:.6} .holdt{color:#7fb3ff} .holdn{color:#9cc3ff} .pos.held{opacity:.85} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
   @media (max-width:760px){ .pfq{display:none} .pfl{font-size:11px} }
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
@@ -401,13 +402,13 @@
     <div class="bar">
       <label>Item<input id="lq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:280px"></label>
       <datalist id="itemlist"></datalist>
-      <label>Data<select id="lstep">
+      <label style="display:none">Data<select id="lstep">
         <option value="5m" selected>5 min (≈30 h)</option>
         <option value="1h">1 hour (≈15 d)</option>
         <option value="6h">6 hours (≈90 d)</option>
         <option value="24h">24 hours (≈1 y)</option>
         <option value="hist">GE guide price history (all)</option></select></label>
-      <label>Show last<select id="lrange">
+      <label style="display:none">Show last<select id="lrange">
         <option value="0">All loaded</option><option value="6">6 hours</option><option value="24">24 hours</option>
         <option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option>
         <option value="2160">90 days</option><option value="8760">1 year</option></select></label>
@@ -416,6 +417,7 @@
     </div>
     <div id="lsugg"></div>
     <div class="cards" id="lcards"></div>
+    <div class="cview" id="cview"></div>
     <div id="chartBox"><canvas id="chart"></canvas></div>
     <div class="cards" id="lstats" style="margin-top:10px"></div>
     <div id="lrec"></div>
@@ -1647,17 +1649,23 @@ function relistAdvice(p, a){
   const pick = opts.find(([,v]) => v >= be) || opts[0];
   return pick ? {state:'stale', hrsUp, name:pick[0], price:pick[1], belowBe: pick[1] < be} : {state:'atmarket', hrsUp};
 }
+// needs attention = relist advice, unless you chose otherwise: holding it (not listed, slot freed) or 'stop asking'
+const needsAttn = (p, a) => { if(p.hold || p.noAttn) return false; const r = relistAdvice(p, a); return !!r && (r.state === 'stale' || r.state === 'atmarket'); };
 function relistHtml(p, a){
+  if(p.hold) return `<div class="pl holdn">⏸ <b>Holding</b> since ${since(p.hold)} ago — not listed, slot free. Pick a price below and press “List at this” when you relist. <a href="#" data-act="unhold" data-id="${p.id}">stop holding</a></div>`;
   const r = relistAdvice(p, a); if(!r) return '';
   const ago = dur(r.hrsUp) + ' ago';
+  if(p.noAttn && (r.state === 'stale' || r.state === 'atmarket')) return `<div class="pl m">Listed at ${fmt(p.list)} ${ago} · not flagged (your choice) · <a href="#" data-act="unquiet" data-id="${p.id}">flag again</a></div>`;
   if(r.state === 'wait') return `<div class="pl m">Listed at ${fmt(p.list)} ${ago}</div>`;
   if(r.state === 'reaching') return `<div class="pl"><span class="g">Listed ${ago} — buyers are paying your price right now, it should fill soon.</span></div>`;
   if(r.state === 'atmarket') return `<div class="relist">⏰ Listed ${ago}, not sold — your price is already at/below the current market. Check the offer in the GE; the instant exit is the insta-sell price.
-      <div class="acts"><button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button></div></div>`;
+      <div class="acts"><button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button> <button class="btn sec sm" data-act="quiet" data-id="${p.id}" title="my choice: keep it listed at this price and don't flag it again (until you list it at another price)">Keep, stop asking</button> <button class="btn sec sm" data-act="hold" data-id="${p.id}" title="take it off the GE to free the slot, relist later">⏸ Hold</button></div></div>`;
   const n = left(p) || p.qty, net = r.price - tax(r.price, p.item) - p.buy;
   return `<div class="relist">⏰ Listed at ${fmt(p.list)} ${ago}, not sold. Lower to <b>${fmt(r.price)}</b> (${r.name})? <span class="${cls(net)}">${net>=0?'+':''}${short(net*n)}</span>${r.belowBe?' <span class="b">below break-even</span>':''} ${estHtml(p, r.price).replace(/<\/?div[^>]*>/g,'')}
     <div class="acts"><button class="btn sm" data-act="relist" data-id="${p.id}" data-price="${r.price}">Relist at ${fmt(r.price)}</button>
-    <button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button></div></div>`;
+    <button class="btn sec sm" data-act="keep" data-id="${p.id}">Keep (ask again in ${S.relistH}h)</button>
+    <button class="btn sec sm" data-act="quiet" data-id="${p.id}" title="my choice: keep it listed at this price and don't flag it again (until you list it at another price)">Keep, stop asking</button>
+    <button class="btn sec sm" data-act="hold" data-id="${p.id}" title="take it off the GE to free the slot, relist later">⏸ Hold</button></div></div>`;
 }
 function optBox(p, key, title, price, sub, why, a){
   if(price==null){
@@ -1673,12 +1681,12 @@ function optBox(p, key, title, price, sub, why, a){
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
 function posFold(p, a){
-  const n = left(p), adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
+  const n = left(p), attn = needsAttn(p, a);
   const q = a && a.quick != null ? (a.quick - tax(a.quick, p.item) - p.buy) * (n || p.qty) : null;
   return `<div class="pos fold${attn ? ' attn' : ''}" data-id="${p.id}"><div class="pfold" data-act="fold" data-id="${p.id}">
     ${iconImg(p.item)}<span class="pfn">${esc(p.name)}</span>
     <span class="pfq">${fmt(n)} × ${short(p.buy)}</span>
-    <span class="pfl">${p.list ? 'listed ' + short(p.list) : '<span class="m">not listed</span>'}</span>
+    <span class="pfl">${p.hold ? '<span class="holdt">⏸ holding</span>' : p.list ? 'listed ' + short(p.list) + (p.noAttn ? ' <span class="m" title="not flagged: your choice">🔕</span>' : '') : '<span class="m">not listed</span>'}</span>
     <span class="pfp ${q == null ? 'm' : cls(q)}" title="profit if you sell everything left at Quick now">${q == null ? '…' : (q > 0 ? '+' : '') + short(q)}</span>
     ${attn ? '<span class="pfa" title="needs attention: relist advice">⏰</span>' : ''}<span class="pfc">▸</span></div></div>`;
 }
@@ -1713,6 +1721,7 @@ function posCard(p, a){
   }
   body += `<div class="acts">
       <button class="btn sm" data-act="sell" data-id="${p.id}">Sold…</button>
+      ${p.hold ? `<button class="btn sec sm" data-act="unhold" data-id="${p.id}">▶ Stop holding</button>` : `<button class="btn sec sm" data-act="hold" data-id="${p.id}" title="take it off the GE to free the slot and relist later: no relist advice / attention while holding">⏸ Hold</button>`}
       <button class="btn sec sm" data-act="done" data-id="${p.id}" title="close it (e.g. kept or used the rest)">✓ Finished</button>
       <button class="btn sec sm" data-act="edit" data-id="${p.id}">Edit</button>
       ${POS.pos.some(x => x !== p && !x.del && !x.done && x.item === p.item) ? `<button class="btn sec sm" data-act="combine" data-id="${p.id}" title="combine all open positions of this item into one, at the average buy">Combine</button>` : ''}
@@ -1732,8 +1741,8 @@ function posCard(p, a){
   }
   if((p.lots||[]).length > 1) body += `<div class="pl m">Bought in lots: ${p.lots.map(l=>`${fmt(l.qty)} × ${fmt(l.buy)}`).join(' · ')} → average ${fmt(p.buy)}</div>`;
   if((p.sales||[]).length) body += `<div class="pl m">Sales: ${p.sales.map((x,i)=>`${fmt(x.qty)} @ ${fmt(x.price)} <span class="${cls(saleNet(x,p))}">(${short(saleNet(x,p))})</span> <a href="#" data-act="unsale" data-id="${p.id}" data-i="${i}" title="remove this sale">✕</a>`).join(' · ')}</div>`;
-  const adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
-  return `<div class="pos${attn ? ' attn' : ''}" data-id="${p.id}">${head}${body}</div>`;
+  const attn = needsAttn(p, a);
+  return `<div class="pos${attn ? ' attn' : ''}${p.hold ? ' held' : ''}" data-id="${p.id}">${head}${body}</div>`;
 }
 
 // item icon from the Wiki (the mapping gives the file name)
@@ -1752,7 +1761,7 @@ document.addEventListener('toggle', e => { const d = e.target; if(!d || d.id !==
 function updateHeaderPos(){
   const el = $('#hposn'); if(!el) return;
   const open = POS.pos.filter(p => !p.del && !p.done);
-  const attn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
+  const attn = open.filter(p => needsAttn(p, posAna[p.item])).length;
   el.innerHTML = open.length ? `(${open.length}${attn ? ` · <span style="color:#ff8a3d">${attn}⏰</span>` : ''})` : '';
 }
 function renderPositions(){
@@ -1762,13 +1771,13 @@ function renderPositions(){
   const qPct = p => { const a = posAna[p.item]; return a && a.quick!=null ? (a.quick - tax(a.quick,p.item)) / p.buy - 1 : -Infinity; };
   const sorters = {new:(a,b)=>b.t-a.t, old:(a,b)=>a.t-b.t, name:(a,b)=>a.name.localeCompare(b.name),
     cost:(a,b)=>left(b)*b.buy-left(a)*a.buy, quick:(a,b)=>qNet(b)-qNet(a), pct:(a,b)=>qPct(b)-qPct(a), be:(a,b)=>qPct(a)-qPct(b),
-    attn:(a,b)=>{ const w = p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state==='stale'||r.state==='atmarket') ? 1 : 0; }; return (w(b)-w(a)) || (b.t-a.t); }};
+    attn:(a,b)=>{ const w = p => needsAttn(p, posAna[p.item]) ? 2 : p.hold ? 0 : 1; return (w(b)-w(a)) || (b.t-a.t); }};
   const open = live.filter(p=>!p.done && (!pq || nameMatch(p.name, pq))).sort(sorters[ps]||sorters.new);
-  const nAttn = open.filter(p => { const r = relistAdvice(p, posAna[p.item]); return r && (r.state === 'stale' || r.state === 'atmarket'); }).length;
+  const nAttn = open.filter(p => needsAttn(p, posAna[p.item])).length, nHold = open.filter(p => p.hold).length;
   updateHeaderPos(); syncAddBox();
-  $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
-  $('#ptiles').innerHTML = open.length > 1 ? open.map(p => { const a = posAna[p.item], adv = relistAdvice(p, a), attn = adv && (adv.state === 'stale' || adv.state === 'atmarket');
-      return `<button type="button" class="ptile${attn ? ' attn' : ''}" data-act="tile" data-id="${p.id}" title="${esc(p.name)}">${iconImg(p.item, 'tico')}<span>${fmt(left(p))}</span>${attn ? '<i>⏰</i>' : ''}</button>`; }).join('') : '';
+  $('#pocount').innerHTML = `(${open.length} · ${short(open.reduce((s,p)=>s+left(p)*p.buy,0))} in items${nHold ? ` · ${nHold} holding` : ''}${nAttn ? ` · <span style="color:#ff8a3d">${nAttn} need attention</span>` : ''})`;
+  $('#ptiles').innerHTML = open.length > 1 ? open.map(p => { const a = posAna[p.item], attn = needsAttn(p, a);
+      return `<button type="button" class="ptile${attn ? ' attn' : ''}${p.hold ? ' held' : ''}" data-act="tile" data-id="${p.id}" title="${esc(p.name)}${p.hold ? ' · holding (not listed)' : ''}">${iconImg(p.item, 'tico')}<span>${fmt(left(p))}</span>${attn ? '<i>⏰</i>' : p.hold ? '<i>⏸</i>' : ''}</button>`; }).join('') : '';
   $('#pfoldall').textContent = open.length && open.every(p => POSX.has(p.id)) ? 'Collapse all' : 'Expand all';
   $('#popen').innerHTML = open.length ? open.map(p => posCard(p, posAna[p.item])).join('') : '<div class="hint">Nothing open. Add what you bought above, or use “+ I bought this” on an item page.</div>';
   // totals of realised profit (every sale, also partial sales of open positions)
@@ -1819,9 +1828,13 @@ document.addEventListener('click', e => {
   if(act==='fold'){ if(POSX.has(p.id)) POSX.delete(p.id); else POSX.add(p.id); if(sellOpen===p.id) sellOpen=null; if(editOpen===p.id) editOpen=null; saveFold(); renderPositions(); return; }
   if(act==='tile'){ POSX.add(p.id); saveFold(); renderPositions(); const el = document.querySelector(`#popen .pos[data-id="${p.id}"]`);
     if(el){ el.scrollIntoView({behavior:'smooth', block:'start'}); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'), 900); } return; }
-  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; p.listT = p.list ? Date.now() : null; delete customDraft[p.id]; savePos(p); }
-  else if(act==='relist'){ p.list = +b.dataset.price; p.listT = Date.now(); savePos(p); }
+  if(act==='list'){ const pr = +b.dataset.price; p.list = p.list===pr ? null : pr; p.listT = p.list ? Date.now() : null; if(p.list){ delete p.hold; delete p.noAttn; } delete customDraft[p.id]; savePos(p); }
+  else if(act==='relist'){ p.list = +b.dataset.price; p.listT = Date.now(); delete p.hold; delete p.noAttn; savePos(p); }
   else if(act==='keep'){ p.listT = Date.now(); savePos(p); }
+  else if(act==='hold'){ p.hold = Date.now(); p.list = null; p.listT = null; savePos(p); }      // off the GE, slot free
+  else if(act==='unhold'){ delete p.hold; savePos(p); }
+  else if(act==='quiet'){ p.noAttn = true; savePos(p); }                                       // listed on purpose: don't flag
+  else if(act==='unquiet'){ delete p.noAttn; p.listT = Date.now() - (S.relistH || 4) * 3600e3; savePos(p); }
   else if(act==='combine'){
     const others = POS.pos.filter(x => x !== p && !x.del && !x.done && x.item === p.item);
     const units = left(p) + others.reduce((s,x)=>s+left(x), 0);
@@ -1838,7 +1851,7 @@ document.addEventListener('click', e => {
   else if(act==='listcustom'){
     const inp = document.querySelector(`[data-custom="${p.id}"]`), v = parseGp(inp ? inp.value : '');
     if(!(v>0)){ alert('Type a price first (e.g. 17,3m or 17300k).'); return; }
-    p.list = v; p.listT = Date.now(); delete customDraft[p.id]; savePos(p); }
+    p.list = v; p.listT = Date.now(); delete p.hold; delete p.noAttn; delete customDraft[p.id]; savePos(p); }
   else if(act==='sell'){ sellOpen = sellOpen===p.id ? null : p.id; editOpen = null; renderPositions(); }
   else if(act==='edit'){ editOpen = editOpen===p.id ? null : p.id; sellOpen = null; renderPositions(); }
   else if(act==='sellsave'){
@@ -2107,6 +2120,14 @@ $('#lq').addEventListener('change', lookupFromControls);
 // header search: jump to the item, then empty the box so the next search starts clean
 $('#gq').addEventListener('change', () => { const g = $('#gq'), id = resolveItem(g.value); if(!id) return; g.value = ''; g.blur(); go(itemHref(id)); });
 $('#lstep').addEventListener('change', lookupFromControls);
+// chart view buttons right above the chart: [label, data step, show last (hours, 0 = all loaded)]
+const CVIEWS = [['6h','5m',6],['24h','5m',24],['30h','5m',0],['3d','1h',72],['7d','1h',168],['15d','1h',0],['30d','6h',720],['90d','6h',0],['1y','24h',0],['All (guide)','hist',0]];
+function renderCview(){
+  const st = $('#lstep').value, rg = $('#lrange').value, el = $('#cview'); if(!el) return;
+  el.innerHTML = CVIEWS.map(([l, s_, r_], i) => `<button type="button" data-cv="${i}" class="${s_ === st && String(r_) === rg ? 'on' : ''}" title="${s_ === 'hist' ? 'GE guide price history' : s_ + ' data'}">${l}</button>`).join('');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-cv]'); if(!b) return;
+  const [, s_, r_] = CVIEWS[+b.dataset.cv]; $('#lstep').value = s_; $('#lrange').value = String(r_); renderCview(); lookupFromControls(); });
 $('#lrange').addEventListener('change', lookupFromControls);
 
 // "Suggestions now" on the item page: the same options and numbers as Flips / Lowball, with live prices
@@ -2151,6 +2172,7 @@ function suggHtml(r){
 function card(k,v,c=''){ return `<div class="card"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`; }
 
 async function showItem(id){
+  renderCview();
   const step = $('#lstep').value, range = +$('#lrange').value;
   let info;
   try{ info = await API.item(id); }catch(e){ $('#lcards').innerHTML = card('Error', e.message); return; }
