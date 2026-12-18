@@ -242,6 +242,13 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## Spikes & dumps: what counts
+
+A spike/dump must move at least **4 gp** (a 1 gp tick on a 2-5 gp item is 20-50% and means nothing) and at least
+the item's own threshold: ~4× its normal hourly deviation from the 48h median, between 4% and 10%. A calm, very
+liquid item (Astral rune, ~1% normal swing) counts its 5-9% dumps; jumpy items keep 10%. Same rules for the
+long-term log and the Recurring view.
+
 ## Header search
 
 The search box in the header jumps to an item's chart and empties itself, so you can type the next item straight

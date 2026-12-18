@@ -17,6 +17,30 @@ def compact(s):
                     f'{x.get("highPriceVolume") or 0},{x.get("lowPriceVolume") or 0}' for x in s)
 
 
+if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
+    # what the Spikes & dumps tab shows with its default filters, from the published scan, per volume tier
+    with urllib.request.urlopen(urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers=UA), timeout=60) as f:
+        R = json.load(f)["results"]
+    rows = []
+    for r in R:
+        if r["id"] == 13190:
+            continue
+        for kind in ("spike", "dump"):
+            e = r.get(kind) or {}
+            if not e.get("events") or e.get("days", 0) < 3 or (e.get("roi") or 0) < 5:
+                continue
+            if r.get("stability") is not None and r["stability"] > 25:
+                continue
+            v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+            tier = "high" if v >= 100000 else "med" if v >= 1000 else "low"
+            rows.append((tier, kind, r["name"], r["low"], e["ratio"], e["thr"] if "thr" in e else None, e["days"], e["events"], e["bid"], e["list"], e["net"], e["roi"], v, e["lastH"]))
+    for t in ("high", "med", "low"):
+        sel = sorted([x for x in rows if x[0] == t], key=lambda x: -x[11])
+        print(f"=== {t}: {len(sel)} rows")
+        for x in sel[:25]:
+            print(f"  {x[1]:5} {x[2][:30]:30} low {x[3]:>11,} move x{x[4]} thr {x[5]}% days {x[6]} ev {x[7]} bid {x[8]:,} list {x[9]:,} net {x[10]:,} roi {x[11]}% vol {x[12]:,} last {x[13]}h")
+    sys.exit(0)
+
 mapping = {m["id"]: m for m in get("mapping")}
 byname = {m["name"].lower(): m["id"] for m in mapping.values()}
 # ids or names; names with spaces as one argument separated by commas: "Masori chaps,Zaryte crossbow"

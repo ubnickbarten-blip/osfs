@@ -812,10 +812,27 @@ def hour_pattern(h):
     return buy_hours, sell_hours
 
 
+MIN_TICKS = 4   # a spike/dump must move at least 4 gp: on a 2-5 gp item one gp is 20-50% and means nothing
+
+
+def event_threshold(mids, x_max):
+    """Per-item spike/dump threshold: ~4x the item's normal hourly deviation from its 48h median, between 4% and
+    x_max. A calm, very liquid item (Astral rune: ~1% normal swing) counts an 8% dump; a jumpy item keeps x_max."""
+    dev = []
+    for i in range(48, len(mids), 2):
+        win = [v for v in mids[i - 48:i] if v]
+        if mids[i] and len(win) >= 30:
+            dev.append(abs(mids[i] / med(win) - 1))
+    if len(dev) < 20:
+        return x_max
+    return min(x_max, max(0.04, 4 * med(dev)))
+
+
 def events(h, mids, item_id, base_now):
     """Short-lived spikes (insta-buy >= base*(1+X)) and dumps (insta-sell <= base*(1-X)) that RETURN to the
-    local 48h base within 12h. Level shifts / pumps are ignored because the price does not come back."""
-    x_pct = CFG["spike_pct"]
+    local 48h base within 12h. Level shifts / pumps are ignored because the price does not come back.
+    X is per item (event_threshold) and the move must be at least MIN_TICKS gp."""
+    x_pct = event_threshold(mids, CFG["spike_pct"])
     n = len(h)
     spikes, dumps = [], []
     last_s = last_d = -99
@@ -831,10 +848,10 @@ def events(h, mids, item_id, base_now):
         if not returns:
             continue
         x = h[i]
-        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and i - last_s >= 6:
+        if x.get("avgHighPrice") and x["avgHighPrice"] >= base * (1 + x_pct) and x["avgHighPrice"] - base >= MIN_TICKS and i - last_s >= 6:
             spikes.append((x["timestamp"], x["avgHighPrice"] / base, x.get("highPriceVolume") or 0))
             last_s = i
-        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and i - last_d >= 6:
+        if x.get("avgLowPrice") and x["avgLowPrice"] <= base * (1 - x_pct) and base - x["avgLowPrice"] >= MIN_TICKS and i - last_d >= 6:
             dumps.append((x["timestamp"], x["avgLowPrice"] / base, x.get("lowPriceVolume") or 0))
             last_d = i
 
@@ -856,7 +873,9 @@ def events(h, mids, item_id, base_now):
                 "roi": round(net / bid * 100, 1) if bid else 0,
                 "times": [e[0] for e in ev][-12:]}
 
-    return summary(spikes, "spike"), summary(dumps, "dump")
+    sp, du = summary(spikes, "spike"), summary(dumps, "dump")
+    sp["thr"] = du["thr"] = round(x_pct * 100, 1)
+    return sp, du
 
 
 def detect(h, step_h, thr):
@@ -890,10 +909,10 @@ def detect(h, step_h, thr):
 
         x = h[i]
         lp, hp = x.get("avgLowPrice"), x.get("avgHighPrice")
-        if lp and lp <= base * (1 - thr) and i - last["d"] >= cool:
+        if lp and lp <= base * (1 - thr) and base - lp >= MIN_TICKS and i - last["d"] >= cool:
             out.append((x["timestamp"], 0, lp / base, x.get("lowPriceVolume") or 0, recovery(), lp))
             last["d"] = i
-        if hp and hp >= base * (1 + thr) and i - last["s"] >= cool:
+        if hp and hp >= base * (1 + thr) and hp - base >= MIN_TICKS and i - last["s"] >= cool:
             out.append((x["timestamp"], 1, hp / base, x.get("highPriceVolume") or 0, recovery(), hp))
             last["s"] = i
     return h[nb]["timestamp"], out

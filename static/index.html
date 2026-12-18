@@ -1916,8 +1916,10 @@ function recStats(rec, kind, o){
   const ps = o.period ? Math.max(c0, nowH - o.period*24) : c0, spanH = nowH - ps;
   if(spanH < 72) return null;
   const conv = (e,res) => ({h:e[0], ratio:e[2]/1000, depth: k ? e[2]/1000-1 : 1-e[2]/1000, vol:e[3]/res, rec:e[4], price:e[5], res});
-  let evs = (rec.h||[]).filter(e => e[1]===k && e[0]>=ps).map(e=>conv(e,1)).filter(e => e.depth >= o.depth);
-  if(useQ) evs = evs.concat(rec.q.filter(e => e[1]===k && e[0]>=ps && e[0]<h0).map(e=>conv(e,6)).filter(e => e.depth >= o.depth*0.6));
+  // at least 4 gp of movement (same as the scan): on a 2-5 gp item a 1 gp tick is 20-50% and means nothing
+  const ticks = e => !e.price || !e.ratio || Math.abs(e.price - e.price / e.ratio) >= 4;
+  let evs = (rec.h||[]).filter(e => e[1]===k && e[0]>=ps).map(e=>conv(e,1)).filter(e => e.depth >= o.depth && ticks(e));
+  if(useQ) evs = evs.concat(rec.q.filter(e => e[1]===k && e[0]>=ps && e[0]<h0).map(e=>conv(e,6)).filter(e => e.depth >= o.depth*0.6 && ticks(e)));
   evs.sort((a,b)=>a.h-b.h);
   const ep = episodes(evs), n = ep.length;
   if(!n) return null;
