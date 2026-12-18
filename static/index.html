@@ -253,7 +253,7 @@
       <label>Risk tags<select id="plrisk"><option value="all">Allow</option><option value="hide">Hide items with a risk tag</option></select></label>
       <span class="count" id="plcount"></span>
     </div>
-    <div class="hint">One list instead of five: every Flip mode and Lowball offer that made money in the backtest, scored the same way — <b>expected profit for ONE offer</b> (qty ≤ one buy limit and your budget per slot × the backtested average result, so no-fills and stuck sells are already counted). The best one per item fills your free slots, highest first, within your gp. Active flips stay on their own tab.</div>
+    <div class="hint">One list instead of five: every Flip mode and Lowball offer that made money in the backtest, scored the same way — <b>expected profit for ONE offer</b> (qty ≤ one buy limit and your budget per slot × the backtested average result, so no-fills and stuck sells are already counted), and every buy must fill <b>within 12 hours</b> from the current price (the chance of that scales the score). The best one per item fills your free slots, highest first, within your gp. Active flips stay on their own tab.</div>
     <div class="cards" id="pltot"></div>
     <h3 class="sub">Put these up now</h3>
     <div class="wrap half"><table id="tplan"></table></div>
@@ -1145,17 +1145,22 @@ function renderFlips(){
   renderPlan();
 }
 // ---------- best plan: the best of Flips + Lowball per item, scored as expected profit for ONE offer
+// Best plan: every buy has to fill within 12 hours (a day session or one night), whatever the mode's own horizon
+const PLAN_H = 12;
 function planCands(r, sess){
+  const f12 = (buy, bt) => { const p = fillNow(r, buy, PLAN_H); return {p, ff: fillFactor(p, bt)}; };
   const out = [], cap = c => Math.max(0, Math.floor(Math.min(r.limit || Infinity, S.budget / c.buy, c.q)));
   const add = (src, c, bt, evGp, fill) => { if(!c || !bt || evGp == null || !(evGp > 0) || !(c.net > 0)) return;
     const q = cap(c); if(q < 1) return;
     out.push({src, buy:c.buy, sell:c.sell, net:c.net, roi:c.net/c.buy*100, q, capital:q*c.buy, exp:q*evGp, ifAll:q*c.net, bt, fill, now:!!c.now}); };
   const modes = sess === 'day' ? [['fast','Flip · fast'], ['typ','Flip · day']] : [['typ','Flip · overnight']];
   for(const [md, lbl] of modes){ const c = flipCalc(r, r[md]); if(!c) continue;
-    const o = offerOf(r, {...c, mode: md}); add(lbl, {...c, q: o.oq || 0}, c.bt, c.evGp, c.pNow != null ? c.pNow * 100 : c.bt && c.bt.n ? c.bt.fill / c.bt.n * 100 : null); }
+    const o = offerOf(r, {...c, mode: md}), F = f12(c.buy, c.bt), ev12 = c.evGp != null ? c.evGp / (c.ff || 1) * F.ff : null;
+    add(lbl, {...c, q: o.oq || 0}, c.bt, ev12, F.p != null ? F.p * 100 : c.bt && c.bt.n ? c.bt.fill / c.bt.n * 100 : null); }
   if(sess === 'day'){ const L = ladderSteps(r), lb = L && L.best;
     if(lb && lb.bt){ const lo = nowPx(r).lo;
-      add(`Flip · ladder ${lb.buy.pc}/${lb.sell.pc}`, {buy: lb.buy.price, sell: lb.sell.price, net: lb.net, q: lb.q, now: !!(lo && lb.buy.price >= lo)}, lb.bt, lb.bt.ev / 100 * lb.buy.price * lb.ff, lb.pNow != null ? lb.pNow * 100 : lb.bt.n ? lb.bt.fill / lb.bt.n * 100 : null); } }
+      const F = f12(lb.buy.price, lb.bt);
+      add(`Flip · ladder ${lb.buy.pc}/${lb.sell.pc}`, {buy: lb.buy.price, sell: lb.sell.price, net: lb.net, q: lb.q, now: !!(lo && lb.buy.price >= lo)}, lb.bt, lb.bt.ev / 100 * lb.buy.price * F.ff, F.p != null ? F.p * 100 : lb.bt.n ? lb.bt.fill / lb.bt.n * 100 : null); } }
   if(sess === 'night') for(const o of lowballOpts(r))
     add(`Lowball · ${LBDEPTH[o.depth] || o.depth}`, {buy:o.buy, sell:o.sell, net:o.net, q:o.qty}, o.bt, o.evGp, o.fillPct);
   return out.sort((a, b) => b.exp - a.exp);
@@ -1198,7 +1203,7 @@ function renderPlan(){
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'q',h:'Qty',t:'one offer: at most one buy limit and your budget per slot',f:r=>`${fmt(r.q)} <span class="m">/ ${r.limit==null?'?':r.limit}</span>`},
     {k:'capital',h:'Capital',f:r=>short(r.capital)},
-    {k:'fill',h:'Fill chance',t:'chance the buy fills from where the price is NOW (flips: how often the low dropped that far within the offer time over the last ~15 days; lowball: its backtest, which already starts from the live low). Exp profit is scaled by it.',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
+    {k:'fill',h:'Fill ≤12h',t:'chance the buy fills within 12 hours from where the price is NOW (flips: how often the low dropped that far within 12h over the last ~15 days; lowball: its backtest, which already starts from the live low). Exp profit is scaled by it.',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
     {k:'btw',h:'Backtest',f:r=>btShort(r)},
     {k:'exp',h:'Exp profit',t:'qty × backtested average result per attempt (no-fills and stuck sells included)',f:r=>`<b class="${cls(r.exp)}">${short(r.exp)}</b>`},
     {k:'ifAll',h:'If all sells',f:r=>`<span class="g">${short(r.ifAll)}</span>`},

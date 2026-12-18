@@ -264,6 +264,7 @@ your free GE slots, highest first, within your gp.
   Day/overnight flips and Lowball offers).
 - **Free GE slots**: empty = 8 minus your listed positions (held ones don't count). **Total gp**: empty = slots ×
   budget per slot.
+- Every buy must fill **within 12 hours** from the current price (Fill ≤12h); its chance scales the score.
 - "Put these up now" + "Next best" for when a slot frees up. Active flips stay on their own tab.
 
 ## Active flips: realistic sell
