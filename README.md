@@ -253,9 +253,9 @@ Consecutive hours are **one** move (no more 6 "events" for one slow 30-hour wave
 
 | Type | What it is | How you catch it |
 |---|---|---|
-| **Dump** | fast drop (≤ 3h) on a volume burst: ≥ 2× the normal hourly insta-sells | bid into it while it happens, sell back at base |
+| **Dump** | fast drop (≤ 3h) on a volume burst: ≥ 1.5× the normal hourly insta-sells | bid into it while it happens, sell back at base |
 | **Lowball** | slow dip at normal volume: a few sales well below the usual range | leave a standing low bid and wait |
-| **Spike** | fast rise (≤ 3h) on a volume burst: ≥ 2× the normal hourly insta-buys | sell stock bought at base into it |
+| **Spike** | fast rise (≤ 3h) on a volume burst: ≥ 1.5× the normal hourly insta-buys | sell stock bought at base into it |
 | **Highball** | slow peak at normal volume: a few buyers paying well over the range | leave a standing high listing |
 
 **Qty per event** = your volume share of that hour (min 1), capped by **one** buy limit (a move is over long before

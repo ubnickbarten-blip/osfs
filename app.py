@@ -828,7 +828,7 @@ def event_threshold(mids, x_max):
     return min(x_max, max(0.04, 4 * med(dev)))
 
 
-SURGE_X = 2.0      # a real dump/spike: that side traded >= 2x its normal hourly volume ...
+SURGE_X = 1.5      # a real dump/spike: that side traded >= 1.5x its normal hourly volume ...
 SURGE_MAX_H = 3    # ... and the move was over within 3 hours. Otherwise it's a slow dip/peak: a lowball/highball
 
 
@@ -861,7 +861,7 @@ def events(h, mids, item_id, base_now):
     """Short-lived moves that RETURN to the local 48h base within 12h (level shifts / pumps are ignored).
     X is per item (event_threshold) and the move must be at least MIN_TICKS gp. Consecutive hours are ONE move.
     Each move is either
-      dump / spike      : fast (<= 3h) with a volume burst (>= 2x the normal hourly volume on that side):
+      dump / spike      : fast (<= 3h) with a volume burst (>= 1.5x the normal hourly volume on that side):
                           people panic-sell / panic-buy; catch it with an offer while it happens
       lowball / highball: a slow dip / peak at normal volume (hours long): just a few sales below/above the
                           usual range; you catch these with a standing low bid / high listing."""
