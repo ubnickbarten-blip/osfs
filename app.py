@@ -236,7 +236,22 @@ def abs_windows(h, length, step, days):
     return out
 
 
-def targets(h, mids, ws, level, length, reach, drift, abs_days=None):
+def range_bound(mids):
+    """True when the price has no multi-day trend: no drift, and the 3-day and 7-day slopes don't agree on a clear
+    rise (>= +0.5%/day) or fall (<= -0.3%/day). Only then a fixed recent ceiling/floor makes sense. Deliberately not
+    decided by the last 24h alone: Masori chaps rose 4.7% in 3 days with a flat last day, and the old ceiling from
+    before the rise then capped its sells under the current insta-buy."""
+    drift, d1, d3, d7, _ = drift_parts(mids)
+    if drift != 0:
+        return False
+    if d3 is not None and d7 is not None:
+        avg = (d3 + d7) / 2
+        if (d3 > 0 and d7 > 0 and avg >= 0.5) or (d3 < 0 and d7 < 0 and avg <= -0.3):
+            return False
+    return True
+
+
+def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
     """Buy/sell for an offer that sits `length` hours and should fill in `reach` of the windows. Two estimates:
       relative: the dip/peak vs each window's own median (15 days), applied to today's level
       absolute: the dip/peak actually traded in the windows of the last 7 days (10 for 72h), moved along the trend
@@ -253,8 +268,10 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None):
     # The absolute check is for items WITHOUT a trend (range-bound: a fixed ceiling/floor). A trending item has no
     # fixed ceiling, and shifting old peaks along the trend counted the decline twice (Primordial boots: a Fast sell
     # under the current low). So: no trend + price still inside its recent range -> also cap by what really traded.
-    if drift == 0:
-        aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (7 if length <= 24 else 10))
+    if rb is None:
+        rb = range_bound(mids)
+    if rb:   # recent range only: the last 5 days (8 for 72h windows)
+        aw = abs_windows(h, length, 3 if length <= 24 else 6, abs_days or (5 if length <= 24 else 8))
         if len(aw) >= 5:
             if level <= pct([hi for hi, lo, age in aw], 0.5):     # not broken out above its usual tops
                 sell = min(sell, pct([hi for hi, lo, age in aw], 1 - reach))
@@ -358,7 +375,7 @@ def is_falling(d3, d7, downs, ltv=None, d1=None):
 DRIFT_T = {24: (0.5, 1.5), 72: (1.5, 4.0)}
 
 
-def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, drift=0.0, falling=False):
+def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, drift=0.0, falling=False, rb=None):
     """Buy/sell for an offer that sits for `length` hours: the dip and the peak that were reached within such a
     window in `reach` (e.g. 70%) of the windows of the last ~15 days, relative to that window's own price
     level, applied to today's level. Volumes: traded per day in hours at/below the buy, at/above the sell."""
@@ -368,7 +385,7 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     if len(ws) < 6:
         return None
     tb, ts = DRIFT_T[length]
-    b_, s_, qb, qs = targets(h, mids, ws, level, length, reach, drift)
+    b_, s_, qb, qs = targets(h, mids, ws, level, length, reach, drift, rb=rb)
     buy, sell = round(b_), round(s_)
     if live_low and sell < live_low:           # never a sell under what buyers pay instantly (level lags a jump)
         sell = live_low
@@ -487,7 +504,7 @@ BT_WAIT = {24: (24, 48), 72: (48, 96)}   # day: buy within 24h, sell within 48h 
 LADDER_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
-def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, falling=False):
+def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, falling=False, rb=None):
     """Price ladder for a day flip: for each step, the buy price that is reached within 24h on that share of days
     (50% = deep bid ... 95% = tight bid) with the volume traded per day at or below it, and the same for the sell
     side (price reached on that share of days, volume traded at or above it). Higher bid = more volume = more fills."""
@@ -504,7 +521,7 @@ def ladder(h, mids, cm, level, live_low, item_id=None, M=None, drift=0.0, fallin
     b, s = [], []
     hc = {x["timestamp"] // 3600: c for x, c in zip(h, cm) if c}
     for r in LADDER_STEPS:
-        b_, s_, qb, qs = targets(h, mids, ws, level, 24, r, drift)
+        b_, s_, qb, qs = targets(h, mids, ws, level, 24, r, drift, rb=rb)
         bp, sp = round(b_), round(max(s_, live_low or 0))
         if live_low and bp >= live_low:   # falling: under the low by the expected slide (min 0.5%); else at the low
             bp = round(live_low * min(1 + min(drift, 0) / 100 * DRIFT_T[24][0], 0.995)) if falling else live_low
@@ -536,7 +553,8 @@ def backtest_grid(h, mids, item_id, hist=120, every=12, buy_wait=24, sell_wait=4
             continue
         level, starts = med(lv), starts + 1
         dr = drift_of(mids[max(0, t0 - 168):t0])
-        tg = [targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, 24, r, dr) for r in LADDER_STEPS]
+        rb_ = range_bound(mids[max(0, t0 - 168):t0])
+        tg = [targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, 24, r, dr, rb=rb_) for r in LADDER_STEPS]
         B = [x[0] for x in tg]
         S = [x[1] for x in tg]
         for i, b in enumerate(B):
@@ -584,7 +602,8 @@ def backtest(h, mids, length, step, reach, buy_wait, sell_wait, item_id, hist=12
             continue
         level = med(lv)
         dr = drift_of(mids[max(0, t0 - 168):t0])
-        B, S = targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, length, reach, dr)[:2]
+        B, S = targets(h[t0 - hist:t0], mids[t0 - hist:t0], ws, level, length, reach, dr,
+                       rb=range_bound(mids[max(0, t0 - 168):t0]))[:2]
         if B <= 0 or S > B * 3 or S - ge_tax(S, item_id) - B <= 0:
             continue                                   # strategy would not have suggested a trade
         # a fill needs real trading at that price: hourly average beyond the price AND at least 2 trades that hour
@@ -961,6 +980,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     tr24 = round((m_l24 / m_p24 - 1) * 100, 1) if m_l24 and m_p24 else None   # last 24h vs the 24h before
 
     drift, d1, d3, d7, downs = drift_parts(mids)
+    rb = range_bound(mids)
     falling = is_falling(d3, d7, downs, ltv, d1)
     vs60_ = (level / lt - 1) * 100 if level and lt else None
     # below its 60-day normal AND still going down over the last week = an ongoing slide (Bow of Faerdhinen Dec 2026)
@@ -1002,10 +1022,10 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "avgHigh24": d24.get("avgHighPrice"), "avgLow24": d24.get("avgLowPrice"),
         "instaNet": (high - ge_tax(high, iid) - low) if low and high else None,
         "level": round(level) if level else None,
-        "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low, M, drift, falling),    # day / overnight: fills within 24h on ~70% of days
-        "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low, M, drift, falling),   # fast: tighter prices, reached within 24h on ~90% of days
-        "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M, drift, falling),   # hold 2-3 days: fills within 72h ~60% of the time
-        "ladder": ladder(h, mids, cm, level, low, iid, M, drift, falling),
+        "typ": band(h, mids, cm, 24, 3, 0.70, iid, level, low, M, drift, falling, rb),    # day / overnight: fills within 24h on ~70% of days
+        "fast": band(h, mids, cm, 24, 3, 0.90, iid, level, low, M, drift, falling, rb),   # fast: tighter prices, reached within 24h on ~90% of days
+        "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M, drift, falling, rb),   # hold 2-3 days: fills within 72h ~60% of the time
+        "ladder": ladder(h, mids, cm, level, low, iid, M, drift, falling, rb), "rangeBound": rb,
         "lowball": lowball(h, mids, cm, iid, level, low, M),
         "d1": round(d1, 2) if d1 is not None else None, "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
         "downs": downs, "drift": round(drift, 2), "falling": falling,
