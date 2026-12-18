@@ -137,7 +137,8 @@
   .pos.fold{padding:6px 10px;margin-bottom:6px} .pfold{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:34px}
   .pfn{font-weight:600;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pfq,.pfl{font-size:12px;color:var(--mut);white-space:nowrap} .pfp{font-weight:600;white-space:nowrap;min-width:56px;text-align:right}
-  .pfa{font-size:14px} .pfc{color:var(--mut);cursor:pointer;padding:0 2px} .pfc.open{font-size:14px}
+  .pfa{font-size:14px} .pfc{color:var(--mut);cursor:pointer;padding:0 2px} .pfc.open{font-size:16px;padding:6px 10px;margin:-6px 0 -6px -10px} .pos:not(.fold) .ph{cursor:pointer}
+  .pfold{min-height:40px} .pcollapse{margin-left:auto}
   .pos.flash{outline:2px solid var(--acc)}
   .paddbox{margin:0 0 10px} .paddbox > summary{display:inline-block;list-style:none;cursor:pointer;margin-bottom:8px} .paddbox > summary::-webkit-details-marker{display:none} .paddbox[open] > summary{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
   .ptiles{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
@@ -1887,7 +1888,8 @@ function posCard(p, a){
       <button class="btn sec sm" data-act="done" data-id="${p.id}" title="close it (e.g. kept or used the rest)">✓ Finished</button>
       <button class="btn sec sm" data-act="edit" data-id="${p.id}">Edit</button>
       ${POS.pos.some(x => x !== p && !x.del && !x.done && x.item === p.item) ? `<button class="btn sec sm" data-act="combine" data-id="${p.id}" title="combine all open positions of this item into one, at the average buy">Combine</button>` : ''}
-      <button class="btn sec sm" data-act="del" data-id="${p.id}">Delete</button></div>`;
+      <button class="btn sec sm" data-act="del" data-id="${p.id}">Delete</button>
+      <button class="btn sec sm pcollapse" data-act="fold" data-id="${p.id}" title="fold this position">▴ Collapse</button></div>`;
   if(sellOpen===p.id){
     const dflt = p.list || (a && a.quick) || '';
     body += `<div class="sform"><label>How many sold<input id="sfq" data-gp inputmode="decimal" value="${n}" style="width:90px"></label>
@@ -1982,6 +1984,10 @@ function stopPositions(){ clearInterval(posTimer); posTimer = null; }
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-copy]');
   if(c){ navigator.clipboard && navigator.clipboard.writeText(c.dataset.copy).then(()=>{ const o=c.textContent; c.textContent='copied'; setTimeout(()=>c.textContent=o, 700); }).catch(()=>{}); return; }
+  // open card: a tap anywhere on its header row (except the item link) folds it
+  const ph = e.target.closest('#positions .pos:not(.fold) .ph');
+  if(ph && !e.target.closest('a, button, input, select, [data-act]')){ const id = ph.closest('.pos').dataset.id;
+    POSX.delete(id); if(sellOpen===id) sellOpen=null; if(editOpen===id) editOpen=null; saveFold(); renderPositions(); return; }
   const b = e.target.closest('[data-act]'); if(!b || !b.closest('#positions')) return;
   e.preventDefault();
   const act = b.dataset.act, p = POS.pos.find(x=>x.id===b.dataset.id);
