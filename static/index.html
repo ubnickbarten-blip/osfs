@@ -916,9 +916,11 @@ function ladderSteps(r){
     if(G && G.fill[i] < 3) return;                          // too few test fills to trust
     // never more than TODAY's margin x how often the flip completed (the backtest scored past suggestions, whose margins could be bigger)
     const evCap = G && G.n ? net / x.price * 100 * G.win[i][j] / G.n : null;
-    const ev = G ? Math.round(Math.min(smooth[i][j], evCap)*100)/100 : null, xpd = ev != null ? q * ev / 100 * x.price : null;
+    const ev = G ? Math.round(Math.min(smooth[i][j], evCap)*100)/100 : null;
+    const pNow = fillNow(r, x.price, 24), ff = G ? fillFactor(pNow, {n: G.n, fill: G.fill[i]}) : 1;   // reachable from here?
+    const xpd = ev != null ? q * ev / 100 * x.price * ff : null;
     const score = G ? xpd : net*q;
-    if(!best || score > best.score) best = {buy:x, sell:y, i, j, net, q, pd: net*q, xpd, score,
+    if(!best || score > best.score) best = {buy:x, sell:y, i, j, net, q, pd: net*q, xpd, score, pNow, ff,
       bt: G ? {n: G.n, fill: G.fill[i], win: G.win[i][j], stuck: G.fill[i]-G.win[i][j], ev, worst: G.worst[i][j]} : null};
   }));
   return {b, s: sl, best};
@@ -984,8 +986,27 @@ function offerOf(r, c){
   const oq = Math.max(0, Math.floor(Math.min(r.limit || Infinity, mkt >= 0.5 ? Math.max(1, mkt) : 0, S.budget / c.buy)));
   return {oq, opd: oq * c.net, oxp: c.evGp != null ? oq * c.evGp : null};
 }
+// ---- fill chance NOW: a backtest fill rate is an average over all starts, but a bid 3% under the low while the item
+// is spiking rarely fills (Masori body: 80% in the backtest, ~10% from where the price was). dd12/dd24 = how far the
+// low dropped within 12/24h over the last ~15 days (19 quantiles) -> chance a bid gap% under the live low fills.
+function dropP(dd, gap){
+  if(!dd || !dd.length) return null; if(gap <= 0) return 1;
+  let i = 0; while(i < dd.length && dd[i] < gap) i++;
+  if(i >= dd.length) return 0.03;                              // deeper than 95% of the moves
+  const lo = i ? dd[i-1] : 0, f = (i + (dd[i] > lo ? (gap - lo) / (dd[i] - lo) : 1)) / 20;
+  return Math.max(0.03, Math.min(1, 1 - f));
+}
+function fillNow(r, buy, H){
+  const lo = nowPx(r).lo; if(!lo || !buy) return null;
+  const gap = (lo - buy) / lo * 100; if(gap <= 0) return 1;
+  if(H <= 12) return dropP(r.dd12, gap);
+  const p24 = dropP(r.dd24, gap); return p24 == null ? null : 1 - Math.pow(1 - p24, H / 24);
+}
+// factor for the backtest's expected gp: chance now vs the backtest's own fill rate (never above 1)
+const fillFactor = (pNow, bt) => pNow == null || !bt || !bt.n || !bt.fill ? 1 : Math.min(1, pNow / (bt.fill / bt.n));
 function flipCalc(r, m){
   if(!m) return null;
+  const H = m === r.fast ? 12 : m === r.wide ? 60 : 24;       // how long the buy may take
   const k = anchorK(r);
   // a fall moves both down; a rise only lifts the BUY (else it never fills), never the sell: that would extrapolate
   // the rally (Oathplate helm: scan Fast sell 73.51m became 74.52m in Flips while Positions said 73.53m)
@@ -1006,9 +1027,10 @@ function flipCalc(r, m){
   // backtest: average result per attempt (% of buy, incl. no-fill = 0 and stuck = dumped) -> expected gp
   // expected gp per attempt: the backtest average, but never more than today's margin x how often the flip completed
   // (the backtest scores past suggestions, whose margins could be bigger: Bowfa +1.08% vs a 0.16% margin today)
-  const bt = m.bt || null, evGp = bt ? Math.min(bt.ev / 100 * buy, bt.n ? net * bt.win / bt.n : Infinity) : null;
+  const bt = m.bt || null, pNow = fillNow(r, buy, H), ff = fillFactor(pNow, bt);
+  const evGp = bt ? Math.min(bt.ev / 100 * buy, bt.n ? net * bt.win / bt.n : Infinity) * ff : null;   // x chance it fills from here
   const buyCap = qtyOf(Math.min(lim, S.share/100*m.vB, S.budget/buy));   // what you'd BUY per day if you list more
-  return {buy, sell, net, roi: net/buy*100, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp,
+  return {buy, sell, net, roi: net/buy*100, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp, pNow, ff,
           xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
@@ -1065,7 +1087,7 @@ function renderFlips(){
       const lo = nowPx(r).lo, px = nowPx(r);
       all.push({mode:'ladder', lpc:[lb.buy.pc, lb.sell.pc], buy: lb.buy.price, sell: lb.sell.price, net: lb.net, roi: lb.net/lb.buy.price*100, fills: lb.q,
         pd: lb.pd, cap: lb.q*lb.buy.price, now: !!(lo && lb.buy.price >= lo), peak: !!(px.hi && px.hi > lb.sell.price),
-        bt: lb.bt, evGp: lb.bt.ev/100*lb.buy.price, xpd: lb.xpd, btWinPct: lb.bt.fill ? lb.bt.win/lb.bt.fill*100 : null,
+        bt: lb.bt, evGp: lb.bt.ev/100*lb.buy.price*lb.ff, pNow: lb.pNow, ff: lb.ff, xpd: lb.xpd, btWinPct: lb.bt.fill ? lb.bt.win/lb.bt.fill*100 : null,
         gap: lo ? Math.max(0, (lo - lb.buy.price)/lb.buy.price*100) : null});
     }
     // the filters decide WHICH items show (on the item's best passing option); Mode only decides which
@@ -1107,6 +1129,7 @@ function renderFlips(){
     {k:'ladderPd',h:'Price ladder',wide:1,f:ladderCell,tf:ladderShort},
     {k:'alts',h:'Alternatives',wide:1,tf:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day">${MODELBL[a.mode]} ${(()=>{ const v = $('#frank').value==='offer' ? a.oxp : a.xpd; return v==null?'–':short(v); })()}</span>`).join('<br>') : '<span class="m">–</span>',f:r=>(r.alts||[]).length ? r.alts.map(a=>`<span title="${a.bt?`bought ${a.bt.fill}/${a.bt.n} · sold ${a.bt.win}/${a.bt.fill} · avg ${a.bt.ev}%`:'untested'}">${MODELBL[a.mode]}: ${fmt(a.buy)} → ${fmt(a.sell)} · ${a.fills}/day · exp ${a.xpd==null?'–':short(a.xpd)}</span>`).join('<br>') : '<span class="m">–</span>'},
     {k:'gap',h:'Gap now',f:r=>`<span class="${r.now?'g':''}">${r.now?'at low':pctf(r.gap)}</span>`},
+    {k:'pNow',h:'Fill now',t:'chance the buy fills from the current price within the offer time (how often the low dropped that far over the last ~15 days). Exp/day and Exp/offer are scaled by it vs the backtest fill rate.',f:r=>r.pNow==null?'<span class="m">–</span>':`<span class="${r.pNow<0.3?'b':r.pNow<0.6?'a':'g'}">${Math.round(r.pNow*100)}%</span>`},
     {opt:1,k:'tr3d',h:'Trend 3d',f:r=>`<span class="${cls(r.tr3d)}">${pctf(r.tr3d)}</span>`},
     {k:'vs60',h:'Risk',wide:1,f:riskCell},
     {opt:1,k:'dailyEdge',h:'Daily edge',t:'median per-day low→high edge after tax (15 d)',f:r=>pctf(r.dailyEdge)},
@@ -1126,10 +1149,10 @@ function planCands(r, sess){
     out.push({src, buy:c.buy, sell:c.sell, net:c.net, roi:c.net/c.buy*100, q, capital:q*c.buy, exp:q*evGp, ifAll:q*c.net, bt, fill, now:!!c.now}); };
   const modes = sess === 'day' ? [['fast','Flip · fast'], ['typ','Flip · day']] : [['typ','Flip · overnight']];
   for(const [md, lbl] of modes){ const c = flipCalc(r, r[md]); if(!c) continue;
-    const o = offerOf(r, {...c, mode: md}); add(lbl, {...c, q: o.oq || 0}, c.bt, c.evGp, c.bt && c.bt.n ? c.bt.fill / c.bt.n * 100 : null); }
+    const o = offerOf(r, {...c, mode: md}); add(lbl, {...c, q: o.oq || 0}, c.bt, c.evGp, c.pNow != null ? c.pNow * 100 : c.bt && c.bt.n ? c.bt.fill / c.bt.n * 100 : null); }
   if(sess === 'day'){ const L = ladderSteps(r), lb = L && L.best;
     if(lb && lb.bt){ const lo = nowPx(r).lo;
-      add(`Flip · ladder ${lb.buy.pc}/${lb.sell.pc}`, {buy: lb.buy.price, sell: lb.sell.price, net: lb.net, q: lb.q, now: !!(lo && lb.buy.price >= lo)}, lb.bt, lb.bt.ev / 100 * lb.buy.price, lb.bt.n ? lb.bt.fill / lb.bt.n * 100 : null); } }
+      add(`Flip · ladder ${lb.buy.pc}/${lb.sell.pc}`, {buy: lb.buy.price, sell: lb.sell.price, net: lb.net, q: lb.q, now: !!(lo && lb.buy.price >= lo)}, lb.bt, lb.bt.ev / 100 * lb.buy.price * lb.ff, lb.pNow != null ? lb.pNow * 100 : lb.bt.n ? lb.bt.fill / lb.bt.n * 100 : null); } }
   if(sess === 'night') for(const o of lowballOpts(r))
     add(`Lowball · ${LBDEPTH[o.depth] || o.depth}`, {buy:o.buy, sell:o.sell, net:o.net, q:o.qty}, o.bt, o.evGp, o.fillPct);
   return out.sort((a, b) => b.exp - a.exp);
@@ -1172,7 +1195,7 @@ function renderPlan(){
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'q',h:'Qty',t:'one offer: at most one buy limit and your budget per slot',f:r=>`${fmt(r.q)} <span class="m">/ ${r.limit==null?'?':r.limit}</span>`},
     {k:'capital',h:'Capital',f:r=>short(r.capital)},
-    {k:'fill',h:'Fills',t:'how often the buy filled in the backtest',f:r=>r.fill==null?'–':Math.round(r.fill)+'%'},
+    {k:'fill',h:'Fill chance',t:'chance the buy fills from where the price is NOW (flips: how often the low dropped that far within the offer time over the last ~15 days; lowball: its backtest, which already starts from the live low). Exp profit is scaled by it.',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
     {k:'btw',h:'Backtest',f:r=>btShort(r)},
     {k:'exp',h:'Exp profit',t:'qty × backtested average result per attempt (no-fills and stuck sells included)',f:r=>`<b class="${cls(r.exp)}">${short(r.exp)}</b>`},
     {k:'ifAll',h:'If all sells',f:r=>`<span class="g">${short(r.ifAll)}</span>`},
@@ -2236,7 +2259,8 @@ function suggHtml(r){
   const best = good[0];
   const lbo = lowballOpts(r).filter(o => o.bt && o.bt.ev > 0).sort((a,b) => (b.xpn??-1) - (a.xpn??-1))[0];
   const bt = o => o.bt ? `<span title="backtest: bought ${o.bt.fill}/${o.bt.n} · sold ${o.bt.win}/${o.bt.fill} · avg ${o.bt.ev}% · worst ${o.bt.worst}%">${o.bt.win}/${o.bt.fill} sold · <span class="${cls(o.bt.ev)}">${o.bt.ev>0?'+':''}${o.bt.ev}%</span></span>` : '<span class="m">untested</span>';
-  const fillPct = o => o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
+  // fill chance from where the price is now (the backtest's own rate is an average over all starts)
+  const fillPct = o => o.pNow != null ? Math.round(o.pNow * 100) : o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
   const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low">low +'+(S.outbid||0)+'%</span>' : '';
   const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
   const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling: buys sit under the low and targets are lowered for the slide' : ''}</span></div>` : '';
@@ -2253,10 +2277,10 @@ function suggHtml(r){
   h += best
     ? `<div class="sbest"><div class="k">Best now: <b>${best.label}</b></div>
         <div class="sv">Buy <b>${fmt(best.buy)}</b>${flags(best)} → sell <b>${fmt(best.sell)}</b>${pflag(best)}</div>
-        <div>Expected fills: <b>${fmt(best.fills)}/day</b>${fillPct(best)!=null?` <span class="m">(bid filled on ${fillPct(best)}% of tests)</span>`:''} · profit <span class="${cls(best.net)}">${best.net>0?'+':''}${fmt(best.net)}/ea</span> = <b class="${cls(best.net)}">${short(best.net*(best.fills||0))}/day</b> if all sell</div>
+        <div>Expected fills: <b>${fmt(best.fills)}/day</b>${fillPct(best)!=null?` <span class="m">(${fillPct(best)}% chance the bid fills from the current price${best.bt && best.bt.n ? `; ${Math.round(best.bt.fill/best.bt.n*100)}% in the backtest` : ''})</span>`:''} · profit <span class="${cls(best.net)}">${best.net>0?'+':''}${fmt(best.net)}/ea</span> = <b class="${cls(best.net)}">${short(best.net*(best.fills||0))}/day</b> if all sell</div>
         <div>Expected profit (backtest, incl. no fills and stuck sells): <b class="${cls(best.xpd)}">${short(best.xpd)}/day</b> · ${bt(best)}</div></div>`
     : `<div class="sbest"><div class="k">Best now</div><div class="m">no option with profit and a positive backtest right now${r.falling ? ' (falling)' : ''}</div></div>`;
-  h += `<div class="sw"><table class="stbl"><thead><tr><th>Mode</th><th>Buy at</th><th>Sell at</th><th>Profit/ea</th><th title="how often the bid filled in the backtest">Fill chance</th><th>Fills/day</th><th title="fills × profit, if everything sells">Profit/day</th><th title="backtested: includes days without a fill and stuck sells">Exp/day</th><th>Backtest</th></tr></thead><tbody>` +
+  h += `<div class="sw"><table class="stbl"><thead><tr><th>Mode</th><th>Buy at</th><th>Sell at</th><th>Profit/ea</th><th title="chance the bid fills from the current price (flips) / backtest fill rate (lowball, which already starts at the live low)">Fill chance</th><th>Fills/day</th><th title="fills × profit, if everything sells">Profit/day</th><th title="backtested: includes days without a fill and stuck sells">Exp/day</th><th>Backtest</th></tr></thead><tbody>` +
     opts.map(o => `<tr${o===best?' class="hlrow"':''}><td>${o.label}</td><td>${fmt(o.buy)}${flags(o)}</td><td>${fmt(o.sell)}${pflag(o)}</td><td class="${cls(o.net)}">${fmt(o.net)}</td><td>${fillPct(o)!=null?fillPct(o)+'%':'–'}</td><td>${fmt(o.fills)}</td><td class="${cls(o.net)}">${short(o.net*(o.fills||0))}</td><td class="${cls(o.xpd)}">${o.xpd!=null?short(o.xpd):'–'}</td><td>${bt(o)}</td></tr>`).join('') +
     (lbo ? `<tr><td>lowball (${LBDEPTH[lbo.depth]})</td><td>${fmt(lbo.buy)} <span class="m">−${lbo.below.toFixed(1)}% · fills ${lbo.fillPct!=null?Math.round(lbo.fillPct)+'% of nights':'?'}</span></td><td>${fmt(lbo.sell)}</td><td class="${cls(lbo.net)}">${fmt(lbo.net)}</td><td>${lbo.fillPct!=null?Math.round(lbo.fillPct)+'%':'–'}</td><td>${fmt(lbo.qty)}/night</td><td class="${cls(lbo.net)}">${short(lbo.net*(lbo.qty||0))}</td><td class="${cls(lbo.xpn)}">${lbo.xpn!=null?short(lbo.xpn)+'/night':'–'}</td><td>${bt(lbo)}</td></tr>` : '') +
     (opts.length || lbo ? '' : `<tr><td colspan="9" class="m">no profitable option right now</td></tr>`) +

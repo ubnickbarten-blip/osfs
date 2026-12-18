@@ -242,6 +242,15 @@ Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and f
 flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
 Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
 
+## Fill chance from where the price is now
+
+A backtest fill rate is an average over all test starts. A bid 3% under the low while the item is spiking fills
+far less often (Masori body: 80% in the backtest, ~10-20% from a spike). The scan now stores how far the low
+dropped within 12h / 24h over the last ~15 days (dd12 / dd24, 19 quantiles). Every flip (Fast 12h, Day 24h,
+Hold ~60h, ladder 24h) gets **Fill now** = the chance its bid is reached from the current low, and Exp/day,
+Exp/offer, the ladder's best step and the Best plan are scaled by Fill now ÷ the backtest fill rate (never up).
+Lowball offers already start from the live low in their backtest, so they keep their own fill rate.
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same
