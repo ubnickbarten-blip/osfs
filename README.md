@@ -236,6 +236,12 @@ sells, and the backtested expected profit (which includes days without a fill an
 side by side: Day, Fast, Hold, the best ladder pair and the best lowball offer. Chart tooltips show insta-buy and
 insta-sell at the touched moment.
 
+## Trend column and filter
+
+Flips, Active flips, Lowball, Spikes and Recurring have a **Trend** column and filter: green ▲ rising, yellow ●
+flat, red ▼ falling, using the same trend test as the prices (3-day & 7-day slope, last 24h vs the day before).
+Hover for the 24h / 3d / 7d numbers. Filter: All / Rising / Flat / Falling / Not falling.
+
 ## Header search
 
 The search box in the header jumps to an item's chart and empties itself, so you can type the next item straight

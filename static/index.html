@@ -138,6 +138,7 @@
   @media (max-width:760px){ .pfq{display:none} .pfl{font-size:11px} }
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
+  .trd{font-weight:600;white-space:nowrap} .trd-rising{color:#3fb950} .trd-flat{color:#d6b23a} .trd-falling{color:#f05a4f}
   .sugg{background:var(--panel,#1c2028);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px}
   .sugg .sh{font-weight:600;margin-bottom:6px} .sbest{border:1px solid var(--acc);border-radius:8px;padding:8px 10px;margin:6px 0 8px}
   .sbest .sv{font-size:16px;margin:2px 0} .speak{border:1px solid #2e7d4f;background:rgba(46,125,79,.12);border-radius:8px;padding:8px 10px;margin:6px 0} .sw{overflow-x:auto;-webkit-overflow-scrolling:touch} .stbl{width:100%;font-size:12px;border-collapse:collapse} .stbl th,.stbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right} .stbl th:first-child,.stbl td:first-child{text-align:left;position:sticky;left:0;background:var(--panel)} @media (max-width:760px){.stbl{font-size:11px;min-width:640px}} .stbl td,.stbl th{white-space:normal} .stbl tr.hlrow td{background:rgba(224,165,38,.08)}
@@ -255,6 +256,7 @@
       <label>Min profit/day<input type="number" id="fpd" value="0"></label>
       <label>Max gap % (now vs buy)<input type="number" id="fgap" value="2" step="0.5"></label>
       <label>Max |trend 3d| %<input type="number" id="ftr" value="6" step="0.5"></label>
+      <label>Trend<select id="ftrend" title="green = rising, yellow = flat, red = falling (same trend test as the prices)"><option value="all">All</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option><option value="notfalling">Not falling</option></select></label>
       <label>Min daily hit %<input type="number" id="fhit" value="0"></label>
       <span class="count" id="fcount"></span>
     </div>
@@ -276,6 +278,7 @@
       <label>Min gp traded/1h<input id="avolgp" data-gp inputmode="decimal" value="1m" style="width:100px" title="(lower of insta-buy / insta-sell trades in the last hour) × price. Works for cheap bulk items and for Scythes alike"></label>
       <label>Max trade age (min, 0 = auto)<input type="number" id="aagex" value="0" title="both last insta-buy and insta-sell must be this fresh. Auto: 10 min under 10m, 30 min from 10m, 60 min from 100m (expensive items trade less often)"></label>
       <label>Min potential/4h<input type="number" id="apot" value="0"></label>
+      <label>Trend<select id="atrend" title="green = rising, yellow = flat, red = falling (same trend test as the prices)"><option value="all">All</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option><option value="notfalling">Not falling</option></select></label>
       <label>Auto-refresh<select id="aref"><option value="0">Off</option><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">2 min</option></select></label>
       <button class="btn sec" id="anow">Refresh</button>
       <span class="count" id="acount"></span>
@@ -295,6 +298,7 @@
       <label>Min ROI %<input type="number" id="sroi" value="5" step="0.5"></label>
       <label>Max base drift %<input type="number" id="sstab" value="25" title="max/min of daily medians over the window"></label>
       <label>Max hours since last<input type="number" id="slast" value="0" title="0 = any"></label>
+      <label>Trend<select id="strend" title="green = rising, yellow = flat, red = falling (same trend test as the prices)"><option value="all">All</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option><option value="notfalling">Not falling</option></select></label>
       <label>State<select id="sstate"><option value="all">Any</option><option value="normal">At base (buyable)</option><option value="spiking">Spiking now</option><option value="dumping">Dumping now</option></select></label>
       <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
       <span class="count" id="scount"></span>
@@ -315,7 +319,7 @@
         <option value="30">Deep (lowest bid)</option>
         <option value="50">Medium</option>
         <option value="70">Shallow (closest to the low)</option></select></label>
-      <label>Trend<select id="ltrend"><option value="all">All</option><option value="slide">Sliding now (3-day slope down)</option><option value="falling">Falling (risk tag)</option><option value="flat">Not falling</option></select></label>
+      <label>Trend<select id="ltrend" title="green = rising, yellow = flat, red = falling (same trend test as the prices)"><option value="all">All</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option><option value="notfalling">Not falling</option></select></label>
       <label>Backtest<select id="lbt"><option value="ev">Positive on average</option><option value="any">Any (also negative)</option></select></label>
       <label>Min fill chance %<input type="number" id="lfill" value="0" step="5" title="how often the bid filled overnight in the backtest"></label>
       <label>Max fill chance %<input type="number" id="lfillmax" value="100" step="5" title="lower = fewer nights it buys at all (lower risk, fewer flips)"></label>
@@ -370,6 +374,7 @@
       <label>Min weeks hit %<input type="number" id="rweeks" value="0" title="share of weeks in the period with at least one event"></label>
       <label>Regularity<select id="rreg"><option value="any">Any</option><option value="semi">Semi-regular or better</option><option value="reg">Regular only</option></select></label>
       <label>Max days since last<input type="number" id="rlast" value="0" title="0 = any"></label>
+      <label>Trend<select id="rtrend" title="green = rising, yellow = flat, red = falling (same trend test as the prices)"><option value="all">All</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option><option value="notfalling">Not falling</option></select></label>
       <label>Min est/week<input type="number" id="rest" value="0"></label>
       <label>6h backfill<select id="rbf"><option value="1">Include (90+ days right away)</option><option value="0">Hourly log only</option></select></label>
       <label>State<select id="rstate"><option value="all">Any</option><option value="normal">At base</option><option value="dumping">Dumping now</option><option value="spiking">Spiking now</option></select></label>
@@ -959,6 +964,18 @@ function flipCalc(r, m){
           xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
+// ---- trend (same test as the prices): rising = upward drift, falling = falling flag or downward drift, else flat
+const trendKind = r => !r || (r.d3 == null && r.drift == null) ? null : (r.falling || (r.drift||0) < 0) ? 'falling' : (r.drift||0) > 0 ? 'rising' : 'flat';
+const trendVal = r => !r ? null : (r.drift ? r.drift : (r.d3 ?? null));
+const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = trendKind(r); if(!k) return sel === 'notfalling';
+  return sel === 'notfalling' ? k !== 'falling' : k === sel; };
+const TRENDTIP = 'green ▲ rising, yellow ● flat, red ▼ falling — the same trend test the buy/sell prices use (3-day & 7-day slope, last 24h vs the day before)';
+function trendCell(r){
+  const k = trendKind(r); if(!k) return '<span class="m">?</span>';
+  const v = trendVal(r), txt = v == null ? '' : ` ${v > 0 ? '+' : ''}${v.toFixed(1)}%/d`;
+  const tip = `24h ${r.d1!=null?(r.d1>0?'+':'')+r.d1.toFixed(1)+'%':'?'} · 3d ${r.d3!=null?(r.d3>0?'+':'')+r.d3.toFixed(1):'?'}%/day · 7d ${r.d7!=null?(r.d7>0?'+':'')+r.d7.toFixed(1):'?'}%/day`;
+  return `<span class="trd trd-${k}" title="${tip}">${k==='rising'?'▲':k==='falling'?'▼':'●'}${k==='flat'?' flat':txt}</span>`;
+}
 function renderFlips(){
   const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value,
         tier=$('#ftier').value, minEa=parseGp($('#fminea').value)||0, btf=$('#fbt').value, bst=$('#fbuyst').value, held=heldIds(), hideHeld=$('#fheld').value==='hide';
@@ -968,6 +985,7 @@ function renderFlips(){
   for(const r of DATA){
     if(r.id === 13190) continue;   // bond
     if(q && !nameMatch(r.name, q)) continue;
+    if(!trendOk(r, $('#ftrend').value)) continue;
     if(!memOk(r.members,mem)) continue;
     const vol = Math.min(r.volHigh24, r.volLow24);
     if(vol < minv) continue;
@@ -998,11 +1016,12 @@ function renderFlips(){
     const c = mode==='best' ? ok[0] : (all.find(x=>x.mode===mode) ||
       {mode, none:true, buy:null, sell:null, net:null, roi:null, fills:null, pd:null, cap:null, bt:null, xpd:null, btWinPct:null, gap:null});
     const alts = all.filter(x=>x !== c);
-    rows.push({...r, ...c, ...withNow(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lb ? (lb.xpd ?? lb.pd) : null});
+    rows.push({...r, ...c, ...withNow(r), trendv: trendVal(r), vol, score:c.pd, held: held.has(r.id), alts, ladderPd: lb ? (lb.xpd ?? lb.pd) : null});
   }
   $('#fcount').textContent = rows.length + ' items';
   table($('#tflips'), [
     {k:'name',h:'Item',f:nameCell},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
     {k:'mode',h:'Mode',f:r=>r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
@@ -1028,7 +1047,7 @@ function renderFlips(){
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
 }
-['#fq','#fmode','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit'].forEach(s=>$(s).addEventListener('input', renderFlips));
+['#fq','#fmode','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
 async function loadActive(){
@@ -1057,6 +1076,7 @@ function renderActive(){
   for(const r of ACTIVE.rows){
     if(r.id === 13190) continue;   // bond: useless to flip
     if(q && !nameMatch(r.name, q)) continue;
+    if(!trendOk(DMAP.get(r.id), $('#atrend').value)) continue;
     if(!memOk(r.mem,mem)) continue;
     if(!volOk(Math.min(r.lv24, r.hv24), $('#atier').value)) continue;
     if(r.low < minp || (maxp && r.low > maxp)) continue;
@@ -1074,7 +1094,7 @@ function renderActive(){
     const potential = qty*net;
     if(potential < pot) continue;
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
-    rows.push({id:r.id, name:r.name, members:!!r.mem, low:r.low, high:r.high, lowAge, highAge, buy, sell, net, roi:rr,
+    rows.push({id:r.id, name:r.name, trendv: trendVal(DMAP.get(r.id)), members:!!r.mem, low:r.low, high:r.high, lowAge, highAge, buy, sell, net, roi:rr,
                v5:Math.min(r.lv5,r.hv5), lv5:r.lv5, hv5:r.hv5, v1, lv1:r.lv1, hv1:r.hv1, l1:r.l1, h1:r.h1,
                d1: avgNet1!=null ? net-avgNet1 : null, limit:r.limit, qty, pot:potential, cap:qty*buy, v24:Math.min(r.lv24,r.hv24)});
   }
@@ -1083,6 +1103,7 @@ function renderActive(){
   const fr = m => `<span class="${m<=5?'fresh':m>30?'stale':''}">${m<1?'<1m':Math.round(m)+'m'}</span>`;
   table($('#tactive'), [
     {k:'name',h:'Item',f:nameCell},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(DMAP.get(r.id))},
     {opt:1,k:'low',h:'Insta-sell',f:r=>`${fmt(r.low)} ${fr(r.lowAge)}`},
     {opt:1,k:'high',h:'Insta-buy',f:r=>`${fmt(r.high)} ${fr(r.highAge)}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
@@ -1100,7 +1121,7 @@ function renderActive(){
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
   ], rows, 'active', renderActive);
 }
-['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot'].forEach(s=>$(s).addEventListener('input', renderActive));
+['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot','#atrend'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
 // lowball offers for one item, re-anchored to the live low and checked against recent trades (Lowball tab + item page)
@@ -1134,26 +1155,23 @@ function renderLowball(){
   for(const r of DATA){
     if(r.id === 13190 || !r.lowball) continue;
     if(q && !nameMatch(r.name, q)) continue;
+    if(!trendOk(r, $('#ltrend').value)) continue;
     if(!memOk(r.members, mem)) continue;
     if(!volOk(Math.min(r.volHigh24, r.volLow24), tier)) continue;
     if(hideHeld && held.has(r.id)) continue;
     const slide = r.lowball[0].slide;
-    if(trf==='slide' && !(slide < 0)) continue;
-    if(trf==='falling' && !r.falling) continue;
-    if(trf==='flat' && r.falling) continue;
     const opts = lowballOpts(r, minp)
       .filter(o => (btf === 'any' || (o.bt && o.bt.ev > 0)) && (o.fillPct == null ? fmin <= 0 : (o.fillPct >= fmin && o.fillPct <= fmax)));
     if(!opts.length) continue;
     const c = dsel === 'best' ? opts.sort((a,b)=>((b.xpn??-1e18)-(a.xpn??-1e18)))[0] : opts.find(o => String(o.depth) === dsel);
     if(!c) continue;
-    rows.push({...r, ...withNow(r), ...c, v24: Math.min(r.volHigh24, r.volLow24), alts: opts.filter(o => o !== c)});
+    rows.push({...r, ...withNow(r), ...c, trendv: trendVal(r), v24: Math.min(r.volHigh24, r.volLow24), alts: opts.filter(o => o !== c)});
   }
   $('#lcount').textContent = rows.length + ' items';
   table(el, [
     {k:'name',h:'Item',f:nameCell},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
     {k:'depth',h:'Depth',f:r=>LBDEPTH[r.depth]||r.depth},
-    {k:'slide',h:'Trend',t:'slope of the last 3 days in % per day; the bid is deeper when it slides faster now than over the last 2 weeks',
-      f:r=>`${r.slide<0?`<span class="bad">${r.slide.toFixed(1)}%/d</span>`:'<span class="m">flat/up</span>'}${r.falling?' <span class="tag risk">falling</span>':''}`},
     ...nowCols,
     {k:'buy',h:'Bid (overnight)',wide:1,f:r=>`<b>${fmt(r.buy)}</b> <span class="m">${r.lowThere ? '<span class="a" title="the current low is already at/below this bid: it would fill now">low is there</span>' : '−'+r.below.toFixed(1)+'% under low'}</span>`},
     {k:'fillPct',h:'Fill chance',t:'how often this bid filled within 12h in the backtest (last ~2 weeks, a test every 6h)',
@@ -1181,6 +1199,7 @@ function renderSpikes(){
   for(const r of DATA){
     if(r.id === 13190) continue;   // bond
     if(q && !nameMatch(r.name, q)) continue;
+    if(!trendOk(r, $('#strend').value)) continue;
     if(!memOk(r.members,mem)) continue;
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
     if(stab && r.stability!=null && r.stability > stab) continue;
@@ -1193,7 +1212,7 @@ function renderSpikes(){
       if(last && e.lastH > last) continue;
       const lim = r.limit ? r.limit*S.windows : Infinity;
       const qty = Math.max(0, Math.floor(Math.min(lim, Math.max(1, S.share/100*e.vol*3), S.budget/bid)));
-      rows.push({...r, kind, ...withNow(r), events:e.events, days:e.days, ratio:e.ratio, evol:e.vol, lastH:e.lastH,
+      rows.push({...r, kind, ...withNow(r), trendv: trendVal(r), events:e.events, days:e.days, ratio:e.ratio, evol:e.vol, lastH:e.lastH,
                  bid, lst, net, eroi, qty, est: qty*net, score: e.days*qty*net, v24: Math.min(r.volHigh24, r.volLow24)});
     }
   }
@@ -1208,6 +1227,7 @@ function renderSpikes(){
 function spikeTable(el, rows){
   table(el, [
     {k:'name',h:'Item',f:nameCell},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
     {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
     {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
     ...nowCols,
@@ -1227,7 +1247,7 @@ function spikeTable(el, rows){
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
   ], rows, 'spikes', renderSpikes);
 }
-['#sq','#stype','#smem','#stier','#sdays','#sroi','#sstab','#slast','#sstate','#svolth'].forEach(s=>$(s).addEventListener('input', renderSpikes));
+['#sq','#stype','#smem','#stier','#sdays','#sroi','#sstab','#slast','#sstate','#svolth','#strend'].forEach(s=>$(s).addEventListener('input', renderSpikes));
 
 // ---------- positions (what you bought, how to sell it, realised profit)
 // stored in localStorage 'osfsPos'; optional sync to a secret GitHub gist.
@@ -1930,6 +1950,7 @@ function renderRecurring(){
   const rows = [];
   for(const r of DATA){
     if(q && !nameMatch(r.name, q)) continue;
+    if(!trendOk(r, $('#rtrend').value)) continue;
     if(!memOk(r.members,mem)) continue;
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#rtier').value)) continue;
     if(stf!=='all' && r.state!==stf) continue;
@@ -1944,7 +1965,7 @@ function renderRecurring(){
       if(lastD && st.lastAgo > lastD*24) continue;
       const t = recTrade(r, kind, st);
       if(t.net<=0 || t.wk < minWk) continue;
-      rows.push({...r, kind, ...st, ...t, ...withNow(r), v24: Math.min(r.volHigh24, r.volLow24)});
+      rows.push({...r, kind, ...st, ...t, ...withNow(r), trendv: trendVal(r), v24: Math.min(r.volHigh24, r.volLow24)});
     }
   }
   const th = num('#rvolth');
@@ -1958,6 +1979,7 @@ function renderRecurring(){
 function recTable(el, rows){
   table(el, [
     {k:'name',h:'Item',f:nameCell},
+    {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
     {k:'kind',h:'Type',f:r=>r.kind==='spike'?'<span class="a">spike</span>':'<span class="g">dump</span>'},
     {k:'state',h:'Now',f:r=>`<span class="tag ${r.state}">${r.state}</span>`},
     {k:'n',h:'Events',t:'events in the period (days covered)',f:r=>`${r.n} <span class="m">/ ${Math.round(r.spanD)}d</span>`},
@@ -1985,7 +2007,7 @@ function recTable(el, rows){
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
   ], rows, 'recurring', renderRecurring);
 }
-['#rq','#rtype','#rmem','#rtier','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth'].forEach(s=>$(s).addEventListener('input', renderRecurring));
+['#rq','#rtype','#rmem','#rtier','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth','#rtrend'].forEach(s=>$(s).addEventListener('input', renderRecurring));
 
 // item page: recurring pattern panel
 function strip(labels, counts, color){
