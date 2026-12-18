@@ -879,7 +879,7 @@ function ladderSteps(r){
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
-  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * k)); return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * Math.min(k, 1)));   // a rise never lifts the sell return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
   const G = L.bt; let best = null;
@@ -936,6 +936,7 @@ const heldSet = () => heldIds();
 // ---------- flips
 // The scan runs hourly; if the price kept moving in its trend direction since, move the targets with it
 // (falling and the low dropped further, or rising and the low went up): factor = live low / scan low.
+// Falling: buy and sell move down. Rising: only the buy moves up (the sell is never lifted by a rally).
 function anchorK(r){
   const lo = nowPx(r).lo;
   if(!lo || !r.low) return 1;
@@ -963,7 +964,9 @@ function offerOf(r, c){
 function flipCalc(r, m){
   if(!m) return null;
   const k = anchorK(r);
-  m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * k)};
+  // a fall moves both down; a rise only lifts the BUY (else it never fills), never the sell: that would extrapolate
+  // the rally (Oathplate helm: scan Fast sell 73.51m became 74.52m in Flips while Positions said 73.53m)
+  m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * Math.min(k, 1))};
   const lo = nowPx(r).lo;
   let {raw: rawBuy, now} = bidVsLow(r, m.buy, m.tb);
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
