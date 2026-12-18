@@ -1013,7 +1013,10 @@ function trendCell(r){
   const k = trendKind(r); if(!k) return '<span class="m">?</span>';
   const v = trendVal(r), txt = v == null ? '' : ` ${v > 0 ? '+' : ''}${v.toFixed(1)}%/d`;
   const tip = `24h ${r.d1!=null?(r.d1>0?'+':'')+r.d1.toFixed(1)+'%':'?'} · 3d ${r.d3!=null?(r.d3>0?'+':'')+r.d3.toFixed(1):'?'}%/day · 7d ${r.d7!=null?(r.d7>0?'+':'')+r.d7.toFixed(1):'?'}%/day`;
-  return `<span class="trd trd-${k}" title="${tip}">${k==='rising'?'▲':k==='falling'?'▼':'●'}${k==='flat'?' flat':txt}</span>`;
+  // a falling item whose last 18 hours are flat (stopped falling, not yet a new trend): say so
+  const calm = k === 'falling' && r.d18 != null && r.d18 > -1;
+  const tip2 = tip + (r.d18 != null ? ` · last 18h ${(r.d18>0?'+':'')+r.d18.toFixed(1)}%/day` : '') + (calm ? ' — stopped falling for now, the day-vs-day number still includes the drop' : '');
+  return `<span class="trd trd-${k}" title="${tip2}">${k==='rising'?'▲':k==='falling'?'▼':'●'}${k==='flat'?' flat':txt}${calm ? ' <span class="m" style="font-weight:400">· flat 18h</span>' : ''}</span>`;
 }
 function renderFlips(){
   const q=$('#fq').value.toLowerCase(), mode=$('#fmode').value, mem=$('#fmem').value, rk=$('#frisk').value,
@@ -1132,7 +1135,12 @@ function renderActive(){
     if(lowAge > age || highAge > age) continue;
     const v1 = Math.min(r.lv1, r.hv1);
     if(v1 < 1 || v1 * r.low < volgp) continue;
-    const buy = ruleBuy(r.low + 1), sell = ruleSell(r.high - 1);
+    // sell at what buyers really paid: the live insta-buy, but not above the last hour's average insta-buy (one
+    // high trade on a thin item made a 2.9m 'margin' while the hour's average spread was negative: Tonalztics),
+    // and for a falling item minus ~2h of its slide
+    const sc = DMAP.get(r.id), dr = sc && (sc.falling || (sc.drift||0) < 0) ? Math.min(sc.drift || 0, 0) : 0;
+    const hiReal = r.h1 && r.hv1 >= 1 ? Math.min(r.high, r.h1) : r.high;
+    const buy = ruleBuy(r.low + 1), sell = ruleSell(Math.round((hiReal - 1) * (1 + dr / 100 * 2 / 24)));
     const net = sell - tax(sell, r.id) - buy;
     if(net < marg) continue;
     const rr = net/buy*100;
@@ -1154,7 +1162,7 @@ function renderActive(){
     {opt:1,k:'low',h:'Insta-sell',f:r=>`${fmt(r.low)} ${fr(r.lowAge)}`},
     {opt:1,k:'high',h:'Insta-buy',f:r=>`${fmt(r.high)} ${fr(r.highAge)}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
-    {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
+    {k:'sell',h:'Sell at',t:'the live insta-buy, but never above the last hour\'s average insta-buy (one high trade on a thin item is not a price you can count on); falling items minus ~2h of their slide',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Margin',t:'after GE tax',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
     {k:'d1',h:'Δ1h',t:'margin now minus last-hour average margin',f:r=>`<span class="${cls(r.d1)}">${r.d1==null?'–':fmt(r.d1)}</span>`},

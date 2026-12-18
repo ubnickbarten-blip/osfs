@@ -342,6 +342,17 @@ def day_change(mids):
     return (statistics.fmean(a) / statistics.fmean(b) - 1) * 100
 
 
+def recent_slope(mids, hours=18):
+    """%/day, least-squares slope of the last `hours` hourly mids. Display only: a falling item that has stopped
+    falling (Tonalztics: 121m -> 103m in 2 days, then 100-107m for 18h) still reads -5%/day on the day-vs-day test."""
+    pts = [(i, v) for i, v in enumerate(mids[-hours:]) if v]
+    if len(pts) < hours * 0.6:
+        return None
+    mx, my = statistics.fmean(p[0] for p in pts), statistics.fmean(p[1] for p in pts)
+    den = sum((p[0] - mx) ** 2 for p in pts)
+    return sum((p[0] - mx) * (p[1] - my) for p in pts) / den * 24 / my * 100 if den else None
+
+
 def drift_parts(mids):
     """(drift %/day, d1, d3, d7, downs). Drift = where the price is heading, used to move every target
     (Flips, ladder, lowball, backtest, Positions) to the level expected when the offer fills:
@@ -1104,7 +1115,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "wide": band(h, mids, cm, 72, 6, 0.60, iid, level, low, M, drift, falling, rb),   # hold 2-3 days: fills within 72h ~60% of the time
         "ladder": ladder(h, mids, cm, level, low, iid, M, drift, falling, rb), "rangeBound": rb,
         "lowball": lowball(h, mids, cm, iid, level, low, M),
-        "d1": round(d1, 2) if d1 is not None else None, "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
+        "d1": round(d1, 2) if d1 is not None else None, "d18": (lambda v: round(v, 2) if v is not None else None)(recent_slope(mids)), "d3": round(d3, 2) if d3 is not None else None, "d7": round(d7, 2) if d7 is not None else None,
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dailyEdge": edge, "hitRate": hit,
