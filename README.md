@@ -276,6 +276,13 @@ contains the drop).
 
 ## Positions: Hold and "stop asking"
 
+**Sold?** bar on listed positions (open card and folded row): GE notifications aren't reliable, so it estimates
+from the market. It counts how many units players bought at or above your price since you listed (5-minute data
+for the last day, hourly before that, plus the live trade). Your share of those is your volume share (Settings,
+default 50%), because other sellers at that price fill too. From that it gives the chance that everything left
+is sold (Poisson). At 80% or more it says "probably sold, check the GE". It's an estimate: the GE doesn't say
+which trades were yours.
+
 - **⏸ Hold**: take a position off the GE to free the slot and relist later. It shows "holding", never needs
   attention, and listing it again at any price ends the hold.
 - **Keep, stop asking** (in the relist advice): you keep it listed at this price on purpose, so it isn't flagged ⏰

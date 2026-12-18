@@ -143,7 +143,9 @@
   .ptiles{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
   .ptile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;width:56px;height:56px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:11px;cursor:pointer}
   .cview{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px} .cview button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 10px;font-size:12px;cursor:pointer} .cview button.on{border-color:var(--acc);color:var(--acc);font-weight:600} .cview .m{align-self:center;font-size:11px;margin-left:4px}
-  .pos.flash{box-shadow:0 0 0 2px var(--acc)} .ptile.attn{border-color:#ff8a3d} .ptile.held{opacity:.6} .holdt{color:#7fb3ff} .holdn{color:#9cc3ff} .pos.held{opacity:.85} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
+  .pos.flash{box-shadow:0 0 0 2px var(--acc)} .sbar{display:inline-block;vertical-align:middle;width:140px;height:8px;border-radius:4px;background:var(--line);overflow:hidden} .sbar i{display:block;height:100%}
+  .sbar.sm{width:44px;height:6px;margin-right:4px} .sold{margin:6px 0;font-size:13px}
+  .ptile.attn{border-color:#ff8a3d} .ptile.held{opacity:.6} .holdt{color:#7fb3ff} .holdn{color:#9cc3ff} .pos.held{opacity:.85} .ptile i{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:12px} .tico{width:32px;height:32px;object-fit:contain;image-rendering:pixelated}
   @media (max-width:760px){ .pfq{display:none} .pfl{font-size:11px} }
   .pos .pl{margin-top:6px;font-size:12px}
   .optc.dim{opacity:.6}
@@ -1813,13 +1815,40 @@ function optBox(p, key, title, price, sub, why, a){
     ${profitHtml(p, price)}${estHtml(p, price)}<div class="m">${sub}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
+// ---- sold? the GE doesn't tell us which trades were yours, so: insta-buys at or above your price since you listed
+// (5-minute data for the last day, hourly before that, plus the live trade), your share of them (Settings, default
+// 50%: other sellers at the same price fill too) -> chance everything left is sold (Poisson). An estimate, not a fact.
+function soldEst(p, a){
+  if(!p.list || !p.listT || p.done || p.hold || !a) return null;
+  const n = left(p); if(!(n > 0)) return null;
+  const t0 = p.listT / 1000, L = p.list, at = a.at / 1000;
+  const w = hi => !hi ? 0 : hi >= L ? 1 : hi >= L * 0.996 ? 0.3 : 0;   // an hour/5 min averaging just under your price still had some trades above it
+  let matched = 0, seen = false;
+  const m0 = Math.floor(at / 300) * 300 - 24 * 3600, h0 = Math.floor(at / 3600) * 3600 - 360 * 3600;
+  (a.M || []).forEach((x, i) => { const t = m0 + i * 300; if(t + 300 > t0 && x.hv){ const f = t >= t0 ? 1 : (t + 300 - t0) / 300; matched += w(x.hi) * x.hv * f; seen = true; } });
+  if(t0 < m0) (a.H || []).forEach((x, i) => { const t = h0 + i * 3600; if(t + 3600 > t0 && t < m0 && x.hv){ const f = t >= t0 ? 1 : (t + 3600 - t0) / 3600; matched += w(x.hi) * x.hv * f; } });
+  const l = a.l || {}; if(l.high >= L && l.highTime > t0 && l.highTime > m0 + (a.M || []).length * 300 - 300) matched += 1;   // live trade not in the 5m data yet
+  const lam = matched * (S.share || 50) / 100;
+  let cdf = 0, term = Math.exp(-lam);                 // P(fewer than n of them were yours)
+  if(lam > 700){ const z = (n - 0.5 - lam) / Math.sqrt(lam); cdf = 0.5 * (1 + Math.tanh(z * 0.7978845608 * (1 + 0.044715 * z * z))); }
+  else for(let k = 0; k < n && k < 100000; k++){ cdf += term; term *= lam / (k + 1); if(term < 1e-12 && k > lam) break; }
+  const pAll = Math.max(0, Math.min(1, 1 - cdf));
+  return {pAll, est: Math.min(n, Math.round(lam)), n, matched: Math.round(matched)};
+}
+function soldBar(e, small){
+  if(!e) return '';
+  const pc = Math.round(e.pAll * 100), c = pc >= 80 ? 'var(--good)' : pc >= 40 ? 'var(--acc)' : '#6b7a90';
+  const tip = `~${e.matched} bought by players at or above your price since you listed; at your volume share (${S.share}%) that's ~${e.est} of your ${e.n}. Chance all ${e.n} are sold: ~${pc}%. An estimate: the GE doesn't say which trades were yours.`;
+  return small ? `<span class="sbar sm" title="${tip}"><i style="width:${pc}%;background:${c}"></i></span><span class="m" style="font-size:11px" title="${tip}">${pc}%</span>`
+    : `<div class="sold" title="${tip}"><span class="m">Sold?</span> <span class="sbar"><i style="width:${pc}%;background:${c}"></i></span> <b>~${pc}%</b> <span class="m">all ${fmt(e.n)} sold · est. ${fmt(e.est)}/${fmt(e.n)} · ${fmt(e.matched)} traded at ≥ your price since listing</span>${pc >= 80 ? ' <b class="g">— probably sold, check the GE</b>' : ''}</div>`;
+}
 function posFold(p, a){
   const n = left(p), attn = needsAttn(p, a);
   const q = a && a.quick != null ? (a.quick - tax(a.quick, p.item) - p.buy) * (n || p.qty) : null;
   return `<div class="pos fold${attn ? ' attn' : ''}" data-id="${p.id}"><div class="pfold" data-act="fold" data-id="${p.id}">
     ${iconImg(p.item)}<span class="pfn">${esc(p.name)}</span>
     <span class="pfq">${fmt(n)} × ${short(p.buy)}</span>
-    <span class="pfl">${p.hold ? '<span class="holdt">⏸ holding</span>' : p.list ? 'listed ' + short(p.list) + (p.noAttn ? ' <span class="m" title="not flagged: your choice">🔕</span>' : '') : '<span class="m">not listed</span>'}</span>
+    <span class="pfl">${p.hold ? '<span class="holdt">⏸ holding</span>' : p.list ? 'listed ' + short(p.list) + (p.noAttn ? ' <span class="m" title="not flagged: your choice">🔕</span>' : '') + ' ' + soldBar(soldEst(p, a), true) : '<span class="m">not listed</span>'}</span>
     <span class="pfp ${q == null ? 'm' : cls(q)}" title="profit if you sell everything left at Quick now">${q == null ? '…' : (q > 0 ? '+' : '') + short(q)}</span>
     ${attn ? '<span class="pfa" title="needs attention: relist advice">⏰</span>' : ''}<span class="pfc">▸</span></div></div>`;
 }
@@ -1838,7 +1867,7 @@ function posCard(p, a){
     body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
     if(a.tr && a.tr.falling) body += `<div class="pl bad" title="3d ${a.tr.d3!=null?a.tr.d3.toFixed(1):'?'}%/day · 7d ${a.tr.d7!=null?a.tr.d7.toFixed(1):'?'}%/day · ${a.tr.downs??'?'} of the last 6 days down">⚠ Falling about ${Math.abs(a.tr.drift||a.tr.d7||0).toFixed(1)}% per day — every day you wait costs roughly that. Fast/Day/Hold are already lowered for it; Quick or Fast is the safer choice.</div>`;
-    body += relistHtml(p, a);
+    body += soldBar(soldEst(p, a)) + relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +
       optBox(p,'fast','Fast (within a day)', a.fast, a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '', (a.why||{}).fast, a) +
