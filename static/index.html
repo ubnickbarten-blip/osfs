@@ -879,7 +879,7 @@ function ladderSteps(r){
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
-  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * Math.min(k, 1)));   // a rise never lifts the sell return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.round(p * Math.min(k, 1))); /* a rise never lifts the sell */ return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
   const G = L.bt; let best = null;
