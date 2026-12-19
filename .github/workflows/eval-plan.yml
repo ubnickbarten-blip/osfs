@@ -1,0 +1,28 @@
+name: OSFS eval plan
+on:
+  workflow_dispatch:
+    inputs:
+      items:
+        description: "number of items"
+        default: "250"
+      starts:
+        description: "hours of start points"
+        default: "120"
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - run: python eval_plan.py
+        env:
+          EVAL_ITEMS: ${{ github.event.inputs.items }}
+          EVAL_STARTS: ${{ github.event.inputs.starts }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-rows
+          path: eval_rows.csv
