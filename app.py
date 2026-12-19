@@ -260,8 +260,11 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
     while its median crept up) then got sells nobody paid. Both move with the trend (drift) to when they fill;
     today's level is a 24h median, ~½ day old, so that half day is added."""
     tb, ts = DRIFT_T[length]
-    ds = min(drift, 0.0)     # a rise lifts the buy (otherwise it never fills) but never the sell (that would be
-                             # extrapolating a rally: Dragon warhammer/Tumeken's shadow sells nobody had paid in 7 days)
+    ds = 0.0                 # sells don't move with the trend at all: a rise doesn't lift them (extrapolating a rally:
+                             # Dragon warhammer/Tumeken's shadow sells nobody had paid in 7 days), and a fall doesn't
+                             # lower them either: replay test Dec 11-17, items flagged falling reached their (lowered)
+                             # targets 91-97% of the time, the right targets were +2.9% / +4.7% / +8.1% over the low
+                             # (Fast / Day / Hold) while the projection had put them AT the low ('quick dump')
     lb, ls = level * (1 + drift / 100 * (tb + 0.5)), level * (1 + ds / 100 * (ts + 0.5))   # level when it fills
     qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
     buy, sell = lb * qb, ls * qs

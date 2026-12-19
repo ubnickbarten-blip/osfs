@@ -317,6 +317,21 @@ marked untested). Its Backtest cell shows the replay record. Lowball and Active 
 those strategies themselves aren't replay-tested). The item page labels the older suggestion as untested under the
 replay pick. The market-drop warning is site-wide (all tabs).
 
+**Replay test of the other views (Dec 19 evening, 373 items, `eval_plan.py` + `eval_active.py`):**
+
+| View | Predicted | Really (per try) | Verdict |
+|---|---|---|---|
+| Lowball offers (shown ones, backtest > 0) | fill 30/45/59%, +1.2/1.5/1.9% | fill 27/43/56%, **+1.0/1.2/1.5%** | calibrated, kept as is |
+| Spikes: dumps | ROI 13% | **+6.8%** | works, ~half the shown ROI |
+| Spikes: slow dips (lowball) | 8.8% | +2.9% | ~1/3 |
+| Spikes: highballs / spikes | 9.9% / 8.2% | +1.7% / +0.6% | weak: the sell into the spike came ~50% of the time |
+| Positions sell targets, normal items | Fast 90 / Day 70 / Hold 60% | 86 / 78 / 68% reached | fine |
+| Positions sell targets, **falling** items | same | **97 / 94 / 91%** — the targets sat AT the low | fixed: sells no longer follow a fall (right targets were +2.9 / +4.7 / +8.1% over the low) |
+| Active flips (5-minute data, ~24h) | +0.2 … 2.6% (4 lower fifths) | +0.07 … 1.9% (~0.7×), fill 84%, sold 96% | works; 20%+ margins are thin-item noise (really ~6%) -> "thin" tag |
+
+Spikes & dumps and Recurring now show **Exp/event** / Est/week scaled by those real shares (dump 0.52, slow dip
+0.33, highball 0.17, spike 0.08) and sort by it; the raw number is "If it works".
+
 **Unknown buy limits:** when the Wiki has no buy limit for an item, every view assumes **8** (shown as "8?").
 
 ## ★ Best plan (the combined overview, opens first)
