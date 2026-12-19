@@ -61,7 +61,8 @@ for arg in args:
     r = app.analyse(meta, live, {}, h, lt, ltv, m5)
     print(f"=== {meta['name']} ({iid}) live {live}")
     keep = {k: r.get(k) for k in ("level", "low", "high", "d1", "d3", "d7", "downs", "drift", "falling", "risk",
-                                  "tr24", "tr3d", "vs60", "lt", "ltv", "kL", "kH", "limit")}
+                                  "tr24", "tr3d", "vs60", "lt", "ltv", "kL", "kH", "limit", "d18", "dd12", "dd24", "dd12u", "dd24u",
+                                  "rangeBound", "stability", "volHigh24", "volLow24")}
     print("SUMMARY " + json.dumps(keep))
     for k in ("typ", "fast", "wide"):
         print(f"BAND {k} " + json.dumps(r.get(k)))
