@@ -1223,8 +1223,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     return {
         "id": iid, "name": meta["name"], "members": meta.get("members", True),
         # the Wiki has no buy limit for some items (e.g. Bow of Faerdhinen (inactive)): assume 8 for expensive ones
-        "limit": meta.get("limit") or (8 if level and level >= 10_000_000 else None),
-        "limitGuess": not meta.get("limit") and bool(level and level >= 10_000_000), "highalch": meta.get("highalch"), "value": meta.get("value"),
+        "limit": meta.get("limit") or 8,          # the Wiki has no buy limit for this item: assume 8 (shown as "8?")
+        "limitGuess": not meta.get("limit"), "highalch": meta.get("highalch"), "value": meta.get("value"),
         "low": low, "high": high,
         "lowAge": round((now - live["lowTime"]) / 60) if live.get("lowTime") else None,
         "highAge": round((now - live["highTime"]) / 60) if live.get("highTime") else None,
