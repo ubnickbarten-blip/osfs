@@ -1,6 +1,6 @@
 <#
     Script  : start.ps1
-    Author  : Nick Barten
+    Author  : OSFS contributors
     Purpose : Set up and start OSFS (OSRS GE Flip Scanner) in a console window - Windows PowerShell 5.1
               Settings live in config.env. For hidden autostart use install-autostart.ps1.
     Usage   : powershell -ExecutionPolicy Bypass -File .\start.ps1             (run in this window)

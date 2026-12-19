@@ -9,7 +9,10 @@ import csv, json, math, os, statistics, sys, time, urllib.request
 from concurrent.futures import ProcessPoolExecutor
 import app
 
-UA = {"User-Agent": "osfs eval (github.com/ubnickbarten-blip/osfs)"}
+import os as _os
+_REPO = _os.environ.get("GITHUB_REPOSITORY", "")            # owner/name inside GitHub Actions
+SITE = _os.environ.get("OSFS_SITE") or (f"https://{_REPO.split('/')[0].lower()}.github.io/{_REPO.split('/')[1]}" if "/" in _REPO else "http://localhost:8000")
+UA = {"User-Agent": _os.environ.get("OSRS_USER_AGENT") or f"osfs ({'github.com/' + _REPO if _REPO else 'self-hosted'})"}
 W = "https://prices.runescape.wiki/api/v1/osrs/"
 BUDGET, SHARE, WINDOWS = 4e8, 50, 4
 BUY_H, SELL_H = 12, 24          # a buy must fill within 12h, then the sell gets 24h
@@ -302,7 +305,7 @@ SERIES = {}
 
 def main():
     mapping = {m["id"]: m for m in get(W + "mapping")}
-    scan = get("https://ubnickbarten-blip.github.io/osfs/data/scan.json")["results"]
+    scan = get(SITE + "/data/scan.json")["results"]
     pool = []
     for r in scan:
         if r["id"] == 13190 or not r.get("low") or r["low"] < 100_000:

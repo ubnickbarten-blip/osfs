@@ -1,6 +1,6 @@
 <#
     Script  : restart.ps1
-    Author  : Nick Barten
+    Author  : OSFS contributors
     Purpose : Restart OSFS after changing app.py or config.env
     Usage   : powershell -ExecutionPolicy Bypass -File .\restart.ps1
     Notes   : Stops whatever listens on the OSFS port, then starts the autostart task again

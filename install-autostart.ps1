@@ -1,6 +1,6 @@
 <#
     Script  : install-autostart.ps1
-    Author  : Nick Barten
+    Author  : OSFS contributors
     Purpose : Register (or remove) a Task Scheduler task that starts OSFS at Windows logon
               WITHOUT any window: the task runs pythonw.exe (Python without a console) directly.
     Usage   : powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1            (install + start now)

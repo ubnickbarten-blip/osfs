@@ -3,7 +3,10 @@ so it can be checked without a browser. Run by .github/workflows/debug-item.yml 
 import json, sys, urllib.request
 import app
 
-UA = {"User-Agent": "osfs debug (github.com/ubnickbarten-blip/osfs)"}
+import os as _os
+_REPO = _os.environ.get("GITHUB_REPOSITORY", "")            # owner/name inside GitHub Actions
+SITE = _os.environ.get("OSFS_SITE") or (f"https://{_REPO.split('/')[0].lower()}.github.io/{_REPO.split('/')[1]}" if "/" in _REPO else "http://localhost:8000")
+UA = {"User-Agent": _os.environ.get("OSRS_USER_AGENT") or f"osfs ({'github.com/' + _REPO if _REPO else 'self-hosted'})"}
 W = "https://prices.runescape.wiki/api/v1/osrs/"
 
 
@@ -19,7 +22,7 @@ def compact(s):
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     # items whose replay clears the bar in the published scan (what Best plan can pick from)
-    with urllib.request.urlopen(urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers=UA), timeout=60) as f:
+    with urllib.request.urlopen(urllib.request.Request(SITE + "/data/scan.json", headers=UA), timeout=60) as f:
         R = json.load(f)["results"]
     rp = [r for r in R if r.get("replay")]
     ok = [r for r in rp if r["replay"].get("edge") and r["replay"]["fill"] >= 0.6]
@@ -62,7 +65,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
     # what the Spikes & dumps tab shows with its default filters, from the published scan, per volume tier
-    with urllib.request.urlopen(urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers=UA), timeout=60) as f:
+    with urllib.request.urlopen(urllib.request.Request(SITE + "/data/scan.json", headers=UA), timeout=60) as f:
         R = json.load(f)["results"]
     rows = []
     for r in R:

@@ -26,7 +26,7 @@ restart. All filters run in your browser, so you can change them freely without 
 
 The Wiki asks every tool to send a **descriptive User-Agent with contact info** (Discord or email).
 Set `OSRS_USER_AGENT` in `config.env` (Windows) or `docker-compose.yml` (Docker), e.g.
-`osrs-flip-scanner personal - contact: nick#1234`.
+`osrs-flip-scanner personal - contact: your-discord#0000`.
 
 ## Option A: Windows (no Docker)
 
@@ -539,7 +539,7 @@ straight from the Wiki API. Free, no card, works on your phone anywhere.
    (typing the `/` creates the folders), paste the contents of `deploy\github-actions-osfs.yml`, *Commit changes*.
 3. Repo **Settings → Pages → Source: GitHub Actions**.
 4. Repo **Settings → Secrets and variables → Actions → Variables**: add `OSRS_USER_AGENT`
-   (e.g. `osfs personal - contact: nick#1234`). Optional: `POOL_SIZE` (0 = all eligible items).
+   (e.g. `osfs personal - contact: your-discord#0000`). Optional: `POOL_SIZE` (0 = all eligible items).
 5. **Actions** tab → enable workflows if asked → *OSFS scan + deploy* → **Run workflow**.
    After ~5–10 minutes the site is live at `https://<your-github-name>.github.io/osfs/`.
 

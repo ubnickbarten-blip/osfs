@@ -1,6 +1,6 @@
 <#
     Script  : deploy-oracle.ps1
-    Author  : Nick Barten
+    Author  : OSFS contributors
     Purpose : Copy OSFS to a Linux server (Oracle Cloud Always Free, Ubuntu) and install/update it there
               as a background service reachable via Tailscale. Windows PowerShell 5.1, built-in OpenSSH.
     Usage   : First time : powershell -ExecutionPolicy Bypass -File .\deploy-oracle.ps1 -Ip 1.2.3.4 -KeyPath C:\Keys\oracle.key -TailscaleAuthKey tskey-auth-XXXX

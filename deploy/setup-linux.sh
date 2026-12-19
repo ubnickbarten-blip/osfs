@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================================
 #  Script  : setup-linux.sh
-#  Author  : Nick Barten
+#  Author  : OSFS contributors
 #  Purpose : Install / update OSFS on an Ubuntu server (e.g. Oracle Cloud Always Free) as a
 #            systemd service, reachable privately via Tailscale (no public port needed).
 #  Usage   : sudo bash setup-linux.sh [TAILSCALE_AUTH_KEY]

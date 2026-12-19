@@ -7,7 +7,10 @@ at the mid price after 2 hours (minus tax). Writes eval_active.csv and prints a 
 import csv, json, math, os, statistics, time, urllib.request
 from concurrent.futures import ProcessPoolExecutor
 
-UA = {"User-Agent": "osfs eval (github.com/ubnickbarten-blip/osfs)"}
+import os as _os
+_REPO = _os.environ.get("GITHUB_REPOSITORY", "")            # owner/name inside GitHub Actions
+SITE = _os.environ.get("OSFS_SITE") or (f"https://{_REPO.split('/')[0].lower()}.github.io/{_REPO.split('/')[1]}" if "/" in _REPO else "http://localhost:8000")
+UA = {"User-Agent": _os.environ.get("OSRS_USER_AGENT") or f"osfs ({'github.com/' + _REPO if _REPO else 'self-hosted'})"}
 W = "https://prices.runescape.wiki/api/v1/osrs/"
 BUY_B, SELL_B = 6, 24            # 30 minutes to fill the bid, then 2 hours to sell
 
@@ -71,7 +74,7 @@ def run(args):
 
 
 def main():
-    scan = get("https://ubnickbarten-blip.github.io/osfs/data/scan.json")["results"]
+    scan = get(SITE + "/data/scan.json")["results"]
     pool = sorted(((min(r.get("volHigh24") or 0, r.get("volLow24") or 0) * (r.get("low") or 0), r["id"], r["name"], r.get("drift"))
                    for r in scan if r["id"] != 13190 and (r.get("low") or 0) >= 10_000 and min(r.get("volHigh24") or 0, r.get("volLow24") or 0) >= 50),
                   reverse=True)[:int(os.environ.get("EVAL_ITEMS", "400"))]

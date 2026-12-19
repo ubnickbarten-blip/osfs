@@ -7,7 +7,10 @@ Only picks whose 36h are over are judged. Prints a summary and writes plan_check
 import csv, json, math, statistics, sys, time, urllib.request
 from collections import defaultdict
 
-UA = {"User-Agent": "osfs eval (github.com/ubnickbarten-blip/osfs)"}
+import os as _os
+_REPO = _os.environ.get("GITHUB_REPOSITORY", "")            # owner/name inside GitHub Actions
+SITE = _os.environ.get("OSFS_SITE") or (f"https://{_REPO.split('/')[0].lower()}.github.io/{_REPO.split('/')[1]}" if "/" in _REPO else "http://localhost:8000")
+UA = {"User-Agent": _os.environ.get("OSRS_USER_AGENT") or f"osfs ({'github.com/' + _REPO if _REPO else 'self-hosted'})"}
 W = "https://prices.runescape.wiki/api/v1/osrs/"
 BUY_H, SELL_H, SLOTS = 12, 24, 8
 
