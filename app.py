@@ -1055,8 +1055,8 @@ def drop_quantiles(h, H, kL=1.0, mids=None, up=False):
 
 RP_G = (0, 0.5, 1, 1.5, 2, 3, 4)          # bid this % under the insta-sell price at the start
 RP_M = (0.3, 0.6, 1.0, 1.5, 2.0, 3.0)      # sell at buy + this % AFTER tax
-RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 120
-RP_K, RP_ACF = 3.0, 24                     # lower bound = mean - 3 x sd / sqrt(starts / 24): hourly starts overlap a lot
+RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 240
+RP_ACF = 24                                # hourly starts overlap a lot: ~24 of them make one independent try
 
 
 def _safe(fn, *a):
@@ -1071,8 +1071,8 @@ def replay_grid(h, iid):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
     within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
-    Per (g, m): fill rate, sold rate, mean result per attempt and a strict lower bound. The plan only uses a cell whose
-    lower bound is above zero. Replay test (eval_plan.py) Dec 13-17: the old backtest picks lost ~0.2-0.6% per try
+    Per (g, m): fill rate, sold rate, expected result per attempt and a safe one (pessimistic chance of getting stuck
+    x a stuck loss tied to the item's normal 24h move). The plan only uses a cell whose safe result is above zero. Replay test (eval_plan.py) Dec 13-17: the old backtest picks lost ~0.2-0.6% per try
     (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
     import numpy as np
     n = len(h)
@@ -1089,16 +1089,16 @@ def replay_grid(h, iid):
     LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * 0.996          # starts x 12
     HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * 1.004   # all hours x 24
     end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H, n - 1)]
+    # the item's normal 24h move: what a stuck sell typically costs on top of the tax when it hasn't happened yet
+    r24 = mid[T + RP_SELL_H] / mid[T] - 1
+    vol24 = float(np.nanstd(r24) * 100) if np.sum(~np.isnan(r24)) > 20 else 5.0
     cells = []
     for g in RP_G:
         B = lo[T] * (1 - g / 100)
-        if g == 0:
-            f = T.copy()
-            ok = np.ones(len(T), bool)
-        else:
-            hit = LW <= B[:, None]
-            ok = hit.any(1)
-            f = T + 1 + hit.argmax(1)
+        # even a bid AT the insta-sell price only fills once someone sells into it later (no instant fill)
+        hit = LW <= B[:, None]
+        ok = hit.any(1)
+        f = T + 1 + hit.argmax(1)
         for m in RP_M:
             S = B * (1 + m / 100) / 0.98
             S = np.where(S * 0.02 > 5e6, B * (1 + m / 100) + 5e6, S)
@@ -1113,11 +1113,25 @@ def replay_grid(h, iid):
             em = np.where(np.isnan(em), B, em)
             stuck = (em - tx(em) - B) / B * 100
             pnl[ok] = np.where(sold[ok], win[ok], stuck[ok])
-            mu, sd = pnl.mean(), pnl.std()
-            lcb = mu - RP_K * sd / math.sqrt(max(len(T) / RP_ACF, 1))
-            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(float(ok.mean()), 3),
-                    "sold": round(float(sold[ok].mean()), 3) if ok.any() else 0, "mean": round(float(mu), 3),
-                    "lcb": round(float(lcb), 3), "stuck": round(float(stuck[ok & ~sold].mean()), 2) if (ok & ~sold).any() else None}
+            # Risk, Bayesian on EFFECTIVE tries (24 overlapping hourly starts ~ 1 independent day): 0 stuck in 10 days
+            # is not 'never stuck' (a wide permanent spread made thin items look certain: Chasm teleport scroll 3%
+            # 'safe' at +47% vs its 60-day price). Stuck loss = what was seen, pulled toward -(tax + normal 24h move).
+            nf, ns = ok.sum(), (ok & ~sold).sum()
+            if nf == 0:
+                cells.append({"g": g, "m": m, "n": int(len(T)), "fill": 0.0, "sold": 0, "mean": 0.0, "lcb": 0.0, "stuck": None, "obs": 0.0})
+                continue
+            ne = nf / RP_ACF
+            p = (ns / RP_ACF + 1) / (ne + 2)
+            p_hi = min(1.0, p + 1.28 * math.sqrt(p * (1 - p) / (ne + 2)))
+            L_prior = -(2 + vol24)
+            L = float((stuck[ok & ~sold].sum() + RP_ACF * L_prior) / (ns + RP_ACF))
+            Wv = float(win[ok & sold].mean()) if (ok & sold).any() else float(win[ok].mean())
+            fr = float(ok.mean())
+            exp_ = fr * ((1 - p) * Wv + p * L)
+            safe = fr * ((1 - p_hi) * Wv + p_hi * L)
+            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(fr, 3), "sold": round(float(sold[ok].mean()), 3),
+                    "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.mean()), 3),
+                    "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
             cells.append(cell)
     best = max(cells, key=lambda c: c["lcb"])
     if best["lcb"] > 0:

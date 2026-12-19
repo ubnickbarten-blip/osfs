@@ -160,8 +160,8 @@ def outcome(h, t, c, kL, kH, iid):
     within SELL_H hours (average insta-buy x kH reached the target); stuck = insta-sold at the end"""
     B, S = c["buy"], c["sell"]
     lo_t = h[t].get("avgLowPrice")
-    fill_h = 0 if (lo_t and B >= lo_t) else None
-    if fill_h is None:
+    fill_h = None                      # no instant fills: someone has to sell into the bid in a later hour
+    if True:
         for u in range(t + 1, t + 1 + BUY_H):
             x = h[u].get("avgLowPrice")
             if x and x * kL <= B:
@@ -192,6 +192,8 @@ def run_item(args):
     h = d["data"]
     n = len(h)
     rows = []
+    d6 = get(f"{W}timeseries?id={iid}&timestep=6h")
+    s6 = (d6 or {}).get("data", [])
     last = n - 1 - BUY_H - SELL_H
     for t in range(max(200, last - STARTS), last + 1, STEP):
         x = h[t]
@@ -201,8 +203,13 @@ def run_item(args):
         live = {"high": hi, "low": lo, "highTime": x["timestamp"], "lowTime": x["timestamp"]}
         d24 = {"highPriceVolume": sum(y.get("highPriceVolume") or 0 for y in h[t - 23:t + 1]),
                "lowPriceVolume": sum(y.get("lowPriceVolume") or 0 for y in h[t - 23:t + 1])}
+        lt = ltv = None                       # 60-day median and normal deviation as the scan has them at time t
+        m60 = [v for v in (app.mid_of(y) for y in [y for y in s6 if y["timestamp"] <= x["timestamp"]][-240:]) if v]
+        if len(m60) >= 40:
+            lt = app.med(m60)
+            ltv = round(app.med([abs(v / lt - 1) for v in m60]) * 100, 2)
         try:
-            r = app.analyse(meta, live, d24, h[:t + 1])
+            r = app.analyse(meta, live, d24, h[:t + 1], lt, ltv)
         except Exception as e:
             continue
         if not r:
@@ -231,7 +238,7 @@ def main():
     scan = get("https://ubnickbarten-blip.github.io/osfs/data/scan.json")["results"]
     pool = []
     for r in scan:
-        if r["id"] == 13190 or not r.get("low") or r["low"] < 1_000_000:
+        if r["id"] == 13190 or not r.get("low") or r["low"] < 100_000:
             continue
         v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
         if v < 10 or r["id"] not in mapping:
