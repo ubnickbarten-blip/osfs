@@ -310,6 +310,13 @@ Ranking by the safe number made the plan pick small, cheap flips (~0.5m each, ~0
 Balanced held up for stuck caps from 35% to 60%. Real came in at ~0.7x its expected number, shown next to it.
 The scan stores the balanced setup as `replay.bal`; Best plan has a Risk switch (Balanced default, Safe).
 
+**Replay everywhere (Dec 19 evening):** Flips now has the replay-tested setup as a mode ("replay ✓", the same
+Balanced setup as Best plan); "Best" picks it first whenever the item has one, and the new default filter "Tested:
+Replay-tested items only" hides items without one (the older fast / day / hold / ladder modes stay selectable,
+marked untested). Its Backtest cell shows the replay record. Lowball and Active flips get a Replay column (info:
+those strategies themselves aren't replay-tested). The item page labels the older suggestion as untested under the
+replay pick. The market-drop warning is site-wide (all tabs).
+
 **Unknown buy limits:** when the Wiki has no buy limit for an item, every view assumes **8** (shown as "8?").
 
 ## ★ Best plan (the combined overview, opens first)

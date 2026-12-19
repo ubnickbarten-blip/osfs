@@ -233,6 +233,7 @@
   <button class="btn sec" id="btnReload">Reload data</button>
   <button class="btn" id="btnRescan">Rescan now</button>
 </header>
+<div id="mktwarn" class="mwarn" style="display:none;margin:6px 16px"></div>
 <nav>
   <a href="#plan" data-tab="plan">★ Best plan</a>
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
@@ -270,8 +271,9 @@
   <section id="flips">
     <div class="bar">
       <label>Search<input id="fq" placeholder="item name"></label>
-      <label>Mode<select id="fmode">
-        <option value="best">Best of both</option>
+      <label>Mode<select id="fmode" title="Best = the replay-tested setup when the item has one (the only setup that made money in the replay test of Dec 11-17), otherwise the best older mode, marked untested">
+        <option value="best">Best (replay-tested first)</option>
+        <option value="replay">Replay-tested only</option>
         <option value="typ">Day / overnight (fills within ~a day)</option>
         <option value="fast">Fast (tighter prices, fills more often)</option>
         <option value="ladder">Ladder (best tested buy/sell combination)</option>
@@ -280,7 +282,7 @@
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min profit/ea<input id="fminea" data-gp inputmode="decimal" value="0" style="width:100px"></label>
-      <label>Backtest (last 2 weeks)<select id="fbt"><option value="ev">Proven: average result &gt; 0</option><option value="strong">Strong: also ≥60% sold at target</option><option value="any">Any (also untested / losing)</option></select></label>
+      <label>Tested<select id="fbt" title="Replay-tested: the item has a setup that held up in the replay of its last 10 days (Balanced: best expected result with stuck risk ≤ 50%). The older backtest predicted poorly in the replay test of Dec 11-17."><option value="replay">Replay-tested items only</option><option value="ev">Older backtest: average &gt; 0</option><option value="strong">Older backtest: also ≥60% sold</option><option value="any">Any (also untested / losing)</option></select></label>
       <label>Buy status<select id="fbuyst"><option value="all">Any</option><option value="now">At low now (bid right away)</option><option value="dip">Needs a dip (lowball)</option></select></label>
       <label>Items I hold<select id="fheld"><option value="show">Show (tagged)</option><option value="hide">Hide</option></select></label>
       <label>Risk (60-day check)<select id="frisk"><option value="hide">Hide risky</option><option value="all">Show all</option><option value="only">Only risky</option></select></label>
@@ -898,7 +900,7 @@ const volOk = (v, t) => t==='all' || (t==='low' ? v < S.volLo : t==='med' ? (v >
 const heldIds = () => new Set(POS.pos.filter(p=>!p.del && !p.done).map(p=>p.item));
 const riskOk = (r, v) => v==='all' || (v==='hide' ? !(r.risk && r.risk.length) : !!(r.risk && r.risk.length));
 
-const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d', ladder:'ladder'};
+const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d', ladder:'ladder', replay:'replay ✓'};
 // price ladder: buys/day per bid step and sales/day per ask step (your volume share applied), best combination
 const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
 function ladderSteps(r){
@@ -1090,6 +1092,12 @@ function renderFlips(){
     if(hideHeld && held.has(r.id)) continue;
     const all = [];
     for(const md of ['typ','fast','wide']){ const c = flipCalc(r, r[md]); if(c) all.push({...c, mode:md}); }
+    // the replay-tested setup (Balanced, same as Best plan): the only one that made money in the replay test
+    const rc = replayCand(r, 'balanced');
+    if(rc){ const px = nowPx(r), lo = px.lo;
+      all.push({mode:'replay', rp: rc.rp, src: rc.src, buy: rc.buy, sell: rc.sell, net: rc.net, roi: rc.roi, fills: rc.q, buyCap: rc.q, pd: rc.q * rc.net, cap: rc.capital,
+        now: rc.now, peak: !!(px.hi && px.hi > rc.sell), bt: null, evGp: rc.rp.mean / 100 * rc.buy, pNow: rc.rp.fill, ff: 1,
+        xpd: rc.typ, btWinPct: rc.rp.sold * 100, gap: lo ? Math.max(0, (lo - rc.buy) / rc.buy * 100) : null, oq: rc.q, opd: rc.ifAll, oxp: rc.typ, tested: true}); }
     const lad = ladderSteps(r), lb = lad && lad.best;
     if(lb && lb.bt){   // the backtested best ladder combination competes with the modes
       const lo = nowPx(r).lo, px = nowPx(r);
@@ -1102,12 +1110,13 @@ function renderFlips(){
     // option's numbers you see, so switching Mode keeps the same list and lets you compare per item
     const passes = c => !(c.roi < roi || c.pd < pd || (c.gap!=null && c.gap > gap) || c.net < minEa
       || (bst==='now' && !c.now) || (bst==='dip' && c.now)
-      || (btf !== 'any' && !(c.bt && c.bt.ev > 0)) || (btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)));
-    all.forEach(c => Object.assign(c, offerOf(r, c)));
+      || (btf === 'replay' && !c.tested)
+      || ((btf === 'ev' || btf === 'strong') && !c.tested && !(c.bt && c.bt.ev > 0)) || (btf === 'strong' && !(c.btWinPct != null && c.btWinPct >= 60)));
+    all.forEach(c => { if(!c.tested) Object.assign(c, offerOf(r, c)); });
     const byXpd = $('#frank').value === 'offer'
       ? (a,b) => ((b.oxp ?? -1e18) - (a.oxp ?? -1e18)) || (b.opd - a.opd)
       : (a,b) => ((b.xpd ?? -1e18) - (a.xpd ?? -1e18)) || (b.pd - a.pd);
-    const ok = all.filter(passes).sort(byXpd);
+    const ok = all.filter(passes).sort((a, b) => (b.tested ? 1 : 0) - (a.tested ? 1 : 0) || byXpd(a, b));   // tested first
     if(!ok.length) continue;
     const c = mode==='best' ? ok[0] : (all.find(x=>x.mode===mode) ||
       {mode, none:true, buy:null, sell:null, net:null, roi:null, fills:null, pd:null, cap:null, bt:null, xpd:null, btWinPct:null, gap:null, oq:null, opd:null, oxp:null});
@@ -1119,7 +1128,7 @@ function renderFlips(){
   table($('#tflips'), [
     {k:'name',h:'Item',f:nameCell},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
-    {k:'mode',h:'Mode',f:r=>r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
+    {k:'mode',h:'Mode',f:r=>r.tested ? `<span class="g" title="replay-tested (Balanced): ${esc(r.src)} · filled ${Math.round(r.rp.fill*100)}% within 12h · sold ${Math.round(r.rp.sold*100)}% within 24h · stuck risk ${Math.round((r.rp.pstuck||0)*100)}% at ${r.rp.stuck}% · expected ${r.rp.mean}% per try">replay ✓</span> <span class="m">${esc(r.src)}</span>` : r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
@@ -1129,7 +1138,7 @@ function renderFlips(){
     {opt:1,k:'fills',h:'Fills/day',t:'how many to put up per day: what you can buy AND sell again at these prices. If buyers dump more at your bid you would buy more (shown in orange) — list only this many.',f:r=>r.fills==null?'–':fmt(r.fills)+(r.buyCap>r.fills?` <span class="a" title="at this bid you would buy up to ${r.buyCap}/day, but only ~${r.fills}/day sell again at the target — list only ${r.fills}">(buys ≤${r.buyCap})</span>`:'')},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pd',h:'Profit/day',f:r=>`<span class="g">${short(r.pd)}</span>`},
-    {k:'btWinPct',h:'Backtest',f:btCell,tf:btShort,wide:1},
+    {k:'btWinPct',h:'Backtest',f:r=>r.tested ? `<span class="g" title="replay of the last 10 days (tested against what really happened)">filled ${Math.round(r.rp.fill*100)}% · sold ${Math.round(r.rp.sold*100)}%</span><br><span class="${cls(r.rp.mean)}">exp ${r.rp.mean>0?'+':''}${r.rp.mean}%</span> <span class="m">stuck ${Math.round((r.rp.pstuck||0)*100)}% → ${r.rp.stuck}%</span>` : btCell(r),tf:r=>r.tested?`replay ${Math.round(r.rp.fill*100)}/${Math.round(r.rp.sold*100)}`:btShort(r),wide:1},
     {k:'rpl',h:'Replay',t:'the last 5 days replayed hour by hour: a bid under the insta-sell price that had to fill within 12h and sell within 24h after tax. ✓ = clearly profitable (what Best plan uses), ✗ = not. This was tested against what really happened; the Backtest column predicted poorly (Dec 13-17 replay test).',f:replayCell},
     {k:'xpd',h:'Exp/day',f:r=>r.xpd==null?'<span class="m">–</span>':`<b class="${cls(r.xpd)}">${short(r.xpd)}</b>`},
     {k:'opd',h:'Per offer',t:'ONE buy limit per flip: qty = min(buy limit, what the market fills in the offer\'s time, budget) × profit/ea. (qty / limit) shown next to it.',
@@ -1172,7 +1181,8 @@ function replayCand(r, mode){
     exp: rp.lcb / 100 * buy * q, typ: rp.mean / 100 * buy * q, ifAll: q * net, fill: rp.fill * 100, sold: rp.sold * 100, rp, now: rp.g === 0};
 }
 function replayCell(r){
-  const rp = r.replay; if(!rp) return '<span class="m">–</span>';
+  const r0 = r.replay; if(!r0) return '<span class="m">–</span>';
+  const rp = r0.edge ? r0 : (r0.bal ? {...r0.bal, edge: true} : r0);   // ✓ = Safe or Balanced setup qualifies
   const t = `bid ${rp.g ? '−' + rp.g + '%' : 'at the low'}, sell +${rp.m}% after tax · filled ${Math.round(rp.fill*100)}% · sold ${Math.round(rp.sold*100)}% of those · stuck risk ${rp.pstuck!=null?Math.round(rp.pstuck*100)+'%':'?'} at ${rp.stuck}% · expected ${rp.mean}% per try · safe ${rp.lcb}% (${rp.n} hourly starts ≈ ${Math.round(rp.n/24)} independent days)`;
   return `<span title="${t}">${rp.edge ? '<b class="g">✓</b>' : '<b class="b">✗</b>'} <span class="${cls(rp.mean)}">${rp.mean > 0 ? '+' : ''}${rp.mean}%</span> <span class="m">${Math.round(rp.fill*100)}/${Math.round(rp.sold*100)}</span></span>`;
 }
@@ -1186,6 +1196,11 @@ function planCands(r, sess){
   return out;
 }
 // market-wide move: median day change of the items people actually trade (a market drop fills every bid)
+function updateMarketBanner(){
+  const el = $('#mktwarn'); if(!el) return; const mk = marketMove();
+  if(mk != null && mk <= -1){ el.style.display = ''; el.innerHTML = `⚠ The whole market is down ${mk.toFixed(1)}% over the last day (median of traded items). In a falling market every bid fills and sells get stuck: consider fewer slots, lower bids, or waiting.`; }
+  else el.style.display = 'none';
+}
 function marketMove(){
   const v = DATA.filter(r => r.d1 != null && Math.min(r.volHigh24 || 0, r.volLow24 || 0) >= 50 && r.low >= 1e5).map(r => r.d1).sort((a, b) => a - b);
   return v.length > 30 ? v[Math.floor(v.length / 2)] : null;
@@ -1224,7 +1239,7 @@ function renderPlan(){
     else rest.push(c);
   }
   const tE = pick.reduce((s, x) => s + x.exp, 0), tT = pick.reduce((s, x) => s + x.typ, 0), tA = pick.reduce((s, x) => s + x.ifAll, 0);
-  const mk = marketMove();
+  const mk = marketMove(); updateMarketBanner();
   $('#plcount').textContent = `${best.length} candidates · ${slots} slot${slots>1?'s':''}${listed ? ` (${listed} in use by positions)` : ''}`;
   $('#pltot').innerHTML = card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">of ${short(gp)}</span>`) +
     (safeMode
@@ -1233,7 +1248,7 @@ function renderPlan(){
       : card('Expected', short(tT) + ' <span class="m" style="font-size:11px" title="replay test Dec 11-17 (369 items, 8 slots, 3.2b): Balanced made +7.7m per round on average vs 11.1m expected (~0.7×), money in 66% of rounds, no losing day">real was ~0.7× this</span>', cls(tT)) +
         card('Safe floor', short(tE), cls(tE))) + card('If everything fills & sells', short(tA), 'g') +
     card('Market 24h', mk == null ? '–' : `<span class="${mk <= -1 ? 'b' : mk >= 1 ? 'g' : ''}">${mk > 0 ? '+' : ''}${mk.toFixed(1)}%</span>`) +
-    (mk != null && mk <= -1 ? `<div class="mwarn">⚠ The whole market is down ${mk.toFixed(1)}% over the last day. In a falling market every bid fills and sells get stuck: consider fewer slots or waiting.</div>` : '') +
+
     (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (${safeMode ? 'safe result above zero' : 'expected result above zero with stuck risk ≤ 50%'}, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');
   const cols = [
     {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
@@ -1327,6 +1342,7 @@ function renderActive(){
     {k:'sell',h:'Sell at',t:'the live insta-buy, but never above the last hour\'s average insta-buy (one high trade on a thin item is not a price you can count on); falling items minus ~2h of their slide',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Margin',t:'after GE tax',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
+    {opt:1,k:'rplA',h:'Replay',t:'the replay-tested setup for this item (12h buy / 24h sell over the last 10 days) — not the same as a quick live flip, but ✗ means even patient flips did not hold up',f:r=>{const d=DMAP.get(r.id); return d?replayCell(d):'<span class="m">–</span>';}},
     {k:'d1',h:'Δ1h',t:'margin now minus last-hour average margin',f:r=>`<span class="${cls(r.d1)}">${r.d1==null?'–':fmt(r.d1)}</span>`},
     {opt:1,k:'v5',h:'Vol 5m',t:'insta-sell / insta-buy volume last 5 min',f:r=>`${short(r.lv5)} / ${short(r.hv5)}`},
     {k:'v1',h:'Vol 1h',t:'insta-sell / insta-buy volume last hour',f:r=>`${short(r.lv1)} / ${short(r.hv1)}`},
@@ -1404,6 +1420,7 @@ function renderLowball(){
     {k:'alts',h:'Other depths',wide:1,f:r=>(r.alts||[]).length ? r.alts.map(a=>`${LBDEPTH[a.depth]}: ${fmt(a.buy)} · ${a.fillPct!=null?Math.round(a.fillPct)+'%':'?'} · ${a.xpn==null?'–':short(a.xpn)}/night`).join('<br>') : '<span class="m">–</span>',
       tf:r=>(r.alts||[]).length ? r.alts.map(a=>`${LBDEPTH[a.depth]} ${a.xpn==null?'–':short(a.xpn)}`).join('<br>') : '<span class="m">–</span>'},
     {k:'vs60',h:'Risk',wide:1,f:riskCell},
+    {k:'rplL',h:'Replay',t:'the replay-tested setup for this item (bid under the low, 12h to fill, 24h to sell, last 10 days). Lowball offers themselves are not replay-tested yet: ✓ here means a patient bid on this item held up, ✗ that it did not.',f:replayCell},
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`${r.limit}?`:r.limit},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>fmt(r.v24)},
   ], rows, 'lowball', renderLowball);
@@ -2378,7 +2395,7 @@ function suggHtml(r){
     : `<div class="sbest" style="border-color:var(--bad)"><div class="k">✗ Replay: no setup qualifies for ${planMode() === 'safe' ? 'Safe' : 'Balanced'} on this item (last 10 days)</div>
         <div class="m">Best tried: bid ${rp0.g ? '−'+rp0.g+'%' : 'at the low'}, sell +${rp0.m}% → filled ${Math.round(rp0.fill*100)}%, sold ${Math.round(rp0.sold*100)}%, expected ${rp0.mean}%, safe ${rp0.lcb}% per try. The modes below come from the older backtest, which predicted poorly in the replay test.</div></div>`;
   h += best
-    ? `<div class="sbest"><div class="k">Best now: <b>${best.label}</b></div>
+    ? `<div class="sbest"><div class="k">${rc ? 'Older backtest suggestion <span class="m">(untested — the replay pick above is the tested one)</span>' : 'Best now <span class="m">(older backtest, not replay-tested)</span>'}: <b>${best.label}</b></div>
         <div class="sv">Buy <b>${fmt(best.buy)}</b>${flags(best)} → sell <b>${fmt(best.sell)}</b>${pflag(best)}</div>
         <div>Expected fills: <b>${fmt(best.fills)}/day</b>${fillPct(best)!=null?` <span class="m">(${fillPct(best)}% chance the bid fills from the current price${best.bt && best.bt.n ? `; ${Math.round(best.bt.fill/best.bt.n*100)}% in the backtest` : ''})</span>`:''} · profit <span class="${cls(best.net)}">${best.net>0?'+':''}${fmt(best.net)}/ea</span> = <b class="${cls(best.net)}">${short(best.net*(best.fills||0))}/day</b> if all sell</div>
         <div>Expected profit (backtest, incl. no fills and stuck sells): <b class="${cls(best.xpd)}">${short(best.xpd)}/day</b> · ${bt(best)}</div></div>`
