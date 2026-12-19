@@ -1218,7 +1218,7 @@ function renderPlan(){
   const mk = marketMove();
   $('#plcount').textContent = `${best.length} candidates · ${slots} slot${slots>1?'s':''}${listed ? ` (${listed} in use by positions)` : ''}`;
   $('#pltot').innerHTML = card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">of ${short(gp)}</span>`) +
-    card('Expected (safe)', short(tE), cls(tE)) + card('Typical (replay avg)', short(tT), cls(tT)) + card('If everything fills & sells', short(tA), 'g') +
+    card('Expected (safe)', short(tE) + ' <span class="m" style="font-size:11px" title="replay test Dec 11-17 (120 past hours, the exact scan code): the plan really made +1.7m per round of 8 slots vs a safe estimate of 3.4m, and made money in 76% of the rounds (the old plan: -6.0m, 36%)">≈ ' + short(tE / 2) + ' real</span>', cls(tE)) + card('Typical (replay avg)', short(tT), cls(tT)) + card('If everything fills & sells', short(tA), 'g') +
     card('Market 24h', mk == null ? '–' : `<span class="${mk <= -1 ? 'b' : mk >= 1 ? 'g' : ''}">${mk > 0 ? '+' : ''}${mk.toFixed(1)}%</span>`) +
     (mk != null && mk <= -1 ? `<div class="mwarn">⚠ The whole market is down ${mk.toFixed(1)}% over the last day. In a falling market every bid fills and sells get stuck: consider fewer slots or waiting.</div>` : '') +
     (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (a replayed result clearly above zero, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');

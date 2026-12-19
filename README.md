@@ -274,6 +274,10 @@ Fill <=12h, Sold <=24h, Avg result, Exp (safe) and Typical. If fewer items quali
 A "Market 24h" card warns when the whole market is down. Flips gets a Replay column (✓ / ✗), the item page a
 "Replay pick" box. Lowball offers aren't replay-tested yet and only show under Next best.
 
+Out-of-sample check with the exact scan code (eval run on 120 past hours, Dec 11-17, 8 slots): the new plan made
+**+1.7m per round** and money in 76% of rounds; the old plan **-6.0m** and 36%. Replay picks sold within 24h 93% of
+the time (old 61-72%). The safe estimate was still ~2x the real result, so Best plan shows "≈ half real" next to it.
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same
