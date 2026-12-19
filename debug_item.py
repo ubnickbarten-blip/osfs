@@ -37,6 +37,23 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
             continue
         P.append((x["lcb"] / 100 * buy * q, r, buy, q, v))
     P.sort(key=lambda p: -p[0])
+    # Balanced (site default): replay.bal, ranked by expected gp
+    Bq = []
+    for r in rp:
+        x = r["replay"].get("bal")
+        if not x or (r.get("d1") or 0) > 2 or (r.get("vs60") or 0) > 25 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])):
+            continue
+        buy = r["low"] * (1 - x["g"] / 100)
+        v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+        q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
+        if q >= 1:
+            Bq.append((x["mean"] / 100 * buy * q, r, buy, q, v, x))
+    Bq.sort(key=lambda p: -p[0])
+    print("=== BALANCED top 12")
+    used = 0
+    for e, r, buy, q, v, x in Bq[:12]:
+        print(f"  {r['name'][:28]:28} buy {buy:>13,.0f} q {q:>5} cap {buy*q/1e6:6.0f}m exp {e/1e6:5.2f}m g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} exp% {x['mean']} pstuck {x['pstuck']} stuck {x['stuck']} d1 {r.get('d1')} vs60 {r.get('vs60')}")
+    print("=== SAFE top")
     for e, r, buy, q, v in P[:20]:
         x = r["replay"]
         print(f"  {r['name'][:28]:28} buy {buy:>13,.0f} q {q:>5} v24 {v:>6} exp {e/1e6:6.2f}m g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} "
