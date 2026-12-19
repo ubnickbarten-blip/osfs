@@ -277,6 +277,8 @@ A "Market 24h" card warns when the whole market is down. Flips gets a Replay col
 Out-of-sample check with the exact scan code (eval run on 120 past hours, Dec 11-17, 8 slots): the new plan made
 **+1.7m per round** and money in 76% of rounds; the old plan **-6.0m** and 36%. Replay picks sold within 24h 93% of
 the time (old 61-72%). The safe estimate was still ~2x the real result, so Best plan shows "≈ half real" next to it.
+Items up more than 2% in a day (or tagged rally + falling) stay out of "Put these up now": replay picks earned
+~0% there (+0.02% vs ~+0.24% otherwise); leaving them out lifted the test from +2.1m to +2.7m per round.
 
 ## ★ Best plan (the combined overview, opens first)
 

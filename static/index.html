@@ -1205,7 +1205,9 @@ function renderPlan(){
   const minFill = num('#plfill') || 0;
   const seen = new Set();
   for(const c of best){
-    if(c.untested || c.fill == null || c.fill < minFill || seen.has(c.id)){ rest.push(c); continue; }   // untested / won't fill within 12h often enough
+    // chasing a rally (up > 2% in a day) or a rally that turned: replay picks earned ~nothing there (replay test)
+    c.chase = (c.d1 != null && c.d1 > 2) || ((c.risk || []).includes('rally') && (c.risk || []).includes('falling'));
+    if(c.untested || c.chase || c.fill == null || c.fill < minFill || seen.has(c.id)){ rest.push(c); continue; }   // untested / chasing / won't fill within 12h often enough
     seen.add(c.id);
     if(pick.length < slots && used + c.capital <= gp){ pick.push(c); used += c.capital; }
     else if(pick.length < slots && used < gp){   // fewer units so it still fits the gp that's left
@@ -1225,7 +1227,7 @@ function renderPlan(){
   const cols = [
     {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
-    {k:'src',h:'What',t:'the setup that worked best for this item over the last 5 days: bid this far under the current insta-sell price, sell this much above your buy after tax. Lowball rows are not replay-tested (Next best only).',f:r=>`<span class="${r.untested?'lb':''}">${r.src}</span>${r.untested?' <span class="tag" title="not replay-tested yet">untested</span>':''}`},
+    {k:'src',h:'What',t:'the setup that worked best for this item over the last 5 days: bid this far under the current insta-sell price, sell this much above your buy after tax. Lowball rows are not replay-tested (Next best only).',f:r=>`<span class="${r.untested?'lb':''}">${r.src}</span>${r.untested?' <span class="tag" title="not replay-tested yet">untested</span>':''}${r.chase?' <span class="tag" title="up more than 2% in a day (or a rally that turned): replay picks earned about nothing in that state, so it stays out of Put these up now">rally</span>':''}`},
     ...nowCols,
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="at the current low: fills soon">at low</span>':''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
