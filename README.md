@@ -310,6 +310,8 @@ Ranking by the safe number made the plan pick small, cheap flips (~0.5m each, ~0
 Balanced held up for stuck caps from 35% to 60%. Real came in at ~0.7x its expected number, shown next to it.
 The scan stores the balanced setup as `replay.bal`; Best plan has a Risk switch (Balanced default, Safe).
 
+**Unknown buy limits:** when the Wiki has no buy limit for an item, every view assumes **8** (shown as "8?").
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same

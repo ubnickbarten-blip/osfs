@@ -903,7 +903,7 @@ const MODELBL = {typ:'day', fast:'fast', wide:'hold 2–3d', ladder:'ladder'};
 const qtyOf = raw => raw >= 0.5 ? Math.max(1, Math.round(raw)) : 0;
 function ladderSteps(r){
   const L = r.ladder; if(!L) return null;
-  const lo = nowPx(r).lo, lim = r.limit ? r.limit*S.windows : Infinity;
+  const lo = nowPx(r).lo, lim = (r.limit || 8)*S.windows;
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, S.budget/price)), vol: v}; });
@@ -988,7 +988,7 @@ function bidVsLow(r, raw, tb){
 function offerOf(r, c){
   if(!c || c.net == null || !c.buy) return {oq:null, opd:null, oxp:null};
   const days = c.mode === 'wide' ? 2.5 : 1, mkt = (c.fills || 0) * days;
-  const oq = Math.max(0, Math.floor(Math.min(r.limit || Infinity, mkt >= 0.5 ? Math.max(1, mkt) : 0, S.budget / c.buy)));
+  const oq = Math.max(0, Math.floor(Math.min(r.limit || 8, mkt >= 0.5 ? Math.max(1, mkt) : 0, S.budget / c.buy)));
   return {oq, opd: oq * c.net, oxp: c.evGp != null ? oq * c.evGp : null};
 }
 // ---- fill chance NOW: a backtest fill rate is an average over all starts, but a bid 3% under the low while the item
@@ -1029,7 +1029,7 @@ function flipCalc(r, m){
   const buy = (r.falling && lo) ? Math.min(ruleBuy(rawBuy), lo - 1) : ruleBuy(rawBuy), sell = ruleSell(lo ? Math.max(m.sell, lo) : m.sell);
   const net = sell - tax(sell, r.id) - buy;
   if(net <= 0) return null;
-  const lim = r.limit ? r.limit*S.windows : Infinity;
+  const lim = (r.limit || 8)*S.windows;
   const rawF = Math.min(lim, S.share/100*Math.min(m.vB, m.vS), S.budget/buy);   // expected fills per day
   const fills = rawF >= 0.5 ? Math.max(1, Math.round(rawF)) : 0;                  // slow, pricey items: one offer still has a fair chance
   // backtest: average result per attempt (% of buy, incl. no-fill = 0 and stuck = dumped) -> expected gp
@@ -1058,7 +1058,7 @@ const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 1
   highball:['hb','highball','Highball: a slow peak at normal volume — a few buyers paying well above the usual range. Leave a standing high listing for stock bought at base.']};
 const kindCell = r => { const K = KINDS[r.kind] || ['m', r.kind, '']; return `<span class="${K[0]}" title="${esc(K[2])}">${K[1]}</span>`; };
 // qty per event: one buy-limit window (a move doesn't last 4 windows) and your share of that hour's volume
-const evQty = (r, vol, bid) => Math.max(0, Math.floor(Math.min(r.limit || Infinity, Math.max(1, S.share/100*(vol||0)), S.budget/bid)));
+const evQty = (r, vol, bid) => Math.max(0, Math.floor(Math.min(r.limit || 8, Math.max(1, S.share/100*(vol||0)), S.budget/bid)));
 const TRENDTIP = 'green ▲ rising, yellow ● flat, red ▼ falling — the same trend test the buy/sell prices use (3-day & 7-day slope, last 24h vs the day before)';
 function trendCell(r){
   const k = trendKind(r); if(!k) return '<span class="m">?</span>';
@@ -1167,7 +1167,7 @@ function replayCand(r, mode){
   sell = ruleSell(Math.round(sell));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const v = Math.min(r.volHigh24 || 0, r.volLow24 || 0);
-  const q = Math.floor(Math.min(r.limit || Infinity, S.budget / buy, Math.max(1, S.share / 100 * v))); if(q < 1) return null;
+  const q = Math.floor(Math.min(r.limit || 8, S.budget / buy, Math.max(1, S.share / 100 * v))); if(q < 1) return null;
   return {pst: rp.pstuck, src: rp.g ? `Bid −${rp.g}% · sell +${rp.m}%` : `Bid at low · sell +${rp.m}%`, buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: rp.lcb / 100 * buy * q, typ: rp.mean / 100 * buy * q, ifAll: q * net, fill: rp.fill * 100, sold: rp.sold * 100, rp, now: rp.g === 0};
 }
@@ -1180,7 +1180,7 @@ const planMode = () => ($('#plmode') || {}).value || 'balanced';
 function planCands(r, sess){
   const out = [], c = replayCand(r); if(c) out.push(c);
   if(sess === 'night') for(const o of lowballOpts(r)){   // not replay-tested yet: only ever shown under Next best
-    const q = Math.max(0, Math.floor(Math.min(r.limit || Infinity, S.budget / o.buy, o.qty))); if(q < 1 || !(o.evGp > 0)) continue;
+    const q = Math.max(0, Math.floor(Math.min(r.limit || 8, S.budget / o.buy, o.qty))); if(q < 1 || !(o.evGp > 0)) continue;
     out.push({src: `Lowball · ${LBDEPTH[o.depth] || o.depth}`, buy: o.buy, sell: o.sell, net: o.net, roi: o.net / o.buy * 100, q, capital: q * o.buy,
       exp: null, typ: q * o.evGp, ifAll: q * o.net, fill: o.fillPct, sold: null, untested: true}); }
   return out;
@@ -1307,7 +1307,7 @@ function renderActive(){
     if(net < marg) continue;
     const rr = net/buy*100;
     if(rr < roi || (roimax && rr > roimax)) continue;
-    const qty = qtyOf(Math.min(r.limit || Infinity, S.budget/buy, S.share/100*4*v1));
+    const qty = qtyOf(Math.min(r.limit || 8, S.budget/buy, S.share/100*4*v1));
     const potential = qty*net;
     if(potential < pot) continue;
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
@@ -1355,7 +1355,7 @@ function lowballOpts(r, minp = 0){
       if(o.min6h && buy >= o.min6h) return null;                            // traded at/below the bid in the 6h before the scan
       if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
       const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
-      const lim = r.limit ? r.limit * 3 : Infinity;                      // ~12h = up to 3 buy-limit windows
+      const lim = (r.limit || 8) * 3;                      // ~12h = up to 3 buy-limit windows
       const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
       const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
       return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
