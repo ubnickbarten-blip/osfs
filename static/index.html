@@ -2519,6 +2519,8 @@ const FDEF = {};
 (function(){
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
   if(saved.froi === '1.5'){ delete saved.froi; localStorage.setItem(FKEY, JSON.stringify(saved)); }   // old default hid expensive items
+  // Dec 19: Flips defaults to replay-tested items; a remembered older-backtest choice switches once
+  if(!localStorage.getItem('osfsFbtV2')){ if(saved.fbt === 'ev' || saved.fbt === 'strong') delete saved.fbt; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsFbtV2', '1'); }
   for(const sec of FSECS){
     const bar = document.querySelector(`#${sec} .bar`); if(!bar) continue;
     const fields = [...bar.querySelectorAll('input[id],select[id]')];
