@@ -17,6 +17,18 @@ def compact(s):
                     f'{x.get("highPriceVolume") or 0},{x.get("lowPriceVolume") or 0}' for x in s)
 
 
+if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
+    # items whose replay clears the bar in the published scan (what Best plan can pick from)
+    with urllib.request.urlopen(urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers=UA), timeout=60) as f:
+        R = json.load(f)["results"]
+    rp = [r for r in R if r.get("replay")]
+    ok = [r for r in rp if r["replay"].get("edge") and r["replay"]["fill"] >= 0.6]
+    print(f"=== {len(R)} items, {len(rp)} with a replay, {sum(1 for r in rp if r['replay'].get('edge'))} with an edge, {len(ok)} also fill >= 60%")
+    for r in sorted(ok, key=lambda r: -r["replay"]["lcb"] * min(r.get("limit") or 1e9, 4e8 / r["low"]) * r["low"])[:30]:
+        x = r["replay"]
+        print(f"  {r['name'][:30]:30} low {r['low']:>12,} g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} mean {x['mean']} lcb {x['lcb']} d1 {r.get('d1')} risk {r.get('risk')}")
+    sys.exit(0)
+
 if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
     # what the Spikes & dumps tab shows with its default filters, from the published scan, per volume tier
     with urllib.request.urlopen(urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers=UA), timeout=60) as f:
