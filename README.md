@@ -280,6 +280,21 @@ the time (old 61-72%). The safe estimate was still ~2x the real result, so Best 
 Items up more than 2% in a day (or tagged rally + falling) stay out of "Put these up now": replay picks earned
 ~0% there (+0.02% vs ~+0.24% otherwise); leaving them out lifted the test from +2.1m to +2.7m per round.
 
+### Replay v2 (Dec 19, afternoon): a safe number that is actually safe
+
+The first replay counted 120 overlapping hourly starts as 120 tries, so items with a permanently wide spread
+(thin items, avg insta-buy always 3%+ over avg insta-sell) showed fill 100% / sold 100% / zero risk and a "safe"
+result equal to the average (Chasm teleport scroll, +47% vs its 60-day price). Now:
+- 10 days of starts, but ~24 overlapping starts count as ONE independent try (≈10 tries);
+- stuck chance = Bayesian on those effective tries, pessimistic end (a clean record still leaves real risk);
+- stuck loss = what was seen, pulled toward -(2% tax + the item's normal 24h move), so swingy items need big margins;
+- no instant fills: even a bid at the insta-sell price waits for a later seller;
+- far above its 60-day price (> +25%) or mid-rally -> Next best, not "Put these up now".
+Test (eval_plan.py, 131 past hours, 360 items from 100k, 60-day stats included): new plan +1.6m per round of 8
+slots, money in 71% of rounds, worst day -1.7m; old plan -6.9m, 44%, worst day -18.7m. Safe estimate 0.92m vs
+real 1.35m per round (real beat safe in 65% of rounds); "Typical" came in at ~1/3 at plan level, so it's marked
+optimistic. Best plan shows Stuck risk (chance and cost), Exp result, Exp (safe), Typical.
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same

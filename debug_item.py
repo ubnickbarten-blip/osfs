@@ -28,7 +28,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     P = []
     for r in ok:
         x = r["replay"]
-        if (r.get("d1") or 0) > 2 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])):
+        if (r.get("d1") or 0) > 2 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])) or (r.get("vs60") or 0) > 25:
             continue
         buy = r["low"] * (1 - x["g"] / 100)
         v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
@@ -40,7 +40,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     for e, r, buy, q, v in P[:20]:
         x = r["replay"]
         print(f"  {r['name'][:28]:28} buy {buy:>13,.0f} q {q:>5} v24 {v:>6} exp {e/1e6:6.2f}m g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} "
-              f"mean {x['mean']} lcb {x['lcb']} stuck {x.get('stuck')} d1 {r.get('d1')} d18 {r.get('d18')} vs60 {r.get('vs60')} ltv {r.get('ltv')} risk {r.get('risk')}")
+              f"exp {x['mean']} safe {x['lcb']} pstuck {x.get('pstuck')} stuck {x.get('stuck')} d1 {r.get('d1')} d18 {r.get('d18')} vs60 {r.get('vs60')} ltv {r.get('ltv')} risk {r.get('risk')}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
