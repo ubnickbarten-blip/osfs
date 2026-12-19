@@ -1,0 +1,25 @@
+name: OSFS check plan log
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get the log
+        run: git fetch -q origin plan-log && git show origin/plan-log:plan_log.jsonl > plan_log.jsonl && wc -l plan_log.jsonl
+      - name: Judge the logged picks
+        run: python eval_log.py plan_log.jsonl
+      - name: Keep the result next to the log
+        run: |
+          [ -f plan_check.csv ] || exit 0
+          git clone -q --depth 1 -b plan-log "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" /tmp/pl
+          cp plan_check.csv /tmp/pl/ && cd /tmp/pl && git add plan_check.csv
+          git -c user.name=osfs-log -c user.email=osfs-log@users.noreply.github.com commit -qm "check $(date -u +%FT%TZ)" || exit 0
+          git push -q origin plan-log

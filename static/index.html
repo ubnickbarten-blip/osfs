@@ -1786,7 +1786,10 @@ async function analysePos(item){
   const ds = 0;   // sell targets don't follow the trend (replay test: falling items' projected targets sat at the low and were
                   // reached 91-97% of the time; the right ones were +2.9% / +4.7% / +8.1% above it): no more 'quick dump' advice
                   // for an item that dipped today
-  const lv = t => level ? level * (1 + ds/100 * (t + 0.5)) : null;
+  // after a fresh dump (day down > 1%) the 24h level still holds pre-dump prices: base the sells on the last 8 hours
+  // (if lower), same as the scan (replay test: dumped-today items reached their sells 67/57/48% instead of 90/70/60%)
+  const rec8 = mids.slice(-8).filter(Boolean), lvlS = level && tr.d1 != null && tr.d1 < -1 && rec8.length >= 4 ? Math.min(level, median(rec8)) : level;
+  const lv = t => lvlS ? lvlS * (1 + ds/100 * (t + 0.5)) : null;
   let day = level && p24.length >= 6 ? lv(1) * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? lv(2.5) * quant(p72, 0.40) : null;
   let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
   // ... but never above what was actually traded that often in the last 7 days (10 for Hold), moved along the trend:

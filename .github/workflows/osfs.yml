@@ -46,6 +46,23 @@ jobs:
           PREV_EVENTS_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/events.json
         run: python scan_once.py site
 
+      - name: Log the Best plan top 10 (plan-log branch, for checking predictions later)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python plan_log.py site/data/scan.json > /tmp/snap.json
+          url="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          if git ls-remote --exit-code --heads origin plan-log >/dev/null; then
+            git clone -q --depth 1 -b plan-log "$url" /tmp/pl
+          else
+            mkdir /tmp/pl && cd /tmp/pl && git init -q -b plan-log && git remote add origin "$url" && cd -
+          fi
+          cat /tmp/snap.json >> /tmp/pl/plan_log.jsonl
+          cd /tmp/pl && git add plan_log.jsonl
+          git -c user.name=osfs-log -c user.email=osfs-log@users.noreply.github.com commit -qm "plan $(date -u +%FT%TZ)"
+          git push -q origin plan-log
+
       - name: Assemble site
         run: |
           mkdir -p site/static

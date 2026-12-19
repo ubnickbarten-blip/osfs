@@ -332,6 +332,17 @@ replay pick. The market-drop warning is site-wide (all tabs).
 Spikes & dumps and Recurring now show **Exp/event** / Est/week scaled by those real shares (dump 0.52, slow dip
 0.33, highball 0.17, spike 0.08) and sort by it; the raw number is "If it works".
 
+**Sells after a fresh dump:** sell targets don't follow a trend (no extrapolating either way), but when the day
+fell more than 1% they're based on the last 8 hours instead of the 24h level (which still holds the pre-dump
+prices). Replay: dumped-today items with a 3d/7d uptrend reached their sells only 67 / 57 / 48% of the time
+(promised 90 / 70 / 60); sustained downtrends were already on target. Scan and Positions both.
+
+**Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
+fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
+"OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within
+12h, sell within 24h, else the mid price) and prints predicted vs real per mode, per round of 8 and per day; the
+detail goes to `plan_check.csv` on the same branch.
+
 **Unknown buy limits:** when the Wiki has no buy limit for an item, every view assumes **8** (shown as "8?").
 
 ## ★ Best plan (the combined overview, opens first)

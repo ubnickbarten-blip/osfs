@@ -265,7 +265,17 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
                              # lower them either: replay test Dec 11-17, items flagged falling reached their (lowered)
                              # targets 91-97% of the time, the right targets were +2.9% / +4.7% / +8.1% over the low
                              # (Fast / Day / Hold) while the projection had put them AT the low ('quick dump')
-    lb, ls = level * (1 + drift / 100 * (tb + 0.5)), level * (1 + ds / 100 * (ts + 0.5))   # level when it fills
+    # Sell side after a fresh dump (the day fell > 1%): the 24h level still holds the pre-dump prices, so base the
+    # sells on the last 8 hours instead (if lower). Replay test Dec 11-17: items that dumped today while their 3d/7d
+    # trend was up reached their sells only 67 / 57 / 48% of the time (Fast / Day / Hold, promised 90 / 70 / 60),
+    # targets ~2% too high; a sustained downtrend was already on target.
+    lvl_s = level
+    d1_ = day_change(mids)
+    if d1_ is not None and d1_ < -1:
+        rec = [v for v in mids[-8:] if v]
+        if len(rec) >= 4:
+            lvl_s = min(level, med(rec))
+    lb, ls = level * (1 + drift / 100 * (tb + 0.5)), lvl_s * (1 + ds / 100 * (ts + 0.5))   # level when it fills
     qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
     buy, sell = lb * qb, ls * qs
     # The absolute check is for items WITHOUT a trend (range-bound: a fixed ceiling/floor). A trending item has no
