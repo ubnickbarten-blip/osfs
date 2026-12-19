@@ -253,6 +253,27 @@ Lowball offers already start from the live low in their backtest, so they keep t
 When the last 18h rose (d18 > +0.5%/day) it uses dd12u / dd24u: only past starts that also came after a rise.
 Some items keep climbing after a rally, others fall back; the item's own history decides.
 
+## Replay test and the replay-based Best plan (Dec 19)
+
+`eval_plan.py` (Actions -> "OSFS eval plan") replays the Day suggestions: at past hours it runs the scan on the
+history up to that hour only, applies the site's rules, then checks what really happened (buy within 12h, sell
+within 24h, else counted at the insta-sell / mid price). Results go to the `eval-data` branch.
+
+Findings over ~200 items, Dec 13-17:
+- The fill chance was well calibrated, but **the easier a buy filled, the worse the trade**: buys at the current
+  low lost ~0.6% per try (predicted +). The old backtest's expected profit had almost no predictive value, and the
+  ranking by gp pushed expensive items, where the real edge after the 2% tax is about zero.
+- A filled flip earned ~+1.7% when it sold, ~-4% when it got stuck; about 1 in 3 got stuck.
+- The market as a whole fell ~2.4% from Dec 17 to Dec 19.
+
+New: the scan replays every item's last 5 days of hourly starts (`replay`): bid 0-4% under the insta-sell price,
+must fill within 12h, then sell at +0.3-3% after tax within 24h, else counted at the mid price after 24h. Per
+setup: fill rate, sold rate, average result and a strict lower bound (mean - 3 x sd / sqrt(starts/24)). Best plan
+only uses items whose best setup has a lower bound above zero, ranked by that safe number x one offer; it shows
+Fill <=12h, Sold <=24h, Avg result, Exp (safe) and Typical. If fewer items qualify than you have slots, it says so.
+A "Market 24h" card warns when the whole market is down. Flips gets a Replay column (✓ / ✗), the item page a
+"Replay pick" box. Lowball offers aren't replay-tested yet and only show under Next best.
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same

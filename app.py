@@ -1059,6 +1059,14 @@ RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 120
 RP_K, RP_ACF = 3.0, 24                     # lower bound = mean - 3 x sd / sqrt(starts / 24): hourly starts overlap a lot
 
 
+def _safe(fn, *a):
+    try:
+        return fn(*a)
+    except Exception as e:   # an optional extra must never cost the item its whole analysis
+        print(f"  {fn.__name__} failed: {e}", flush=True)
+        return None
+
+
 def replay_grid(h, iid):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
@@ -1212,7 +1220,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
-        "replay": replay_grid(h, iid),
+        "replay": _safe(replay_grid, h, iid),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
