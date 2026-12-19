@@ -24,11 +24,14 @@ jobs:
         env:
           EVAL_ITEMS: ${{ github.event.inputs.items }}
           EVAL_STARTS: ${{ github.event.inputs.starts }}
+      - run: python eval_active.py
+        env:
+          EVAL_ITEMS: ${{ github.event.inputs.items }}
       - name: push the rows to the eval-data branch (no deploy)
         run: |
-          gzip -k eval_rows.csv eval_other.csv
+          gzip -k eval_rows.csv eval_other.csv eval_active.csv
           git config user.name "osfs-eval"; git config user.email "osfs-eval@users.noreply.github.com"
           git checkout --orphan eval-data
-          git rm -rq --cached . ; git add -f eval_rows.csv.gz eval_series.json.gz eval_other.csv.gz
+          git rm -rq --cached . ; git add -f eval_rows.csv.gz eval_series.json.gz eval_other.csv.gz eval_active.csv.gz
           git commit -qm "eval rows $(date -u +%FT%TZ)"
           git push -qf origin eval-data
