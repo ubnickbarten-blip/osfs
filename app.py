@@ -1076,7 +1076,7 @@ def replay_grid(h, iid):
     (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
     import numpy as np
     n = len(h)
-    if n < RP_TRAIN + RP_BUY_H + RP_SELL_H + 20:
+    if n < 96 + RP_BUY_H + RP_SELL_H + 20:     # up to 10 days of starts, at least 4
         return None
     lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
     hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
