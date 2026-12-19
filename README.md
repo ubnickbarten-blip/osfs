@@ -295,6 +295,21 @@ slots, money in 71% of rounds, worst day -1.7m; old plan -6.9m, 44%, worst day -
 real 1.35m per round (real beat safe in 65% of rounds); "Typical" came in at ~1/3 at plan level, so it's marked
 optimistic. Best plan shows Stuck risk (chance and cost), Exp result, Exp (safe), Typical.
 
+### Risk: Balanced (default) vs Safe
+
+Ranking by the safe number made the plan pick small, cheap flips (~0.5m each, ~0.6b capital used). Replay of all
+42 setups per item at every 2nd hour, Dec 11-17, 369 items, 8 slots, 3.2b:
+
+| | per round | per flip | capital | worst day | rounds in profit |
+|---|---|---|---|---|---|
+| Safe (best safe setup, rank by safe gp) | +4.2m | 0.52m | 0.6b | -1.0m | 75% |
+| **Balanced** (best expected setup with stuck risk <= 50%, rank by expected gp) | **+7.7m** | **0.97m** | 2.0b | **+2.2m** | 66% |
+| Aggressive (best expected, no stuck cap) | -0.4m | -0.05m | 2.3b | -18.2m | 45% |
+| Balanced, only items >= 10m | +2.0m | 0.25m | 2.6b | -11.5m | 50% |
+
+Balanced held up for stuck caps from 35% to 60%. Real came in at ~0.7x its expected number, shown next to it.
+The scan stores the balanced setup as `replay.bal`; Best plan has a Risk switch (Balanced default, Safe).
+
 ## ★ Best plan (the combined overview, opens first)
 
 One list instead of five. Every Flip mode and Lowball offer that made money in the backtest is scored the same

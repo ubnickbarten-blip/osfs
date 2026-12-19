@@ -1133,14 +1133,21 @@ def replay_grid(h, iid):
                     "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.mean()), 3),
                     "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
             cells.append(cell)
+    # Balanced: the setup with the best EXPECTED result among those with stuck risk <= 50% and fill >= 60%.
+    # Replay (Dec 11-17, 369 items): +7.7m per round of 8 slots vs +4.2m ranking by the safe number, no losing day,
+    # ~1m per flip; without the 50% stuck cap it lost money.
+    bal = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= 0.5 and c["fill"] >= 0.6 and c["mean"] > 0]
+    bal = dict(max(bal, key=lambda c: c["mean"])) if bal else None
     best = max(cells, key=lambda c: c["lcb"])
     if best["lcb"] > 0:
         best["edge"] = True
+        best["bal"] = bal
         return best
     # no cell clears the bar: report the best one that fills at least a fifth of the time, marked as no edge
     alt = [c for c in cells if c["fill"] >= 0.2]
-    best = max(alt, key=lambda c: c["mean"]) if alt else best
+    best = dict(max(alt, key=lambda c: c["mean"]) if alt else best)
     best["edge"] = False
+    best["bal"] = bal
     return best
 
 

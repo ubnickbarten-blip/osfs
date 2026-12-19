@@ -247,6 +247,7 @@
   <!-- BEST PLAN: the best of Flips + Lowball combined, filled into your free GE slots -->
   <section id="plan">
     <div class="bar">
+      <label>Risk<select id="plmode" title="Balanced: per item the setup with the best expected result whose stuck risk is at most 50%, ranked by expected gp (replay Dec 11-17: +7.7m per round of 8 slots, ~1m per flip, no losing day). Safe: only setups whose pessimistic result stays above zero, ranked by that (+4.2m per round, smaller flips)."><option value="balanced">Balanced (more profit)</option><option value="safe">Safe (smaller, steadier)</option></select></label>
       <label>Session<select id="plsess" title="Day: you check every few hours (Fast, Day and Ladder flips). Night: offers sit 8–12h untouched (Day/overnight flips and lowball offers)."><option value="day">Day — I check every few hours</option><option value="night">Night — 8–12h, no checking</option></select></label>
       <label>Free GE slots<input type="number" id="plslots" value="" min="1" max="8" style="width:70px" title="empty = 8 minus your positions that are listed (held ones don't count)"></label>
       <label>Total gp to use<input id="plgp" data-gp inputmode="decimal" value="" placeholder="slots × budget" style="width:120px" title="empty = free slots × your budget per slot (Settings)"></label>
@@ -1156,8 +1157,10 @@ function renderFlips(){
 // result is clearly above zero (a strict lower bound) qualify. Replay test Dec 13-17 over ~200 items: the old picks
 // (backtest x fill chance) lost money, mostly buys at the low on pricey items; this rule held up best.
 const PLAN_H = 12;
-function replayCand(r){
-  const rp = r.replay; if(!rp || !rp.edge) return null;
+function replayCand(r, mode){
+  const r0 = r.replay; if(!r0) return null;
+  // Balanced (default): best expected result with stuck risk <= 50%. Safe: best safe result, must stay above zero.
+  const rp = (mode || planMode()) === 'safe' ? (r0.edge ? r0 : null) : r0.bal; if(!rp) return null;
   const lo = nowPx(r).lo; if(!lo) return null;
   const buy = rp.g > 0 ? ruleBuy(Math.round(lo * (1 - rp.g / 100))) : ruleBuy(lo + Math.max(1, Math.round(lo * (S.outbid || 0) / 100)));
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
@@ -1173,6 +1176,7 @@ function replayCell(r){
   const t = `bid ${rp.g ? '−' + rp.g + '%' : 'at the low'}, sell +${rp.m}% after tax · filled ${Math.round(rp.fill*100)}% · sold ${Math.round(rp.sold*100)}% of those · stuck risk ${rp.pstuck!=null?Math.round(rp.pstuck*100)+'%':'?'} at ${rp.stuck}% · expected ${rp.mean}% per try · safe ${rp.lcb}% (${rp.n} hourly starts ≈ ${Math.round(rp.n/24)} independent days)`;
   return `<span title="${t}">${rp.edge ? '<b class="g">✓</b>' : '<b class="b">✗</b>'} <span class="${cls(rp.mean)}">${rp.mean > 0 ? '+' : ''}${rp.mean}%</span> <span class="m">${Math.round(rp.fill*100)}/${Math.round(rp.sold*100)}</span></span>`;
 }
+const planMode = () => ($('#plmode') || {}).value || 'balanced';
 function planCands(r, sess){
   const out = [], c = replayCand(r); if(c) out.push(c);
   if(sess === 'night') for(const o of lowballOpts(r)){   // not replay-tested yet: only ever shown under Next best
@@ -1200,7 +1204,8 @@ function renderPlan(){
     if(rk === 'hide' && r.risk && r.risk.length) continue;
     for(const c of planCands(r, sess)) best.push({...r, ...c, ...withNow(r), trendv: trendVal(r), held: held.has(r.id)});
   }
-  best.sort((a, b) => (b.exp ?? -1e18) - (a.exp ?? -1e18) || (b.typ || 0) - (a.typ || 0));
+  const safeMode = planMode() === 'safe', key = c => c.untested ? -1e18 : safeMode ? (c.exp ?? -1e18) : (c.typ ?? -1e18);
+  best.sort((a, b) => key(b) - key(a));
   const pick = [], rest = []; let used = 0;
   const minFill = num('#plfill') || 0;
   const seen = new Set();
@@ -1222,11 +1227,14 @@ function renderPlan(){
   const mk = marketMove();
   $('#plcount').textContent = `${best.length} candidates · ${slots} slot${slots>1?'s':''}${listed ? ` (${listed} in use by positions)` : ''}`;
   $('#pltot').innerHTML = card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">of ${short(gp)}</span>`) +
-    card('Expected (safe)', short(tE) + ' <span class="m" style="font-size:11px" title="replay test Dec 11-17, 131 past hours, 360 items, the exact scan code: per round of 8 slots the plan really made 1.35m on average vs a safe estimate of 0.92m; the real result beat the safe one in 65% of rounds, and the plan made money in 71% (the old plan: -6.9m, 44%)">real was ~1.5× this</span>', cls(tE)) +
-    card('Typical', short(tT) + ' <span class="m" style="font-size:11px" title="the expected result per pick added up; at plan level the test came in at about a third of this (picking the best-looking items overrates them)">optimistic</span>', cls(tT)) + card('If everything fills & sells', short(tA), 'g') +
+    (safeMode
+      ? card('Expected (safe)', short(tE) + ' <span class="m" style="font-size:11px" title="replay test: in Safe mode the real result averaged ~1.5× the safe estimate and beat it in 65% of rounds">real was ~1.5× this</span>', cls(tE)) +
+        card('Typical', short(tT) + ' <span class="m" style="font-size:11px" title="at plan level the test came in at about a third of this in Safe mode">optimistic</span>', cls(tT))
+      : card('Expected', short(tT) + ' <span class="m" style="font-size:11px" title="replay test Dec 11-17 (369 items, 8 slots, 3.2b): Balanced made +7.7m per round on average vs 11.1m expected (~0.7×), money in 66% of rounds, no losing day">real was ~0.7× this</span>', cls(tT)) +
+        card('Safe floor', short(tE), cls(tE))) + card('If everything fills & sells', short(tA), 'g') +
     card('Market 24h', mk == null ? '–' : `<span class="${mk <= -1 ? 'b' : mk >= 1 ? 'g' : ''}">${mk > 0 ? '+' : ''}${mk.toFixed(1)}%</span>`) +
     (mk != null && mk <= -1 ? `<div class="mwarn">⚠ The whole market is down ${mk.toFixed(1)}% over the last day. In a falling market every bid fills and sells get stuck: consider fewer slots or waiting.</div>` : '') +
-    (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (a replayed result clearly above zero, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');
+    (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (${safeMode ? 'safe result above zero' : 'expected result above zero with stuck risk ≤ 50%'}, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');
   const cols = [
     {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
@@ -1250,7 +1258,7 @@ function renderPlan(){
   table($('#tplan2'), cols, rest.slice(0, 25), 'plan2', renderPlan);
 }
 $('#frank').addEventListener('input', () => { sortState.flips = SORTDEF.flips = {k: $('#frank').value==='offer' ? 'oxp' : 'xpd', d:-1}; });
-['#plsess','#plslots','#plgp','#plfill','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
+['#plmode','#plsess','#plslots','#plgp','#plfill','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
 ['#fq','#fmode','#frank','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
@@ -2362,13 +2370,13 @@ function suggHtml(r){
       <span class="m">The flips below start with a buy, which usually only fills once the price is back down, so their sells stay at the normal daily top.</span></div>`;
   }
   // the replayed setup (what Best plan uses): tested against what really happened, unlike the backtest below
-  const rc = replayCand(r), rp = r.replay;
-  if(rp) h += rc
-    ? `<div class="sbest" style="border-color:var(--good)"><div class="k">★ Replay pick (what Best plan uses): <b>${rc.src}</b></div>
+  const rc = replayCand(r), rp0 = r.replay;
+  if(rp0) h += rc
+    ? `<div class="sbest" style="border-color:var(--good)"><div class="k">★ Replay pick (what Best plan uses, ${planMode() === 'safe' ? 'Safe' : 'Balanced'}): <b>${rc.src}</b></div>
         <div class="sv">Buy <b>${fmt(rc.buy)}</b> → sell <b>${fmt(rc.sell)}</b> · +${fmt(rc.net)}/ea · ${fmt(rc.q)} per offer</div>
-        <div>Last 10 days: filled within 12h <b>${Math.round(rp.fill*100)}%</b> · sold within 24h <b>${Math.round(rp.sold*100)}%</b> of those · stuck risk <b>${rp.pstuck!=null?Math.round(rp.pstuck*100)+'%':'?'}</b> at ${rp.stuck}% → expected <b class="${cls(rp.mean)}">${rp.mean>0?'+':''}${rp.mean}%</b> per try, safe ${rp.lcb}% → typical <b>${short(rc.typ)}</b>, safe <b>${short(rc.exp)}</b> per offer</div></div>`
-    : `<div class="sbest" style="border-color:var(--bad)"><div class="k">✗ Replay: no setup stays profitable on this item once the risk of getting stuck is counted (last 10 days)</div>
-        <div class="m">Best tried: bid ${rp.g ? '−'+rp.g+'%' : 'at the low'}, sell +${rp.m}% → filled ${Math.round(rp.fill*100)}%, sold ${Math.round(rp.sold*100)}%, expected ${rp.mean}%, safe ${rp.lcb}% per try. The modes below come from the older backtest, which predicted poorly in the replay test.</div></div>`;
+        <div>Last 10 days: filled within 12h <b>${Math.round(rc.rp.fill*100)}%</b> · sold within 24h <b>${Math.round(rc.rp.sold*100)}%</b> of those · stuck risk <b>${rc.rp.pstuck!=null?Math.round(rc.rp.pstuck*100)+'%':'?'}</b> at ${rc.rp.stuck}% → expected <b class="${cls(rc.rp.mean)}">${rc.rp.mean>0?'+':''}${rc.rp.mean}%</b> per try, safe ${rc.rp.lcb}% → typical <b>${short(rc.typ)}</b>, safe <b>${short(rc.exp)}</b> per offer</div></div>`
+    : `<div class="sbest" style="border-color:var(--bad)"><div class="k">✗ Replay: no setup qualifies for ${planMode() === 'safe' ? 'Safe' : 'Balanced'} on this item (last 10 days)</div>
+        <div class="m">Best tried: bid ${rp0.g ? '−'+rp0.g+'%' : 'at the low'}, sell +${rp0.m}% → filled ${Math.round(rp0.fill*100)}%, sold ${Math.round(rp0.sold*100)}%, expected ${rp0.mean}%, safe ${rp0.lcb}% per try. The modes below come from the older backtest, which predicted poorly in the replay test.</div></div>`;
   h += best
     ? `<div class="sbest"><div class="k">Best now: <b>${best.label}</b></div>
         <div class="sv">Buy <b>${fmt(best.buy)}</b>${flags(best)} → sell <b>${fmt(best.sell)}</b>${pflag(best)}</div>
