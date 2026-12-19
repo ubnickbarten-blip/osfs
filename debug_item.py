@@ -24,9 +24,23 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     rp = [r for r in R if r.get("replay")]
     ok = [r for r in rp if r["replay"].get("edge") and r["replay"]["fill"] >= 0.6]
     print(f"=== {len(R)} items, {len(rp)} with a replay, {sum(1 for r in rp if r['replay'].get('edge'))} with an edge, {len(ok)} also fill >= 60%")
-    for r in sorted(ok, key=lambda r: -r["replay"]["lcb"] * min(r.get("limit") or 1e9, 4e8 / r["low"]) * r["low"])[:30]:
+    # the site's Best plan (replayCand + filters), top 20
+    P = []
+    for r in ok:
         x = r["replay"]
-        print(f"  {r['name'][:30]:30} low {r['low']:>12,} g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} mean {x['mean']} lcb {x['lcb']} d1 {r.get('d1')} risk {r.get('risk')}")
+        if (r.get("d1") or 0) > 2 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])):
+            continue
+        buy = r["low"] * (1 - x["g"] / 100)
+        v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+        q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
+        if q < 1:
+            continue
+        P.append((x["lcb"] / 100 * buy * q, r, buy, q, v))
+    P.sort(key=lambda p: -p[0])
+    for e, r, buy, q, v in P[:20]:
+        x = r["replay"]
+        print(f"  {r['name'][:28]:28} buy {buy:>13,.0f} q {q:>5} v24 {v:>6} exp {e/1e6:6.2f}m g {x['g']} m {x['m']} fill {x['fill']} sold {x['sold']} "
+              f"mean {x['mean']} lcb {x['lcb']} stuck {x.get('stuck')} d1 {r.get('d1')} d18 {r.get('d18')} vs60 {r.get('vs60')} ltv {r.get('ltv')} risk {r.get('risk')}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
