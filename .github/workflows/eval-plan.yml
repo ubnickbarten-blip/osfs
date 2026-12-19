@@ -8,6 +8,8 @@ on:
       starts:
         description: "hours of start points"
         default: "120"
+permissions:
+  contents: write
 jobs:
   eval:
     runs-on: ubuntu-latest
@@ -22,7 +24,11 @@ jobs:
         env:
           EVAL_ITEMS: ${{ github.event.inputs.items }}
           EVAL_STARTS: ${{ github.event.inputs.starts }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: eval-rows
-          path: eval_rows.csv
+      - name: push the rows to the eval-data branch (no deploy)
+        run: |
+          gzip -k eval_rows.csv
+          git config user.name "osfs-eval"; git config user.email "osfs-eval@users.noreply.github.com"
+          git checkout --orphan eval-data
+          git rm -rq --cached . ; git add -f eval_rows.csv.gz
+          git commit -qm "eval rows $(date -u +%FT%TZ)"
+          git push -qf origin eval-data
