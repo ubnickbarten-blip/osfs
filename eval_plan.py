@@ -171,7 +171,7 @@ def run_item(args):
     iid = meta["id"]
     d = get(f"{W}timeseries?id={iid}&timestep=1h")
     if not d or len(d.get("data", [])) < 250:
-        return []
+        return [], None
     h = d["data"]
     n = len(h)
     rows = []
@@ -202,7 +202,11 @@ def run_item(args):
                              risk="|".join(r.get("risk") or []), stab=r.get("stability"), ltv=r.get("ltv"),
                              limit=r.get("limit"), level=r.get("level"),
                              vol=min(d24["highPriceVolume"], d24["lowPriceVolume"])))
-    return rows
+    return rows, {"id": iid, "name": meta["name"], "limit": meta.get("limit"),
+                  "h": [[x["timestamp"], x.get("avgHighPrice"), x.get("avgLowPrice"), x.get("highPriceVolume"), x.get("lowPriceVolume")] for x in h]}
+
+
+SERIES = {}
 
 
 def main():
@@ -223,14 +227,20 @@ def main():
     rows = []
     t0 = time.time()
     with ProcessPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
-        for k, rr in enumerate(ex.map(run_item, metas, chunksize=2)):
+        series = []
+        for k, (rr, ser) in enumerate(ex.map(run_item, metas, chunksize=2)):
             rows += rr
+            if ser:
+                series.append(ser)
             if k % 25 == 0:
                 print(f"  {k}/{len(metas)} items, {len(rows)} rows, {time.time()-t0:.0f}s", flush=True)
     with open("eval_rows.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
+    import gzip
+    with gzip.open("eval_series.json.gz", "wt") as f:
+        json.dump(series, f)
     print(f"rows {len(rows)} in {time.time()-t0:.0f}s")
 
 
