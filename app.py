@@ -1053,6 +1053,75 @@ def drop_quantiles(h, H, kL=1.0, mids=None, up=False):
     return [round(d[min(len(d) - 1, int(len(d) * q / 20))], 2) for q in range(1, 20)]
 
 
+RP_G = (0, 0.5, 1, 1.5, 2, 3, 4)          # bid this % under the insta-sell price at the start
+RP_M = (0.3, 0.6, 1.0, 1.5, 2.0, 3.0)      # sell at buy + this % AFTER tax
+RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 120
+RP_K, RP_ACF = 3.0, 24                     # lower bound = mean - 3 x sd / sqrt(starts / 24): hourly starts overlap a lot
+
+
+def replay_grid(h, iid):
+    """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
+    price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
+    within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
+    Per (g, m): fill rate, sold rate, mean result per attempt and a strict lower bound. The plan only uses a cell whose
+    lower bound is above zero. Replay test (eval_plan.py) Dec 13-17: the old backtest picks lost ~0.2-0.6% per try
+    (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
+    import numpy as np
+    n = len(h)
+    if n < RP_TRAIN + RP_BUY_H + RP_SELL_H + 20:
+        return None
+    lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
+    hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
+    mid = np.where(np.isnan(lo), hi, np.where(np.isnan(hi), lo, (lo + hi) / 2))
+    last = n - 1 - RP_BUY_H - RP_SELL_H
+    T = np.arange(max(0, last - RP_TRAIN), last + 1)
+    T = T[~np.isnan(lo[T])]
+    if len(T) < 40:
+        return None
+    LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * 0.996          # starts x 12
+    HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * 1.004   # all hours x 24
+    end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H, n - 1)]
+    cells = []
+    for g in RP_G:
+        B = lo[T] * (1 - g / 100)
+        if g == 0:
+            f = T.copy()
+            ok = np.ones(len(T), bool)
+        else:
+            hit = LW <= B[:, None]
+            ok = hit.any(1)
+            f = T + 1 + hit.argmax(1)
+        for m in RP_M:
+            S = B * (1 + m / 100) / 0.98
+            S = np.where(S * 0.02 > 5e6, B * (1 + m / 100) + 5e6, S)
+            pnl = np.zeros(len(T))
+            sold = np.zeros(len(T), bool)
+            fi = f[ok]
+            sh = HW[fi] >= S[ok][:, None]
+            sold[ok] = sh.any(1)
+            tx = lambda p: np.minimum(5e6, np.floor(p * 0.02))
+            win = (S - tx(S) - B) / B * 100
+            em = end_mid[f]
+            em = np.where(np.isnan(em), B, em)
+            stuck = (em - tx(em) - B) / B * 100
+            pnl[ok] = np.where(sold[ok], win[ok], stuck[ok])
+            mu, sd = pnl.mean(), pnl.std()
+            lcb = mu - RP_K * sd / math.sqrt(max(len(T) / RP_ACF, 1))
+            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(float(ok.mean()), 3),
+                    "sold": round(float(sold[ok].mean()), 3) if ok.any() else 0, "mean": round(float(mu), 3),
+                    "lcb": round(float(lcb), 3), "stuck": round(float(stuck[ok & ~sold].mean()), 2) if (ok & ~sold).any() else None}
+            cells.append(cell)
+    best = max(cells, key=lambda c: c["lcb"])
+    if best["lcb"] > 0:
+        best["edge"] = True
+        return best
+    # no cell clears the bar: report the best one that fills at least a fifth of the time, marked as no edge
+    alt = [c for c in cells if c["fill"] >= 0.2]
+    best = max(alt, key=lambda c: c["mean"]) if alt else best
+    best["edge"] = False
+    return best
+
+
 def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     if len(h) < 120:
         return None
@@ -1143,6 +1212,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
+        "replay": replay_grid(h, iid),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,

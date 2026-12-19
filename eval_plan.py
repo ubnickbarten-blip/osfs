@@ -138,6 +138,23 @@ def ladder(r, lo):
                 btfill=G["fill"][i] / G["n"] if G["n"] else None, btev=e, base=base, ev12=ev12, oq=max(1, oq))
 
 
+def replay_cand(r, lo):
+    """the new plan candidate: the scan's replay cell (only when its lower bound clears zero)"""
+    rp = r.get("replay")
+    if not rp or not rp.get("edge") or not lo:
+        return None
+    buy = round(lo * (1 - rp["g"] / 100))
+    sell = buy * (1 + rp["m"] / 100) / 0.98
+    if sell * 0.02 > 5e6:
+        sell = buy * (1 + rp["m"] / 100) + 5e6
+    sell = round(sell)
+    net = sell - tax(sell, r["id"]) - buy
+    v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+    oq = math.floor(min(r.get("limit") or 1e9, BUDGET / buy, max(1, SHARE / 100 * v)))
+    return dict(mode="replay", buy=buy, sell=sell, net=net, now=rp["g"] == 0, p12=rp["fill"], btfill=rp["fill"],
+                btev=rp["mean"], base=rp["mean"] / 100 * buy, ev12=rp["lcb"] / 100 * buy, oq=max(1, oq))
+
+
 def outcome(h, t, c, kL, kH, iid):
     """buy fills within BUY_H hours (an hour counts if its average insta-sell x kL reached the bid), then the sell
     within SELL_H hours (average insta-buy x kH reached the target); stuck = insta-sold at the end"""
@@ -191,7 +208,7 @@ def run_item(args):
         if not r:
             continue
         kL, kH = 0.996, 1.004
-        cands = [flip(r, r.get("fast"), lo, "fast"), flip(r, r.get("typ"), lo, "day"), ladder(r, lo)]
+        cands = [flip(r, r.get("fast"), lo, "fast"), flip(r, r.get("typ"), lo, "day"), ladder(r, lo), replay_cand(r, lo)]
         for c in cands:
             if not c:
                 continue
