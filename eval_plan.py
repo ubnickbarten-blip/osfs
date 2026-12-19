@@ -183,19 +183,85 @@ def outcome(h, t, c, kL, kH, iid):
     return dict(fill=1, sold=0, pnl=(end - tax(end, iid) - B) / B * 100, held=SELL_H)
 
 
+def outcome_w(h, t, B, S, buy_h, sell_h, iid, kL=0.996, kH=1.004):
+    """generic: bid B must fill within buy_h hours (no instant fill), then S within sell_h hours, else the mid
+    price after sell_h (minus tax)"""
+    n = len(h)
+    if t + buy_h + sell_h >= n:
+        return None
+    f = None
+    for u in range(t + 1, t + 1 + buy_h):
+        x = h[u].get("avgLowPrice")
+        if x and x * kL <= B:
+            f = u
+            break
+    if f is None:
+        return dict(fill=0, sold=None, pnl=0.0, held=None)
+    for v in range(f + 1, f + 1 + sell_h):
+        x = h[v].get("avgHighPrice")
+        if x and x * kH >= S:
+            return dict(fill=1, sold=1, pnl=(S - tax(S, iid) - B) / B * 100, held=v - f)
+    e = h[f + sell_h]
+    end = app.mid_of(e) or B
+    return dict(fill=1, sold=0, pnl=(end - tax(end, iid) - B) / B * 100, held=sell_h)
+
+
+def reached(h, t, S, H, kH=1.004):
+    """a sell target for something you already hold: reached within H hours?"""
+    if t + H >= len(h):
+        return None
+    return int(any((h[v].get("avgHighPrice") or 0) * kH >= S for v in range(t + 1, t + 1 + H)))
+
+
+def other_rows(r, h, t, x, meta):
+    """Lowball offers, Spikes & dumps setups and the Positions sell targets, judged like the plan"""
+    iid, out = meta["id"], []
+    base = dict(item=meta["name"], id=iid, t=x["timestamp"], lo=x.get("avgLowPrice"), hi=x.get("avgHighPrice"),
+                d1=r.get("d1"), d18=r.get("d18"), falling=int(bool(r.get("falling"))), vs60=r.get("vs60"),
+                risk="|".join(r.get("risk") or []), limit=r.get("limit"),
+                vol=min(r.get("volHigh24") or 0, r.get("volLow24") or 0))
+    for o in r.get("lowball") or []:
+        b = o.get("bt") or {}
+        oc = outcome_w(h, t, o["buy"], o["sell"], 12, 48, iid)
+        if oc:
+            out.append(dict(base, kind=f"lowball{o['reach']}", buy=o["buy"], sell=o["sell"], net=o["net"],
+                            pfill=(b.get("fill", 0) / b["n"]) if b.get("n") else None,
+                            pev=b.get("ev"), pwin=(b.get("win", 0) / b["fill"]) if b.get("fill") else None, **oc))
+    for k, bh, sh in (("dump", 48, 24), ("lowballEv", 48, 24), ("spike", 12, 72), ("highballEv", 12, 72)):
+        e = r.get(k) or {}
+        if not e.get("events") or e.get("days", 0) < 3 or not e.get("bid") or not e.get("list"):
+            continue
+        oc = outcome_w(h, t, e["bid"], e["list"], bh, sh, iid)
+        if oc:
+            out.append(dict(base, kind=k, buy=e["bid"], sell=e["list"], net=e["net"], pfill=None, pev=e.get("roi"),
+                            pwin=None, events=e["events"], days=e["days"], **oc))
+    for md, H, claim in (("fast", 24, 0.9), ("typ", 24, 0.7), ("wide", 72, 0.6)):
+        m = r.get(md)
+        if not m or not m.get("sell"):
+            continue
+        rc = reached(h, t, m["sell"], H)
+        if rc is not None:
+            out.append(dict(base, kind=f"sell_{md}", buy=None, sell=m["sell"], net=None, pfill=claim, pev=None, pwin=None,
+                            fill=None, sold=rc, pnl=None, held=None, sellvs=(m["sell"] / x["avgLowPrice"] - 1) * 100 if x.get("avgLowPrice") else None))
+    return out
+
+
+OTHER = []
+
+
 def run_item(args):
     meta, = args
     iid = meta["id"]
     d = get(f"{W}timeseries?id={iid}&timestep=1h")
     if not d or len(d.get("data", [])) < 250:
-        return [], None
+        return ([], []), None
     h = d["data"]
     n = len(h)
-    rows = []
+    rows, others = [], []
     d6 = get(f"{W}timeseries?id={iid}&timestep=6h")
     s6 = (d6 or {}).get("data", [])
     last = n - 1 - BUY_H - SELL_H
-    for t in range(max(200, last - STARTS), last + 1, STEP):
+    for t in range(max(180, last - STARTS), last + 1, STEP):
         x = h[t]
         lo, hi = x.get("avgLowPrice"), x.get("avgHighPrice")
         if not lo or not hi:
@@ -215,6 +281,7 @@ def run_item(args):
         if not r:
             continue
         kL, kH = 0.996, 1.004
+        others += other_rows(r, h, t, x, meta)
         cands = [flip(r, r.get("fast"), lo, "fast"), flip(r, r.get("typ"), lo, "day"), ladder(r, lo), replay_cand(r, lo)]
         for c in cands:
             if not c:
@@ -226,7 +293,7 @@ def run_item(args):
                              risk="|".join(r.get("risk") or []), stab=r.get("stability"), ltv=r.get("ltv"),
                              limit=r.get("limit"), level=r.get("level"),
                              vol=min(d24["highPriceVolume"], d24["lowPriceVolume"])))
-    return rows, {"id": iid, "name": meta["name"], "limit": meta.get("limit"),
+    return (rows, others), {"id": iid, "name": meta["name"], "limit": meta.get("limit"),
                   "h": [[x["timestamp"], x.get("avgHighPrice"), x.get("avgLowPrice"), x.get("highPriceVolume"), x.get("lowPriceVolume")] for x in h]}
 
 
@@ -252,8 +319,10 @@ def main():
     t0 = time.time()
     with ProcessPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
         series = []
-        for k, (rr, ser) in enumerate(ex.map(run_item, metas, chunksize=2)):
+        others = []
+        for k, ((rr, oo), ser) in enumerate(ex.map(run_item, metas, chunksize=2)):
             rows += rr
+            others += oo
             if ser:
                 series.append(ser)
             if k % 25 == 0:
@@ -262,6 +331,12 @@ def main():
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
+    keys = sorted({k for o in others for k in o})
+    with open("eval_other.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=keys)
+        w.writeheader()
+        w.writerows(others)
+    print(f"other rows {len(others)}")
     import gzip
     with gzip.open("eval_series.json.gz", "wt") as f:
         json.dump(series, f)
