@@ -7,7 +7,7 @@ at that moment (same rules as the site's Best plan: replay setup, fill >= 60%, n
 plan_log.jsonl on the plan-log branch."""
 import json, math, sys
 
-BUDGET, SHARE, MIN_FILL, TOP = 4e8, 50, 0.6, 10
+BUDGET, SHARE, MIN_FILL, TOP = 4e8, 50, 0.6, 30   # 30 per mode: the top 8 is what you see, the rest gives the checker a bigger, less cherry-picked sample
 
 
 def tax(p, iid):
