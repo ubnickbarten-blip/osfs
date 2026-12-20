@@ -1549,7 +1549,7 @@ function applySfx(b){
   const i = b.closest('label').querySelector('input'); if(!i) return;
   // typed digits: k/m/b sets or replaces the unit (31,8 + k + m -> 31,8m)
   // after a conversion (or on a full number): k/m/b/gp converts the same amount (31,800,000 -> 31,8m -> 31800k)
-  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && (fmt(v) === cur || String(v) === cur));
+  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && fmt(v) === cur);   // typed digits (17600 + k) are never 'converted'
   if(b.dataset.sfx === 'gp'){ if(v>0){ i.value = String(v); i.dataset.conv = '1'; } }   // plain digits while editing (separators come back on leaving the box)
   else if(converted && v > 0){
     const u = {k:1e3, m:1e6, b:1e9}[b.dataset.sfx], x = Math.round(v / u * 100) / 100;
@@ -1586,7 +1586,7 @@ document.addEventListener('focusin', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
   const v = parseGp(i.value); if(!(v >= 1000 && i.value.trim() === fmt(v))) return;
   let all = false; try{ all = i.value.length > 0 && i.selectionStart === 0 && i.selectionEnd === i.value.length; }catch(_){}
-  i.value = String(v);
+  i.value = String(v); i.dataset.conv = '1';     // a full amount shown as digits: k/m/b convert it (until you type)
   try{ if(all) i.select(); else i.setSelectionRange(i.value.length, i.value.length); }catch(_){}   // keep 'select all' (typing replaces it)
 });
 document.addEventListener('focusout', e => {
