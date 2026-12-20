@@ -56,6 +56,59 @@ def judge(h, t0, p):
     return dict(fill=1, sold=0, pnl=pnl, gp=round(pnl / 100 * p["buy"] * p["q"]))
 
 
+def status(h, t0, p):
+    """partial judging for picks still playing out: where is each one now?"""
+    idx = [i for i, x in enumerate(h) if x["timestamp"] >= t0 - 3599]
+    if not idx:
+        return None
+    i0, n = idx[0], len(h)
+    f = None
+    for u in range(i0 + 1, min(n, i0 + 1 + BUY_H)):
+        x = h[u].get("avgLowPrice")
+        if x and x * 0.996 <= p["buy"]:
+            f = u
+            break
+    if f is None:
+        return ("no fill", None, None) if i0 + BUY_H < n else ("buy open", None, None)
+    for v in range(f + 1, min(n, f + 1 + SELL_H)):
+        x = h[v].get("avgHighPrice")
+        if x and x * 1.004 >= p["sell"]:
+            return ("sold", (p["sell"] - tax(p["sell"], p["id"]) - p["buy"]) / p["buy"] * 100, v - f)
+    last = h[min(n - 1, f + SELL_H)]
+    mids = [y for y in (last.get("avgLowPrice"), last.get("avgHighPrice")) if y]
+    now = (statistics.fmean(mids) - tax(statistics.fmean(mids), p["id"]) - p["buy"]) / p["buy"] * 100 if mids else None
+    return ("stuck" if f + SELL_H < n else "sell open", now, n - 1 - f)
+
+
+def partial(lines, series):
+    from collections import Counter
+    print("\nPARTIAL (picks still playing out; top 8 per hour)")
+    for mode in ("balanced", "safe"):
+        st = []
+        for L in lines:
+            for p in L.get(mode, [])[:SLOTS]:
+                s = status(series.get(p["id"], []), L["t"], p)
+                if s:
+                    st.append((p, s))
+        if not st:
+            continue
+        c = Counter(s[0] for _, s in st)
+        print(f"  {mode}: " + ", ".join(f"{k} {v}" for k, v in c.most_common()))
+        filled = [x for x in st if x[1][0] in ("sold", "sell open", "stuck")]
+        decided = [x for x in st if x[1][0] != "buy open"]
+        if decided:
+            print(f"    fill within 12h so far: {sum(1 for x in decided if x[1][0] != 'no fill')}/{len(decided)} (predicted {statistics.fmean(x[0]['fill'] for x in decided):.0%})")
+        if filled:
+            print(f"    of the filled ones sold so far: {sum(1 for x in filled if x[1][0] == 'sold')}/{len(filled)} (predicted within 24h {statistics.fmean(x[0]['sold'] for x in filled):.0%})")
+        per = {}
+        for p, s in st:
+            per.setdefault(p["name"], Counter())[s[0]] += 1
+        for name, cc in sorted(per.items(), key=lambda kv: -sum(kv[1].values()))[:12]:
+            open_ = [s for q, s in st if q["name"] == name and s[0] == "sell open" and s[1] is not None]
+            extra = f" · open ones now {statistics.fmean(s[1] for s in open_):+.1f}% at mid" if open_ else ""
+            print(f"    {name[:26]:26} " + ", ".join(f"{k} {v}" for k, v in cc.most_common()) + extra)
+
+
 def main(path):
     lines = [json.loads(l) for l in open(path) if l.strip()]
     ids = {p["id"] for L in lines for m in ("balanced", "safe") for p in L.get(m, [])}
@@ -73,8 +126,9 @@ def main(path):
                 rows.append(dict(t=int(L["t"]), mode=mode, rank=rank, market_d1=L.get("market_d1"), **{k: p.get(k) for k in
                             ("id", "name", "buy", "sell", "q", "g", "m", "fill", "sold", "pstuck", "exp", "safe", "score", "d1", "vs60", "falling")},
                             **{"r_" + k: v for k, v in j.items()}))
+    partial(lines, series)
     if not rows:
-        print("nothing to judge yet (picks need 36h to play out)")
+        print("\nnothing fully judged yet (picks need 36h to play out)")
         return
     with open("plan_check.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=sorted({k for r in rows for k in r}))
