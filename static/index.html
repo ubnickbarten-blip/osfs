@@ -1547,12 +1547,16 @@ document.addEventListener('click', e => {
 function applySfx(b){
   b.classList.add('hit'); setTimeout(()=>b.classList.remove('hit'), 150);
   const i = b.closest('label').querySelector('input'); if(!i) return;
-  // typed digits: k/m/b sets or replaces the unit (31,8 + k + m -> 31,8m)
-  // after a conversion (or on a full number): k/m/b/gp converts the same amount (31,800,000 -> 31,8m -> 31800k)
-  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && fmt(v) === cur);   // typed digits (17600 + k) are never 'converted'
+  // A number without a unit (typed or shown, 51500 or 51,500) + k/m/b = that number in k/m/b (51500 + k = 51500k),
+  // unless that would be over the GE maximum (17,600,000 + m): then it converts the same amount (17,6m).
+  // With a unit: k/m/b replaces it (31,8k + m = 31,8m). Right after a conversion, k/m/b/gp keep converting (31,8m -> 31800k).
+  const cur = i.value.trim(), v = parseGp(cur), u = {k:1e3, m:1e6, b:1e9}[b.dataset.sfx];
+  const plain = /^[\d.,\s]+$/.test(cur) && v > 0, whole = plain && (fmt(v) === cur || String(v) === cur);
+  const converted = i.dataset.conv === '1' || (whole && v * u > 2147483647);
   if(b.dataset.sfx === 'gp'){ if(v>0){ i.value = String(v); i.dataset.conv = '1'; } }   // plain digits while editing (separators come back on leaving the box)
+  else if(whole && !converted){ i.value = String(v) + b.dataset.sfx; }
   else if(converted && v > 0){
-    const u = {k:1e3, m:1e6, b:1e9}[b.dataset.sfx], x = Math.round(v / u * 100) / 100;
+    const x = Math.round(v / u * 100) / 100;
     if(Math.round(x * u) === v && x >= 0.01){ i.value = String(x).replace('.', ',') + b.dataset.sfx; i.dataset.conv = '1'; }  // only if nothing gets lost
   }
   else i.value = cur.replace(/[kmb]$/i, '') + b.dataset.sfx;
@@ -1586,7 +1590,7 @@ document.addEventListener('focusin', e => {
   const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
   const v = parseGp(i.value); if(!(v >= 1000 && i.value.trim() === fmt(v))) return;
   let all = false; try{ all = i.value.length > 0 && i.selectionStart === 0 && i.selectionEnd === i.value.length; }catch(_){}
-  i.value = String(v); i.dataset.conv = '1';     // a full amount shown as digits: k/m/b convert it (until you type)
+  i.value = String(v);     // k/m/b then append (51500 + k = 51500k); too big for that (17600000 + m) converts
   try{ if(all) i.select(); else i.setSelectionRange(i.value.length, i.value.length); }catch(_){}   // keep 'select all' (typing replaces it)
 });
 document.addEventListener('focusout', e => {
@@ -1651,15 +1655,27 @@ $('#padd_btn').onclick = () => {
   const t = $('#pt').value ? new Date($('#pt').value).getTime() : Date.now();
   addPosition(id, qty, buy, t, $('#pnote').value.trim());
   const d = $('#paddbox'); if(d && d.open){ d._auto = true; d.open = false; }   // fold the form so the new card is in view
-  ['#pq','#pqty','#pbuy','#pnote'].forEach(x=>$(x).value=''); $('#pt').value = dtLocal(Date.now());
+  ['#pq','#pqty','#pbuy','#pnote'].forEach(x=>$(x).value=''); setBuyHint(null); $('#pt').value = dtLocal(Date.now());
   document.querySelectorAll('#padd .gpv').forEach(x=>x.textContent='');
   if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
 };
 $('#pq').addEventListener('change', async () => {   // prefill the current insta-sell as buy price
   const id = resolveItem($('#pq').value);
   if(id && ID2ITEM[id]) $('#pq').value = ID2ITEM[id].name;
-  if(id && !$('#pbuy').value){ try{ const i = await API.item(id); if(i.latest && i.latest.low) $('#pbuy').placeholder = 'now ~'+fmt(i.latest.low); }catch(e){} }
+  setBuyHint(id);
 });
+$('#pq').addEventListener('input', () => { const id = resolveItem($('#pq').value); if(id && ID2ITEM[id] && ID2ITEM[id].name.toLowerCase() === $('#pq').value.trim().toLowerCase()) setBuyHint(id); else if(!id) setBuyHint(null); });
+let buyHintFor = null;
+async function setBuyHint(id){   // grey hint in the empty buy box: what this item trades at right now (latest trades both sides)
+  const el = $('#pbuy'), DEF = '14050k / 294,1m';
+  if(id === buyHintFor) return; buyHintFor = id; el.placeholder = DEF;
+  if(!id) return;
+  let l = LIVE && LIVE[String(id)];
+  try{ const i = await API.item(id); if(i.latest) l = i.latest; }catch(e){}
+  if(buyHintFor !== id || !l) return;   // another item was picked meanwhile
+  const lo = l.low, hi = l.high;
+  el.placeholder = lo && hi ? `now ${fmt(Math.min(lo,hi))} – ${fmt(Math.max(lo,hi))}` : 'now ~' + fmt(lo || hi);
+}
 $('#lbought').onclick = async () => {
   if(!currentItem) return;
   $('#pq').value = ID2ITEM[currentItem] ? ID2ITEM[currentItem].name : '';
