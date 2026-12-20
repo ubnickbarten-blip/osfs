@@ -328,7 +328,7 @@
   <section id="spikes">
     <div class="bar">
       <label>Search<input id="sq" placeholder="item name"></label>
-      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it)"><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="low">Buy low (dumps + lowballs)</option><option value="high">Sell high (spikes + highballs)</option><option value="dump">Dumps</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
+      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it)"><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
@@ -340,7 +340,7 @@
       <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
       <span class="count" id="scount"></span>
     </div>
-    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. Est/event = qty × profit/ea.</div>
+    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. <b>Exp/event</b> = the profit to expect per event: qty × profit/ea × what that kind really made in the replay test (dumps ~52%, lowballs ~33%; spikes only ~8%, so the default shows dumps only). "If it works" = qty × profit/ea.</div>
     <h3 class="sub">High volume <span class="m" id="shcount"></span></h3>
     <div class="wrap half"><table id="tspikesHi"></table></div>
     <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
@@ -2544,6 +2544,7 @@ const FDEF = {};
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
   if(saved.froi === '1.5'){ delete saved.froi; localStorage.setItem(FKEY, JSON.stringify(saved)); }   // old default hid expensive items
   // Dec 19: Flips defaults to replay-tested items; a remembered older-backtest choice switches once
+  if(!localStorage.getItem('osfsStypeV2')){ delete saved.stype; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsStypeV2', '1'); }   // Dec 20: dumps by default
   if(!localStorage.getItem('osfsFbtV2')){ if(saved.fbt === 'ev' || saved.fbt === 'strong') delete saved.fbt; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsFbtV2', '1'); }
   for(const sec of FSECS){
     const bar = document.querySelector(`#${sec} .bar`); if(!bar) continue;
