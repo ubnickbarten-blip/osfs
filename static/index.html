@@ -1549,8 +1549,8 @@ function applySfx(b){
   const i = b.closest('label').querySelector('input'); if(!i) return;
   // typed digits: k/m/b sets or replaces the unit (31,8 + k + m -> 31,8m)
   // after a conversion (or on a full number): k/m/b/gp converts the same amount (31,800,000 -> 31,8m -> 31800k)
-  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && fmt(v) === cur);
-  if(b.dataset.sfx === 'gp'){ if(v>0){ i.value = fmt(v); i.dataset.conv = '1'; } }
+  const cur = i.value.trim(), v = parseGp(cur), converted = i.dataset.conv === '1' || (v >= 1000 && (fmt(v) === cur || String(v) === cur));
+  if(b.dataset.sfx === 'gp'){ if(v>0){ i.value = String(v); i.dataset.conv = '1'; } }   // plain digits while editing (separators come back on leaving the box)
   else if(converted && v > 0){
     const u = {k:1e3, m:1e6, b:1e9}[b.dataset.sfx], x = Math.round(v / u * 100) / 100;
     if(Math.round(x * u) === v && x >= 0.01){ i.value = String(x).replace('.', ',') + b.dataset.sfx; i.dataset.conv = '1'; }  // only if nothing gets lost
@@ -1579,6 +1579,19 @@ document.addEventListener('input', e => {
   const v = parseGp(i.value);
   pv.textContent = i.value.trim() === '' ? '' : isNaN(v) ? '?' : '= ' + fmt(v);
   pv.style.color = isNaN(v) ? 'var(--bad)' : 'var(--mut)';
+});
+// thousands separators are only for display: a gp box shows plain digits while you edit it (12,345,678 -> 12345678)
+// and gets them back when you leave it. Amounts typed with a unit or a decimal comma (294,1m) are left as typed.
+document.addEventListener('focusin', e => {
+  const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
+  const v = parseGp(i.value); if(!(v >= 1000 && i.value.trim() === fmt(v))) return;
+  let all = false; try{ all = i.value.length > 0 && i.selectionStart === 0 && i.selectionEnd === i.value.length; }catch(_){}
+  i.value = String(v);
+  try{ if(all) i.select(); else i.setSelectionRange(i.value.length, i.value.length); }catch(_){}   // keep 'select all' (typing replaces it)
+});
+document.addEventListener('focusout', e => {
+  const i = e.target; if(!i.matches || !i.matches('input[data-gp]')) return;
+  const t = i.value.trim(); if(/^\d{4,}$/.test(t)) i.value = fmt(+t);
 });
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 const sold = p => (p.sales||[]).reduce((s,x)=>s+x.qty, 0);
