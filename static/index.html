@@ -1835,7 +1835,12 @@ async function analysePos(item){
                   // for an item that dipped today
   // after a fresh dump (day down > 1%) the 24h level still holds pre-dump prices: base the sells on the last 8 hours
   // (if lower), same as the scan (replay test: dumped-today items reached their sells 67/57/48% instead of 90/70/60%)
-  const rec8 = mids.slice(-8).filter(Boolean), lvlS = level && tr.d1 != null && tr.d1 < -1 && rec8.length >= 4 ? Math.min(level, median(rec8)) : level;
+  const rec8 = mids.slice(-8).filter(Boolean);
+  let recov = false, lvlS = level && tr.d1 != null && tr.d1 < -1 && rec8.length >= 4 ? Math.min(level, median(rec8)) : level;
+  // ... unless it is already recovering: the last 4 hours (+ the live mid) clearly (> 1%) above the 8h median, same as
+  // the scan (Masori body Dec 21: low back up 50.2m -> 51.3m after a ~5% dump, every sell option hidden behind Quick)
+  if(lvlS !== level){ const r4 = mids.slice(-4).filter(Boolean); if(l.low && l.high && l.low <= l.high*1.05) r4.push((l.low+l.high)/2);
+    if(r4.length >= 3 && median(r4) > median(rec8) * 1.01){ lvlS = Math.min(level, median(r4)); recov = true; } }
   const lv = t => lvlS ? lvlS * (1 + ds/100 * (t + 0.5)) : null;
   let day = level && p24.length >= 6 ? lv(1) * quant(p24, 0.30) : null, hold = level && p72.length >= 6 ? lv(2.5) * quant(p72, 0.40) : null;
   let fast = level && p24.length >= 6 ? lv(0.5) * quant(p24, 0.10) : null;   // reached within a day on ~90% of days (= Fast in Flips)
@@ -1860,7 +1865,7 @@ async function analysePos(item){
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
   const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
-  const out = {at:Date.now(), l, level, tr, why, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  const out = {at:Date.now(), l, level, recov, tr, why, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
   out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
@@ -1984,7 +1989,7 @@ function posCard(p, a){
     const instNet = l.low ? l.low - tax(l.low,p.item) - p.buy : null;
     body += `<div class="pl">Now: insta-buy <b>${fmt(l.high)}</b> <span class="m">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span> · insta-sell <b>${fmt(l.low)}</b> <span class="m">${l.lowTime?ago(Math.round((now-l.lowTime)/60)):''}</span> · break-even <b>${fmt(be)}</b>
       ${p.list ? ` · listed at <b>${fmt(p.list)}</b> ${l.high!=null ? (l.high >= p.list ? '<span class="g">(market reaches it)</span>' : `<span class="a">(${pctf((p.list/l.high-1)*100)} above insta-buy)</span>`) : ''}${(() => { const e = estSell(a, p.list, n||p.qty); return e ? ` · est. sold ${fmtWait(e.all)}` : ''; })()}` : ''}</div>`;
-    if(a.tr && a.tr.falling) body += `<div class="pl bad" title="3d ${a.tr.d3!=null?a.tr.d3.toFixed(1):'?'}%/day · 7d ${a.tr.d7!=null?a.tr.d7.toFixed(1):'?'}%/day · ${a.tr.downs??'?'} of the last 6 days down">⚠ Falling about ${Math.abs(a.tr.drift||a.tr.d7||0).toFixed(1)}% per day — every day you wait costs roughly that. Fast/Day/Hold are already lowered for it; Quick or Fast is the safer choice.</div>`;
+    if(a.tr && a.tr.falling) body += `<div class="pl bad" title="3d ${a.tr.d3!=null?a.tr.d3.toFixed(1):'?'}%/day · 7d ${a.tr.d7!=null?a.tr.d7.toFixed(1):'?'}%/day · ${a.tr.downs??'?'} of the last 6 days down">⚠ Falling about ${Math.abs(a.tr.drift||a.tr.d7||0).toFixed(1)}% per day — every day you wait costs roughly that.${a.recov ? ' <span class="g">Recovering the last few hours: Fast/Day/Hold follow the recent price, not the dump low.</span>' : ' Fast/Day/Hold are based on the recent (post-dump) price; Quick or Fast is the safer choice.'}</div>`;
     body += soldBar(soldEst(p, a)) + relistHtml(p, a);
     body += `<div class="opts">` +
       optBox(p,'quick','Quick (minutes – 1h)', a.quick, 'just under the current insta-buy') +

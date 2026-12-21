@@ -275,6 +275,12 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
         rec = [v for v in mids[-8:] if v]
         if len(rec) >= 4:
             lvl_s = min(level, med(rec))
+            # ... unless it is already recovering: the last 4 hours clearly (> 1%) above the 8h median. The 8h median
+            # then still holds the dump's lows and kept every sell under what buyers paid again (Masori body Dec 21:
+            # dumped ~5%, low back up 50.2m -> 51.3m in 6h, all sell options hidden behind Quick). Never above the 24h level.
+            r4 = [v for v in mids[-4:] if v]
+            if len(r4) >= 3 and med(r4) > med(rec) * 1.01:
+                lvl_s = min(level, med(r4))
     lb, ls = level * (1 + drift / 100 * (tb + 0.5)), lvl_s * (1 + ds / 100 * (ts + 0.5))   # level when it fills
     qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
     buy, sell = lb * qb, ls * qs
