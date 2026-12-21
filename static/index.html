@@ -184,8 +184,9 @@
     .sfx button{min-height:36px;font-size:15px} }
   .sfx{display:flex;gap:6px;margin-top:4px}
   .sfx button{flex:1;text-transform:none;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:4px 0;font-weight:700;cursor:pointer;min-width:34px}
-  .sfx button:active, .sfx button.hit{background:var(--acc);color:#111}
-  .sfx{touch-action:manipulation;-webkit-user-select:none;user-select:none} .gpv{display:block}
+  .sfx button.hit{background:var(--acc);color:#111}
+  @media (hover:hover){ .sfx button:active{background:var(--acc);color:#111} }
+  .sfx, .sfx button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent} .gpv{display:block}
   .strip{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 8px}
   .strip span{min-width:28px;text-align:center;padding:3px 2px;border-radius:3px;background:var(--panel2);font-size:11px;color:var(--txt)}
   #lrec .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1533,11 +1534,27 @@ document.addEventListener('keydown', e => {
 // k / m / b buttons under gp fields (the iPhone number pad has no letters)
 // Phones: act on the touch itself and cancel it, so the price box keeps focus, the keyboard stays open and nothing
 // jumps (on iPhone the tap otherwise blurs the box, the keyboard closes and the tap is lost). Mouse: click.
-let sfxTouchT = 0;
-document.addEventListener('touchstart', e => { if(e.target.closest && e.target.closest('[data-sfx]')) e.preventDefault(); }, {passive:false, capture:true});
-document.addEventListener('touchend', e => { const b = e.target.closest && e.target.closest('[data-sfx]'); if(!b) return;
-  e.preventDefault(); sfxTouchT = Date.now(); applySfx(b); }, {passive:false, capture:true});
-document.addEventListener('mousedown', e => { if(e.target.closest && e.target.closest('[data-sfx]')) e.preventDefault(); }, true);   // keep focus
+// Touch: the touch itself is NOT cancelled (so you can still scroll when your finger starts on a button);
+// a short tap without movement acts on touchend, and cancelling *that* stops iOS from blurring the box /
+// closing the keyboard / sending the click elsewhere. A drag or scroll does nothing.
+let sfxTouchT = 0, sfxTap = null;
+document.addEventListener('touchstart', e => {
+  const b = e.target.closest && e.target.closest('[data-sfx]');
+  sfxTap = b && e.touches.length === 1 ? {b, x:e.touches[0].clientX, y:e.touches[0].clientY, t:Date.now()} : null;
+}, {passive:true, capture:true});
+document.addEventListener('touchmove', e => {
+  if(!sfxTap) return; const p = e.touches[0];
+  if(Math.abs(p.clientX - sfxTap.x) > 10 || Math.abs(p.clientY - sfxTap.y) > 10) sfxTap = null;   // it's a scroll
+}, {passive:true, capture:true});
+document.addEventListener('touchcancel', () => { sfxTap = null; }, {passive:true, capture:true});
+document.addEventListener('touchend', e => {
+  const tap = sfxTap; sfxTap = null; if(!tap) return;
+  const b = e.target.closest && e.target.closest('[data-sfx]');
+  if(b !== tap.b || Date.now() - tap.t > 800) return;
+  if(e.cancelable) e.preventDefault();
+  sfxTouchT = Date.now(); applySfx(b);
+}, {passive:false, capture:true});
+document.addEventListener('mousedown', e => { if(e.target.closest && e.target.closest('[data-sfx]')) e.preventDefault(); }, true);   // mouse: keep focus in the box
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-sfx]'); if(!b) return;
   e.preventDefault(); e.stopPropagation();
@@ -1560,8 +1577,9 @@ function applySfx(b){
     if(Math.round(x * u) === v && x >= 0.01){ i.value = String(x).replace('.', ',') + b.dataset.sfx; i.dataset.conv = '1'; }  // only if nothing gets lost
   }
   else i.value = cur.replace(/[kmb]$/i, '') + b.dataset.sfx;
-  i.dispatchEvent(new Event('input', {bubbles:true})); i.focus({preventScroll:true});
-  try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){}
+  i.dispatchEvent(new Event('input', {bubbles:true}));
+  if(document.activeElement === i){ try{ i.setSelectionRange(i.value.length, i.value.length); }catch(_){} }
+  else if(i.value.trim() && !/[kmb]$/i.test(i.value.trim()) && /^\d{4,}$/.test(i.value.trim())) i.value = fmt(+i.value.trim());   // box not being edited: show it formatted
 }
 // reserve the preview line under every gp field up front (empty), so the form doesn't jump when the
 // "= 294,100,000" appears on the first keystroke; also for fields added later (position cards)
