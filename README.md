@@ -344,6 +344,13 @@ under its 7-day median, an extra sell option at that 7-day median (max +10%). Re
 reached +4% within 3 days 84% of the time (+6%: 73%) vs 66% (51%) for bounces already above their 7d median; the median
 itself within 3 days 85% (2-5% under) / 58% (> 5% under). A bounce on its own (no gap to the 7d median) showed no extra rise.
 
+**Swing (<= 5 days), Positions + the 'falling' note:** replay on 90 days of 6h data (373 items, `fetch_6h.py` ->
+`eval-6h` branch): items 'falling' over 3-7 days were on average ~1% higher 3-5 days later (up 56-62% of the time,
+vs ~0% for everything), also when their 30-day trend was down; so Positions no longer says "every day you wait costs
+x%". Swing = today's price x a quantile of the item's own 30-day "highest insta-buy within 5 days / mid" ratios,
+picked by where the price sits in its 30-day range (10-90% band): 0.55 below it, 0.45 lower half, 0.30 upper half,
+0.25 above it -> reached within 5 days 62 / 60 / 62 / 60% (one fixed quantile gave 74% low in the range vs 46% high).
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within
