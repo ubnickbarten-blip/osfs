@@ -339,6 +339,11 @@ level lags a move by ~half a day, so sells use level × r^0.75 when the last 6 h
 (Fast / Day / Hold) above the level and 66 / 55 / 51% below it, vs 81 / 71 / 61% at the level; now 85 / 76 / 62 and
 83 / 74 / 66. Every view that uses `targets()` (Flips, ladder, lowball, backtests) and Positions.
 
+**Highball (recovery), Positions:** when a held item bounced (6h median > 1% over the 24h level) but is still >= 2%
+under its 7-day median, an extra sell option at that 7-day median (max +10%). Replay (373 items, Dec 4-19): such bounces
+reached +4% within 3 days 84% of the time (+6%: 73%) vs 66% (51%) for bounces already above their 7d median; the median
+itself within 3 days 85% (2-5% under) / 58% (> 5% under). A bounce on its own (no gap to the 7d median) showed no extra rise.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

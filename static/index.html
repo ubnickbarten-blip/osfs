@@ -1866,7 +1866,18 @@ async function analysePos(item){
   // (at the SAME level the targets use, lvlS: with the 24h level a target above a recovered price looked like '> 3 days'
   // while its odds said 59% within 3 days - Zaryte vambraces Dec 22)
   const Hd = H.map((x,i) => ({hi: rel[i] && lvlS ? rel[i]*lvlS : null, hv: x.hv}));
-  const out = {at:Date.now(), l, level, recov, dumpd, tr, why, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  // Highball (recovery): bounced back up (6h > 24h level) but still under its 7-day median -> the price tends to keep
+  // recovering toward that median. Replay test (373 items, Dec 4-19, bounces > 1% above the 24h level): still >= 2%
+  // under the 7d median, insta-buys reached +4% within 3 days 84% of the time (+6%: 73%) vs 66% (51%) for bounces
+  // already above it; the 7d median itself was reached within 3 days 85% of the time (2-5% under) / 58% (> 5% under).
+  let hb = null, hbOdds = null;
+  const m7 = median(mids.slice(-168).filter(Boolean)), c6 = r6.length >= 4 ? median(r6) : null;
+  if(recov && m7 && c6 && c6 < m7 * 0.98){
+    const gap = Math.min(0.10, m7 / c6 - 1); hbOdds = gap > 0.053 ? 58 : 85;
+    const v = ruleSell(Math.round(c6 * (1 + gap))), top = Math.max(quick || 0, fast || 0, day || 0, hold || 0);
+    if(v > top * 1.005) hb = v;
+  }
+  const out = {at:Date.now(), l, level, recov, dumpd, tr, why, hb, hbOdds, m7, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
   out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
@@ -1997,6 +2008,7 @@ function posCard(p, a){
       optBox(p,'fast','Fast (within a day)', a.fast, a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '', (a.why||{}).fast, a) +
       optBox(p,'day','Day / overnight', a.day, a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak', (a.why||{}).day, a) +
       optBox(p,'hold','Hold 2–3 days', a.hold, a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak', (a.why||{}).hold, a) +
+      (a.hb ? optBox(p,'hb','Highball (recovery, ≤ 3 days)', a.hb, `bounced back but still under its 7-day median (${fmt(Math.round(a.m7))}); bounces like this got back there within 3 days ~${a.hbOdds}% of the time (replay test)`, null, a) : '') +
       customBox(p, a) + `</div>`;
     const extra = [];
     if(l.low) extra.push(`Instant exit (sell to buy offers): <b>${fmt(l.low)}</b> → <span class="${cls(instNet)}">${short(instNet*(n||p.qty))}</span>`);
