@@ -1856,13 +1856,16 @@ async function analysePos(item){
   // Day at/below Fast or Hold at/below Day = waiting doesn't pay (usually a falling item). Shown as such, not as a
   // copy of the other price (that made all four cards say the same number).
   const why = {};
-  if(quick != null){ for(const k of ['fast','day','hold']){ const v = k==='fast'?fast:k==='day'?day:hold; if(v != null && v <= quick) why[k] = 'quick'; } }
+  // ... by more than 0.5%: waiting a day or three for +0.2% (Zaryte vambraces Dec 22: Hold 87.68m vs Quick 87.51m) isn't an option
+  if(quick != null){ for(const k of ['fast','day','hold']){ const v = k==='fast'?fast:k==='day'?day:hold; if(v != null && v <= quick * 1.005) why[k] = 'quick'; } }
   if(!why.day && day != null && fast != null && !why.fast && day <= fast) why.day = 'wait';
   if(!why.hold && hold != null && day != null && !why.day && hold <= day) why.hold = 'wait';
   if(why.fast) fast = null; if(why.day) day = null; if(why.hold) hold = null;
   const r = x => x==null || !isFinite(x) ? null : ruleSell(Math.round(x));
   // detrended series for the sell-time estimate: what each hour's high would be at today's level
-  const Hd = H.map((x,i) => ({hi: rel[i] && level ? rel[i]*level : null, hv: x.hv}));
+  // (at the SAME level the targets use, lvlS: with the 24h level a target above a recovered price looked like '> 3 days'
+  // while its odds said 59% within 3 days - Zaryte vambraces Dec 22)
+  const Hd = H.map((x,i) => ({hi: rel[i] && lvlS ? rel[i]*lvlS : null, hv: x.hv}));
   const out = {at:Date.now(), l, level, recov, dumpd, tr, why, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
   out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
@@ -1920,7 +1923,7 @@ function relistHtml(p, a){
 }
 function optBox(p, key, title, price, sub, why, a){
   if(price==null){
-    const msg = why === 'quick' ? `buyers already pay more right now: use <b>Quick</b>${a && a.quick ? ' ('+fmt(a.quick)+')' : ''}`
+    const msg = why === 'quick' ? `buyers already pay about this (or more) right now: use <b>Quick</b>${a && a.quick ? ' ('+fmt(a.quick)+')' : ''}`
       : why === 'wait' ? `waiting longer doesn't get a better price${a && a.tr && a.tr.drift < 0 ? ` (falling ~${Math.abs(a.tr.drift).toFixed(1)}%/day)` : ''}: use the shorter option`
       : 'no data';
     return `<div class="optc dim"><div class="k">${title}</div><div class="v m">–</div><div class="m">${msg}</div></div>`;
