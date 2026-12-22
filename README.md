@@ -332,10 +332,12 @@ replay pick. The market-drop warning is site-wide (all tabs).
 Spikes & dumps and Recurring now show **Exp/event** / Est/week scaled by those real shares (dump 0.52, slow dip
 0.33, highball 0.17, spike 0.08) and sort by it; the raw number is "If it works".
 
-**Sells after a fresh dump:** sell targets don't follow a trend (no extrapolating either way), but when the day
-fell more than 1% they're based on the last 8 hours instead of the 24h level (which still holds the pre-dump
-prices). Replay: dumped-today items with a 3d/7d uptrend reached their sells only 67 / 57 / 48% of the time
-(promised 90 / 70 / 60); sustained downtrends were already on target. Scan and Positions both.
+**Sells follow the current price:** sell targets don't follow a trend (no extrapolating either way), but the 24h
+level lags a move by ~half a day, so sells use level × r^0.75 when the last 6 hours' median is > 1% above it
+(recovered / rising) and level × r^1.25 when it's > 1% below (dumped / sliding), r = 6h median / 24h level. Replay
+(373 items, Dec 4-19): the old rules (24h level + fresh-dump 8h / recovery 4h) were reached 94 / 88 / 72% of the time
+(Fast / Day / Hold) above the level and 66 / 55 / 51% below it, vs 81 / 71 / 61% at the level; now 85 / 76 / 62 and
+83 / 74 / 66. Every view that uses `targets()` (Flips, ladder, lowball, backtests) and Positions.
 
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->

@@ -251,6 +251,9 @@ def range_bound(mids):
     return True
 
 
+A_UP, A_DN = 0.75, 1.25     # see targets(): how far sells follow the price of the last 6h above / below the 24h level
+
+
 def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
     """Buy/sell for an offer that sits `length` hours and should fill in `reach` of the windows. Two estimates:
       relative: the dip/peak vs each window's own median (15 days), applied to today's level
@@ -265,22 +268,20 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
                              # lower them either: replay test Dec 11-17, items flagged falling reached their (lowered)
                              # targets 91-97% of the time, the right targets were +2.9% / +4.7% / +8.1% over the low
                              # (Fast / Day / Hold) while the projection had put them AT the low ('quick dump')
-    # Sell side after a fresh dump (the day fell > 1%): the 24h level still holds the pre-dump prices, so base the
-    # sells on the last 8 hours instead (if lower). Replay test Dec 11-17: items that dumped today while their 3d/7d
-    # trend was up reached their sells only 67 / 57 / 48% of the time (Fast / Day / Hold, promised 90 / 70 / 60),
-    # targets ~2% too high; a sustained downtrend was already on target.
+    # Sell side follows where the price is NOW: the 24h level lags a move by ~half a day. r = median of the last 6
+    # hourly mids / 24h level; sells use level x r^0.75 when r > 1.01 (recovered / rising) and level x r^1.25 when
+    # r < 0.99 (dumped / sliding). Replay test (373 items, Dec 4-19): with the old rules (24h level, fresh-dump 8h /
+    # recovery 4h) sells above the level were reached 94 / 88 / 72% (Fast / Day / Hold) vs 81 / 71 / 61% at the level:
+    # too low, money left on the table (Zaryte vambraces Dec 22 back at 84-87m, sells at 84.5m). Below the level only
+    # 66 / 55 / 51%: too high. Now above 85 / 76 / 62%, below 83 / 74 / 66%. Replaces the fresh-dump and recovery rules.
     lvl_s = level
-    d1_ = day_change(mids)
-    if d1_ is not None and d1_ < -1:
-        rec = [v for v in mids[-8:] if v]
-        if len(rec) >= 4:
-            lvl_s = min(level, med(rec))
-            # ... unless it is already recovering: the last 4 hours clearly (> 1%) above the 8h median. The 8h median
-            # then still holds the dump's lows and kept every sell under what buyers paid again (Masori body Dec 21:
-            # dumped ~5%, low back up 50.2m -> 51.3m in 6h, all sell options hidden behind Quick). Never above the 24h level.
-            r4 = [v for v in mids[-4:] if v]
-            if len(r4) >= 3 and med(r4) > med(rec) * 1.01:
-                lvl_s = min(level, med(r4))
+    r6 = [v for v in mids[-6:] if v]
+    if level and len(r6) >= 4:
+        rr = med(r6) / level
+        if rr > 1.01:
+            lvl_s = level * rr ** A_UP
+        elif rr < 0.99:
+            lvl_s = level * rr ** A_DN
     lb, ls = level * (1 + drift / 100 * (tb + 0.5)), lvl_s * (1 + ds / 100 * (ts + 0.5))   # level when it fills
     qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
     buy, sell = lb * qb, ls * qs
