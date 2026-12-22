@@ -1,0 +1,21 @@
+name: OSFS fetch 6h series
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - run: python fetch_6h.py eval_ids.json
+      - run: |
+          git config user.name "osfs-eval"; git config user.email "osfs-eval@users.noreply.github.com"
+          git checkout --orphan eval-6h
+          git rm -rq --cached . ; git add -f eval_6h.json.gz
+          git commit -qm "6h series $(date -u +%FT%TZ)"
+          git push -qf origin eval-6h
