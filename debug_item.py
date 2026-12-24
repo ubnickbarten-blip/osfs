@@ -35,7 +35,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
             continue
         buy = r["low"] * (1 - x["g"] / 100)
         v = min(x["qB"], x["qS"]) if x.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
-        q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
+        q = int(min(r.get("limit") or 1e9, x.get("q") or max(1, 0.5 * v)))
         if q < 1:
             continue
         P.append((x["lcb"] / 100 * buy * q, r, buy, q, v))
@@ -48,7 +48,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
             continue
         buy = r["low"] * (1 - x["g"] / 100)
         v = min(x["qB"], x["qS"]) if x.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
-        q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
+        q = int(min(r.get("limit") or 1e9, x.get("q") or max(1, 0.5 * v)))
         if q >= 1:
             Bq.append((x["mean"] / 100 * buy * q, r, buy, q, v, x))
     Bq.sort(key=lambda p: -p[0])

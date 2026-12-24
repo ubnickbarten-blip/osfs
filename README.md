@@ -371,6 +371,25 @@ fill 83% vs 82% predicted (was 62% vs 92%), sold 94% vs 97% (was 76% vs 97%), +0
 (was -0.26m, 73%). Safe: +0.20m per round (was +0.44m), worst round -0.7m (was -6.4m). Short history early in the test,
 so few picks per round; fewer items qualify (last hour: Balanced 49 instead of 119).
 
+### Max profit mode, no gp limit (Dec 24)
+
+After the volume fix the plan filled 8 slots with 75m of cheap items for ~0.5m in total. Tested on real 1h data (373 items,
+rounds started Dec 12-22, judged on units): loosening the stuck cap or allowing 48h to sell lost more; what earned was the most expensive
+items, because the 2% tax is capped at 5m (a 1.4b Twisted bow pays 0.36%), and the 400m budget per slot hid exactly those.
+- No gp limit by default in any view (Settings: max gp per slot, 0 = none; Best plan: Total gp empty = no limit).
+- The replay also picks the quantity (1, 25/50/75/100% of the full offer), on expected gp. From 250m always one unit: full
+  offers of those lost up to 350m in one round.
+- Mode **Max profit** (default, `replay.max`): stuck risk <= 40%. Balanced <= 30%. Safe unchanged.
+- **Min profit / slot** (250k): smaller offers go to Next best instead of filling slots.
+
+| exact scan code, 44 rounds | per round | in profit | worst | gp in use |
+|---|---|---|---|---|
+| Max profit | +9.0m | 73% | -19m | 3.5b |
+| Balanced | +5.3m | 61% | -18m | 1.4b |
+
+Nearly all of it came from three items (Twisted bow, Obligator, Scythe) in 11 days, so it is thin evidence: re-check with the plan
+log, which now has `max` too. Rules were chosen on the same period.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

@@ -92,7 +92,7 @@ def status(h, t0, p):
 def partial(lines, series):
     from collections import Counter
     print("\nPARTIAL (picks still playing out; top 8 per hour)")
-    for mode in ("balanced", "safe"):
+    for mode in ("max", "balanced", "safe"):
         st = []
         for L in lines:
             for p in L.get(mode, [])[:SLOTS]:
@@ -120,14 +120,14 @@ def partial(lines, series):
 
 def main(path):
     lines = [json.loads(l) for l in open(path) if l.strip()]
-    ids = {p["id"] for L in lines for m in ("balanced", "safe") for p in L.get(m, [])}
+    ids = {p["id"] for L in lines for m in ("max", "balanced", "safe") for p in L.get(m, [])}
     series = {}
     for i in ids:
         d = get(f"{W}timeseries?id={i}&timestep=1h")
         series[i] = (d or {}).get("data", [])
     rows = []
     for L in lines:
-        for mode in ("balanced", "safe"):
+        for mode in ("max", "balanced", "safe"):
             for rank, p in enumerate(L.get(mode, []), 1):
                 j = judge(series.get(p["id"], []), L["t"], p)
                 if j is None:
@@ -144,7 +144,7 @@ def main(path):
         w.writeheader()
         w.writerows(rows)
     print(f"logged hours {len(lines)}, judged picks {len(rows)}, from {time.strftime('%Y-%m-%d %H:%M', time.gmtime(min(r['t'] for r in rows)))} UTC")
-    for mode in ("balanced", "safe"):
+    for mode in ("max", "balanced", "safe"):
         R = [r for r in rows if r["mode"] == mode]
         if not R:
             continue

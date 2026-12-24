@@ -1,13 +1,13 @@
-"""Hourly log of the Best plan's top 10 (Balanced and Safe), so the predictions can be checked later against what
+"""Hourly log of the Best plan's top 10 (Max profit, Balanced and Safe), so the predictions can be checked later against what
 really happened (evaluate with eval_log.py).
 
 Reads <site>/data/scan.json and prints ONE json line: the scan time plus, per mode, the top 10 the site would show
 at that moment (same rules as the site's Best plan: replay setup, fill >= 60%, no rally chasing, not far above the
-60-day price, qty <= one buy limit / 400m per slot / half the units that trade at the bid in 12h / at the sell in 24h). The scan workflow appends the line to
+60-day price, qty <= one buy limit / half the units that trade at the bid in 12h / at the sell in 24h). The scan workflow appends the line to
 plan_log.jsonl on the plan-log branch."""
 import json, math, sys
 
-BUDGET, SHARE, MIN_FILL, TOP = 4e8, 50, 0.6, 30   # 30 per mode: the top 8 is what you see, the rest gives the checker a bigger, less cherry-picked sample
+SHARE, MIN_FILL, TOP = 50, 0.6, 30   # 30 per mode: the top 8 is what you see, the rest gives the checker a bigger, less cherry-picked sample
 
 
 def tax(p, iid):
@@ -18,7 +18,7 @@ def pick(results, mode):
     out = []
     for r in results:
         rp = r.get("replay") or {}
-        cell = (rp if rp.get("edge") else None) if mode == "safe" else rp.get("bal")
+        cell = (rp if rp.get("edge") else None) if mode == "safe" else (rp.get("max") or rp.get("bal")) if mode == "max" else rp.get("bal")
         if not cell or r["id"] == 13190 or not r.get("low") or cell["fill"] < MIN_FILL:
             continue
         risk = r.get("risk") or []
@@ -31,7 +31,7 @@ def pick(results, mode):
         sell = round(sell)
         net = sell - tax(sell, r["id"]) - buy
         v = min(cell["qB"], cell["qS"]) if cell.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
-        q = int(min(r.get("limit") or 8, BUDGET / buy, max(1, SHARE / 100 * v)))
+        q = int(min(r.get("limit") or 8, cell.get("q") or max(1, SHARE / 100 * v)))
         if q < 1 or net <= 0:
             continue
         score = (cell["lcb"] if mode == "safe" else cell["mean"]) / 100 * buy * q
@@ -49,7 +49,7 @@ def main(path):
     R = s["results"]
     d1s = sorted(r["d1"] for r in R if r.get("d1") is not None and min(r.get("volHigh24") or 0, r.get("volLow24") or 0) >= 50 and (r.get("low") or 0) >= 1e5)
     line = {"t": s["scanned_at"], "market_d1": d1s[len(d1s) // 2] if len(d1s) > 30 else None,
-            "balanced": pick(R, "balanced"), "safe": pick(R, "safe")}
+            "max": pick(R, "max"), "balanced": pick(R, "balanced"), "safe": pick(R, "safe")}
     print(json.dumps(line, separators=(",", ":")))
 
 

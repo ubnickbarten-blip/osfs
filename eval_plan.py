@@ -153,7 +153,7 @@ def replay_cand(r, lo):
     sell = round(sell)
     net = sell - tax(sell, r["id"]) - buy
     v = min(rp["qB"], rp["qS"]) if rp.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
-    oq = math.floor(min(r.get("limit") or 1e9, BUDGET / buy, max(1, SHARE / 100 * v)))
+    oq = math.floor(min(r.get("limit") or 1e9, rp.get("q") or max(1, SHARE / 100 * v)))
     return dict(mode="replay", buy=buy, sell=sell, net=net, now=rp["g"] == 0, p12=rp["fill"], btfill=rp["fill"],
                 btev=rp["mean"], base=rp["mean"] / 100 * buy, ev12=rp["lcb"] / 100 * buy, oq=max(1, oq))
 

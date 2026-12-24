@@ -1090,7 +1090,10 @@ def _safe(fn, *a):
         return None
 
 
-RP_SHARE, RP_BUDGET = 0.5, 4e8             # your share of the units traded at your price (site default), budget per slot
+RP_SHARE = 0.5                             # your share of the units traded at your price (site default)
+RP_PSTUCK_MAX = 0.40                       # Max profit mode: more stuck risk for more expected gp
+RP_BIG = 2.5e8                             # from here the 5m tax cap makes the tax less than 2%: one unit per offer
+RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
 def replay_grid(h, iid, limit=None):
@@ -1099,7 +1102,7 @@ def replay_grid(h, iid, limit=None):
     within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
     Volume (Dec 24): a price that was touched by one trade is not a full offer. qB / qS = the units that typically traded
     at/below the bid in those 12h and at/above the sell in those 24h; the offer (q) is at most RP_SHARE of the smaller
-    one, one buy limit and the budget. Fill and sold are the share OF THOSE UNITS that went through, not 'price touched'.
+    one and one buy limit (no gp budget). Fill and sold are the share OF THOSE UNITS that went through, not 'price touched'.
     Per (g, m): fill rate, sold rate, expected result per attempt and a safe one (pessimistic chance of getting stuck
     x a stuck loss tied to the item's normal 24h move). The plan only uses a cell whose safe result is above zero. Replay test (eval_plan.py) Dec 13-17: the old backtest picks lost ~0.2-0.6% per try
     (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
@@ -1145,57 +1148,63 @@ def replay_grid(h, iid, limit=None):
             us = (HQ[fi] * sh * np.where(HW[fi] / 1.004 >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
             qB = float(np.median(ub[ok]))
             qS = float(np.median(us[us > 0])) if (us > 0).any() else 0.0
-            q = max(1, math.floor(min(limit or 8, RP_BUDGET / float(np.median(Bk)), RP_SHARE * min(qB, qS))))
-            ff = np.minimum(1.0, RP_SHARE * ub[ok] / q)                                      # share of the offer that fills
-            sf = np.where(ff > 0, np.minimum(1.0, RP_SHARE * us / np.maximum(q * ff, 1e-9)), 0.0)   # of those: share that sells
+            # how many to offer: the full amount (one buy limit / your share of the volume) or a part of it; whatever earns
+            # most. From 250m (where the 2% tax hits its 5m cap) always ONE: full offers there lost up to 350m a round
+            full = max(1, math.floor(min(limit or 8, RP_SHARE * min(qB, qS))))
+            qs = {1} if float(np.median(Bk)) >= RP_BIG else {max(1, math.floor(full * k)) for k in RP_QK} | {1}
             tx = lambda p: np.minimum(5e6, np.floor(p * 0.02))
             win = (Sk - tx(Sk) - Bk) / Bk * 100
             em = end_mid[fi]
             em = np.where(np.isnan(em), Bk, em)
             stuck = (em - tx(em) - Bk) / Bk * 100
-            pnl = ff * (sf * win + (1 - sf) * stuck)
-            # Risk, Bayesian on EFFECTIVE tries (24 overlapping hourly starts ~ 1 independent day): 0 stuck in 10 days
-            # is not 'never stuck' (a wide permanent spread made thin items look certain: Chasm teleport scroll 3%
-            # 'safe' at +47% vs its 60-day price). Stuck loss = what was seen, pulled toward -(tax + normal 24h move).
-            nf, ns = float(ff.sum()), float((ff * (1 - sf)).sum())      # in full offers
-            if nf <= 0:
-                cells.append({"g": g, "m": m, "n": int(len(T)), "fill": 0.0, "sold": 0, "mean": 0.0, "lcb": 0.0, "stuck": None, "obs": 0.0})
-                continue
-            ne = nf / RP_ACF
-            p = (ns / RP_ACF + 1) / (ne + 2)
-            p_hi = min(1.0, p + 1.28 * math.sqrt(p * (1 - p) / (ne + 2)))
-            L_prior = -(2 + vol24)
-            L = float(((stuck * ff * (1 - sf)).sum() + RP_ACF * L_prior) / (ns + RP_ACF))
-            wsold = ff * sf
-            Wv = float((win * wsold).sum() / wsold.sum()) if wsold.sum() > 0 else float(win.mean())
-            fr = float(ff.sum() / len(T))
-            exp_ = fr * ((1 - p) * Wv + p * L)
-            safe = fr * ((1 - p_hi) * Wv + p_hi * L)
-            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(fr, 3), "sold": round(1 - ns / nf, 3),
-                    "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.sum() / len(T)), 3),
-                    "q": int(q), "qB": round(qB, 1), "qS": round(qS, 1),
-                    "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
-            cells.append(cell)
+            for q in sorted(qs):
+                ff = np.minimum(1.0, RP_SHARE * ub[ok] / q)                                      # share of the offer that fills
+                sf = np.where(ff > 0, np.minimum(1.0, RP_SHARE * us / np.maximum(q * ff, 1e-9)), 0.0)   # of those: share that sells
+                pnl = ff * (sf * win + (1 - sf) * stuck)
+                # Risk, Bayesian on EFFECTIVE tries (24 overlapping hourly starts ~ 1 independent day): 0 stuck in 10 days
+                # is not 'never stuck' (a wide permanent spread made thin items look certain: Chasm teleport scroll 3%
+                # 'safe' at +47% vs its 60-day price). Stuck loss = what was seen, pulled toward -(tax + normal 24h move).
+                nf, ns = float(ff.sum()), float((ff * (1 - sf)).sum())      # in full offers
+                if nf <= 0:
+                    cells.append({"g": g, "m": m, "n": int(len(T)), "fill": 0.0, "sold": 0, "mean": 0.0, "lcb": 0.0, "stuck": None, "obs": 0.0})
+                    continue
+                ne = nf / RP_ACF
+                p = (ns / RP_ACF + 1) / (ne + 2)
+                p_hi = min(1.0, p + 1.28 * math.sqrt(p * (1 - p) / (ne + 2)))
+                L_prior = -(2 + vol24)
+                L = float(((stuck * ff * (1 - sf)).sum() + RP_ACF * L_prior) / (ns + RP_ACF))
+                wsold = ff * sf
+                Wv = float((win * wsold).sum() / wsold.sum()) if wsold.sum() > 0 else float(win.mean())
+                fr = float(ff.sum() / len(T))
+                exp_ = fr * ((1 - p) * Wv + p * L)
+                safe = fr * ((1 - p_hi) * Wv + p_hi * L)
+                cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(fr, 3), "sold": round(1 - ns / nf, 3),
+                        "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.sum() / len(T)), 3),
+                        "q": int(q), "qB": round(qB, 1), "qS": round(qS, 1),
+                        "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
+                cells.append(cell)
     # Balanced: the setup with the best EXPECTED result among those with stuck risk <= 30% and fill >= 60%.
     # Was <= 50% (replay Dec 11-17: +7.7m per round of 8). The live log (Dec 19-23, 88 hourly plans, judged 36h later)
     # said otherwise: Balanced predicted +7.9m per round, really -5.5m (sold within 24h 57% vs 82% predicted); its picks
     # with stuck risk 0.4-0.5 lost ~0.5m each. Only picks <= 0.3: +1.9m per round, 93% of rounds in profit, worst -3.6m.
-    bal = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK and c["fill"] >= 0.6 and c["mean"] > 0]
     # by expected gp for one offer (result x units), not by % alone: a big margin that only a few units reach loses
     gp = lambda c, k: c[k] * (1 - c["g"] / 100) * c.get("q", 1)
-    bal = dict(max(bal, key=lambda c: gp(c, "mean"))) if bal else None
+    def top(cap):
+        ok_ = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= cap and c["fill"] >= 0.6 and c["mean"] > 0]
+        return dict(max(ok_, key=lambda c: gp(c, "mean"))) if ok_ else None
+    bal, mx = top(RP_PSTUCK), top(RP_PSTUCK_MAX)     # Max profit: replay Dec 12-22, see README
     capped = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK]   # Safe too (log: <= 0.3 in profit 86% of rounds)
     pos = [c for c in capped if c["lcb"] > 0]
     best = max(pos, key=lambda c: gp(c, "lcb")) if pos else max(capped or cells, key=lambda c: c["lcb"])
     if best["lcb"] > 0:
         best["edge"] = True
-        best["bal"] = bal
+        best["bal"], best["max"] = bal, mx
         return best
     # no cell clears the bar: report the best one that fills at least a fifth of the time, marked as no edge
     alt = [c for c in cells if c["fill"] >= 0.2]
     best = dict(max(alt, key=lambda c: c["mean"]) if alt else best)
     best["edge"] = False
-    best["bal"] = bal
+    best["bal"], best["max"] = bal, mx
     return best
 
 
