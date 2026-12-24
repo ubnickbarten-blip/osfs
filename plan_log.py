@@ -3,7 +3,7 @@ really happened (evaluate with eval_log.py).
 
 Reads <site>/data/scan.json and prints ONE json line: the scan time plus, per mode, the top 10 the site would show
 at that moment (same rules as the site's Best plan: replay setup, fill >= 60%, no rally chasing, not far above the
-60-day price, qty <= one buy limit / 400m per slot / half the daily volume). The scan workflow appends the line to
+60-day price, qty <= one buy limit / 400m per slot / half the units that trade at the bid in 12h / at the sell in 24h). The scan workflow appends the line to
 plan_log.jsonl on the plan-log branch."""
 import json, math, sys
 
@@ -30,14 +30,14 @@ def pick(results, mode):
             sell = buy * (1 + cell["m"] / 100) + 5e6
         sell = round(sell)
         net = sell - tax(sell, r["id"]) - buy
-        v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+        v = min(cell["qB"], cell["qS"]) if cell.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
         q = int(min(r.get("limit") or 8, BUDGET / buy, max(1, SHARE / 100 * v)))
         if q < 1 or net <= 0:
             continue
         score = (cell["lcb"] if mode == "safe" else cell["mean"]) / 100 * buy * q
         out.append({"id": r["id"], "name": r["name"], "low": r["low"], "high": r.get("high"), "buy": buy, "sell": sell,
                     "q": q, "net": net, "g": cell["g"], "m": cell["m"], "fill": cell["fill"], "sold": cell["sold"],
-                    "pstuck": cell.get("pstuck"), "exp": cell["mean"], "safe": cell["lcb"], "score": round(score),
+                    "pstuck": cell.get("pstuck"), "qB": cell.get("qB"), "qS": cell.get("qS"), "exp": cell["mean"], "safe": cell["lcb"], "score": round(score),
                     "d1": r.get("d1"), "d18": r.get("d18"), "vs60": r.get("vs60"), "falling": bool(r.get("falling")),
                     "limitGuess": bool(r.get("limitGuess"))})
     out.sort(key=lambda x: -x["score"])

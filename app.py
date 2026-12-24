@@ -730,7 +730,7 @@ def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
     n = len(h)
     kL, kH = (M["kL"], M["kH"]) if M else (1.0, 1.0)
     res = {r: [] for r in LOWBALL_REACH}
-    units = {r: [] for r in LOWBALL_REACH}
+    units, units_s = {r: [] for r in LOWBALL_REACH}, {r: [] for r in LOWBALL_REACH}   # bought at the bid / sold at the target
     for t0 in range(hist, n - LOWBALL_HOURS - sell_wait + 1, every):
         lv = [v for v in mids[t0 - 24:t0] if v]
         ref = next((h[i]["avgLowPrice"] for i in range(t0 - 1, t0 - 4, -1) if h[i].get("avgLowPrice")), None)
@@ -751,6 +751,7 @@ def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
             units[r].append(sum(h[i].get("lowPriceVolume") or 0 for i in hits))
             hs = next((i for i in range(hb + 1, min(n, hb + 1 + sell_wait)) if hit_high(h[i], S, kH)), None)
             if hs is not None:
+                units_s[r].append(sum(h[i].get("highPriceVolume") or 0 for i in range(hs, min(n, hb + 1 + sell_wait)) if hit_high(h[i], S, kH)))
                 res[r].append(("win", (S - ge_tax(S, item_id) - B) / B, hs - t0))
             else:
                 end = min(n - 1, hb + sell_wait)
@@ -765,7 +766,8 @@ def lowball_backtest(h, mids, item_id, M=None, hist=120, every=6, sell_wait=48):
         out[r] = {"n": len(o), "fill": sum(x[0] != "nofill" for x in o), "win": len(wins),
                   "stuck": sum(x[0] == "stuck" for x in o), "ev": round(statistics.fmean(pnl) * 100, 2),
                   "worst": round(min(pnl) * 100, 2), "hrs": round(med([x[2] for x in wins])) if wins else None,
-                  "units": round(med(units[r]), 1) if units[r] else 0}
+                  "units": round(med(units[r]), 1) if units[r] else 0,
+                  "unitsS": round(med(units_s[r]), 1) if units_s[r] else 0}
     return out
 
 
@@ -1088,10 +1090,16 @@ def _safe(fn, *a):
         return None
 
 
-def replay_grid(h, iid):
+RP_SHARE, RP_BUDGET = 0.5, 4e8             # your share of the units traded at your price (site default), budget per slot
+
+
+def replay_grid(h, iid, limit=None):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
     within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
+    Volume (Dec 24): a price that was touched by one trade is not a full offer. qB / qS = the units that typically traded
+    at/below the bid in those 12h and at/above the sell in those 24h; the offer (q) is at most RP_SHARE of the smaller
+    one, one buy limit and the budget. Fill and sold are the share OF THOSE UNITS that went through, not 'price touched'.
     Per (g, m): fill rate, sold rate, expected result per attempt and a safe one (pessimistic chance of getting stuck
     x a stuck loss tied to the item's normal 24h move). The plan only uses a cell whose safe result is above zero. Replay test (eval_plan.py) Dec 13-17: the old backtest picks lost ~0.2-0.6% per try
     (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
@@ -1109,6 +1117,11 @@ def replay_grid(h, iid):
         return None
     LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * 0.996          # starts x 12
     HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * 1.004   # all hours x 24
+    # units per hour; an hour whose average only came within 0.4% of the price counts half (part of it traded there)
+    lv = np.array([x.get("lowPriceVolume") or 0 for x in h], float)
+    hv = np.array([x.get("highPriceVolume") or 0 for x in h], float)
+    LQ = np.stack([lv[T + k] for k in range(1, RP_BUY_H + 1)], 1)
+    HQ = np.stack([hv[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1)
     end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H, n - 1)]
     # the item's normal 24h move: what a stuck sell typically costs on top of the tax when it hasn't happened yet
     r24 = mid[T + RP_SELL_H] / mid[T] - 1
@@ -1120,38 +1133,47 @@ def replay_grid(h, iid):
         hit = LW <= B[:, None]
         ok = hit.any(1)
         f = T + 1 + hit.argmax(1)
+        ub = (LQ * hit * np.where(LW / 0.996 <= B[:, None], 1.0, 0.5)).sum(1)     # units traded at/below the bid
         for m in RP_M:
             S = B * (1 + m / 100) / 0.98
             S = np.where(S * 0.02 > 5e6, B * (1 + m / 100) + 5e6, S)
-            pnl = np.zeros(len(T))
-            sold = np.zeros(len(T), bool)
-            fi = f[ok]
-            sh = HW[fi] >= S[ok][:, None]
-            sold[ok] = sh.any(1)
+            if not ok.any():
+                cells.append({"g": g, "m": m, "n": int(len(T)), "fill": 0.0, "sold": 0, "mean": 0.0, "lcb": 0.0, "stuck": None, "obs": 0.0})
+                continue
+            fi, Bk, Sk = f[ok], B[ok], S[ok]
+            sh = HW[fi] >= Sk[:, None]
+            us = (HQ[fi] * sh * np.where(HW[fi] / 1.004 >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
+            qB = float(np.median(ub[ok]))
+            qS = float(np.median(us[us > 0])) if (us > 0).any() else 0.0
+            q = max(1, math.floor(min(limit or 8, RP_BUDGET / float(np.median(Bk)), RP_SHARE * min(qB, qS))))
+            ff = np.minimum(1.0, RP_SHARE * ub[ok] / q)                                      # share of the offer that fills
+            sf = np.where(ff > 0, np.minimum(1.0, RP_SHARE * us / np.maximum(q * ff, 1e-9)), 0.0)   # of those: share that sells
             tx = lambda p: np.minimum(5e6, np.floor(p * 0.02))
-            win = (S - tx(S) - B) / B * 100
-            em = end_mid[f]
-            em = np.where(np.isnan(em), B, em)
-            stuck = (em - tx(em) - B) / B * 100
-            pnl[ok] = np.where(sold[ok], win[ok], stuck[ok])
+            win = (Sk - tx(Sk) - Bk) / Bk * 100
+            em = end_mid[fi]
+            em = np.where(np.isnan(em), Bk, em)
+            stuck = (em - tx(em) - Bk) / Bk * 100
+            pnl = ff * (sf * win + (1 - sf) * stuck)
             # Risk, Bayesian on EFFECTIVE tries (24 overlapping hourly starts ~ 1 independent day): 0 stuck in 10 days
             # is not 'never stuck' (a wide permanent spread made thin items look certain: Chasm teleport scroll 3%
             # 'safe' at +47% vs its 60-day price). Stuck loss = what was seen, pulled toward -(tax + normal 24h move).
-            nf, ns = ok.sum(), (ok & ~sold).sum()
-            if nf == 0:
+            nf, ns = float(ff.sum()), float((ff * (1 - sf)).sum())      # in full offers
+            if nf <= 0:
                 cells.append({"g": g, "m": m, "n": int(len(T)), "fill": 0.0, "sold": 0, "mean": 0.0, "lcb": 0.0, "stuck": None, "obs": 0.0})
                 continue
             ne = nf / RP_ACF
             p = (ns / RP_ACF + 1) / (ne + 2)
             p_hi = min(1.0, p + 1.28 * math.sqrt(p * (1 - p) / (ne + 2)))
             L_prior = -(2 + vol24)
-            L = float((stuck[ok & ~sold].sum() + RP_ACF * L_prior) / (ns + RP_ACF))
-            Wv = float(win[ok & sold].mean()) if (ok & sold).any() else float(win[ok].mean())
-            fr = float(ok.mean())
+            L = float(((stuck * ff * (1 - sf)).sum() + RP_ACF * L_prior) / (ns + RP_ACF))
+            wsold = ff * sf
+            Wv = float((win * wsold).sum() / wsold.sum()) if wsold.sum() > 0 else float(win.mean())
+            fr = float(ff.sum() / len(T))
             exp_ = fr * ((1 - p) * Wv + p * L)
             safe = fr * ((1 - p_hi) * Wv + p_hi * L)
-            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(fr, 3), "sold": round(float(sold[ok].mean()), 3),
-                    "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.mean()), 3),
+            cell = {"g": g, "m": m, "n": int(len(T)), "fill": round(fr, 3), "sold": round(1 - ns / nf, 3),
+                    "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.sum() / len(T)), 3),
+                    "q": int(q), "qB": round(qB, 1), "qS": round(qS, 1),
                     "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
             cells.append(cell)
     # Balanced: the setup with the best EXPECTED result among those with stuck risk <= 30% and fill >= 60%.
@@ -1159,9 +1181,12 @@ def replay_grid(h, iid):
     # said otherwise: Balanced predicted +7.9m per round, really -5.5m (sold within 24h 57% vs 82% predicted); its picks
     # with stuck risk 0.4-0.5 lost ~0.5m each. Only picks <= 0.3: +1.9m per round, 93% of rounds in profit, worst -3.6m.
     bal = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK and c["fill"] >= 0.6 and c["mean"] > 0]
-    bal = dict(max(bal, key=lambda c: c["mean"])) if bal else None
+    # by expected gp for one offer (result x units), not by % alone: a big margin that only a few units reach loses
+    gp = lambda c, k: c[k] * (1 - c["g"] / 100) * c.get("q", 1)
+    bal = dict(max(bal, key=lambda c: gp(c, "mean"))) if bal else None
     capped = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK]   # Safe too (log: <= 0.3 in profit 86% of rounds)
-    best = max(capped or cells, key=lambda c: c["lcb"])
+    pos = [c for c in capped if c["lcb"] > 0]
+    best = max(pos, key=lambda c: gp(c, "lcb")) if pos else max(capped or cells, key=lambda c: c["lcb"])
     if best["lcb"] > 0:
         best["edge"] = True
         best["bal"] = bal
@@ -1264,7 +1289,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
-        "replay": _safe(replay_grid, h, iid),
+        "replay": _safe(replay_grid, h, iid, meta.get("limit") or 8),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,

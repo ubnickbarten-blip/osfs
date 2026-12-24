@@ -34,7 +34,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
         if (r.get("d1") or 0) > 2 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])) or (r.get("vs60") or 0) > 25:
             continue
         buy = r["low"] * (1 - x["g"] / 100)
-        v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+        v = min(x["qB"], x["qS"]) if x.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
         q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
         if q < 1:
             continue
@@ -47,7 +47,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
         if not x or (r.get("d1") or 0) > 2 or (r.get("vs60") or 0) > 25 or ("rally" in (r.get("risk") or []) and "falling" in (r.get("risk") or [])):
             continue
         buy = r["low"] * (1 - x["g"] / 100)
-        v = min(r.get("volHigh24") or 0, r.get("volLow24") or 0)
+        v = min(x["qB"], x["qS"]) if x.get("qB") is not None else min(r.get("volHigh24") or 0, r.get("volLow24") or 0) / 2
         q = int(min(r.get("limit") or 1e9, 4e8 / buy, max(1, 0.5 * v)))
         if q >= 1:
             Bq.append((x["mean"] / 100 * buy * q, r, buy, q, v, x))

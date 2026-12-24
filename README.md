@@ -224,7 +224,8 @@ overnight overshoot. Per item, three depths:
 - **Sell** = the usual daily peak 1½ days out, lowered for an ongoing slide (the rebound to normal).
 - **Fill chance / result**: walk-forward backtest every 6h without hindsight. No fill = 0; filled but not sold
   within 48h = relisted at the market (mid).
-- **Qty** = your share × the units that traded at/below the bid on nights it filled, max 3 buy-limit windows and
+- **Qty** = your share × the units that traded at/below the bid on nights it filled (or at/above the sell in the 48h
+  after, if less), max 3 buy-limit windows and
   your budget. **Exp/night** = qty × average result per attempt (capped at today's margin × completion rate).
 Filters: depth, trend (sliding / falling / not falling), backtest, min/max fill chance (low max = buys rarely).
 
@@ -357,6 +358,18 @@ predicted, picks with stuck risk 0.4-0.5 lost ~0.5m each (Masori body -30m sever
 made 1.7m (73% of rounds in profit). Picks with stuck risk <= 0.3: Balanced +1.9m per round, 93% in profit, worst
 -3.6m; Safe 86% in profit. So both modes now only use setups with stuck risk <= 30% (`RP_PSTUCK`). The down market of
 Dec 19-20 (-1.6%/h at times) weighs on these numbers; re-check after more days.
+
+**Volume (Dec 24):** the replay counted a bid as filled as soon as the price was touched, and the quantity was half of a
+FULL day's volume, so thin items showed a whole buy limit (Berserker necklace, Dragon sq shield: 70 of 70). Now each setup
+also stores the units that typically trade at/below the bid within 12h (`qB`) and at/above the sell within 24h (`qS`).
+Qty = your volume share x the smaller one (max one buy limit and the budget), and Fill / Sold / stuck risk / expected are
+the share of those UNITS that went through. The best setup is picked on expected gp per offer, not on % alone. Best plan
+shows the volume under the quantity. Same rule in Flips (replay, and Fast uses 12h of buy volume), the item page, the
+plan log and its checker; Lowball quantities are also capped by what trades at the sell. Out-of-sample test on the
+saved series (373 items, Dec 4-19, top 8, judged on units): Balanced real
+fill 83% vs 82% predicted (was 62% vs 92%), sold 94% vs 97% (was 76% vs 97%), +0.13m per round, 90% of rounds in profit
+(was -0.26m, 73%). Safe: +0.20m per round (was +0.44m), worst round -0.7m (was -6.4m). Short history early in the test,
+so few picks per round; fewer items qualify (last hour: Balanced 49 instead of 119).
 
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->

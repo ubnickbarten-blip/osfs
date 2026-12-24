@@ -990,7 +990,9 @@ function bidVsLow(r, raw, tb){
 // Fills/day already counts every 4h limit window; 30 fills/day on a limit of 8 is still 8 per offer, 5 is 5.
 function offerOf(r, c){
   if(!c || c.net == null || !c.buy) return {oq:null, opd:null, oxp:null};
-  const days = c.mode === 'wide' ? 2.5 : 1, mkt = (c.fills || 0) * days;
+  // Fast: the buy gets 12h, so only half a day of the volume at the bid counts (the sell still gets a full day)
+  const days = c.mode === 'wide' ? 2.5 : 1;
+  const mkt = c.mode === 'fast' && c.vB != null ? Math.min(c.fills || 0, S.share / 100 * Math.min(c.vB / 2, c.vS)) : (c.fills || 0) * days;
   const oq = Math.max(0, Math.floor(Math.min(r.limit || 8, mkt >= 0.5 ? Math.max(1, mkt) : 0, S.budget / c.buy)));
   return {oq, opd: oq * c.net, oxp: c.evGp != null ? oq * c.evGp : null};
 }
@@ -1041,7 +1043,7 @@ function flipCalc(r, m){
   const bt = m.bt || null, pNow = fillNow(r, buy, H), ff = fillFactor(pNow, bt);
   const evGp = bt ? Math.min(bt.ev / 100 * buy, bt.n ? net * bt.win / bt.n : Infinity) * ff : null;   // x chance it fills from here
   const buyCap = qtyOf(Math.min(lim, S.share/100*m.vB, S.budget/buy));   // what you'd BUY per day if you list more
-  return {buy, sell, net, roi: net/buy*100, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp, pNow, ff,
+  return {buy, sell, net, roi: net/buy*100, vB: m.vB, vS: m.vS, fills, buyCap, pd: fills*net, cap: fills*buy, now, peak, bt, evGp, pNow, ff,
           xpd: evGp != null ? fills * evGp : null, btWinPct: bt && bt.fill ? bt.win / bt.fill * 100 : null,
           gap: lo ? Math.max(0, (lo-rawBuy)/rawBuy*100) : null};
 }
@@ -1179,7 +1181,9 @@ function replayCand(r, mode){
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
   sell = ruleSell(Math.round(sell));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
-  const v = Math.min(r.volHigh24 || 0, r.volLow24 || 0);
+  // volume: units that typically trade at/below this bid within 12h and at/above this sell within 24h (scan older than
+  // Dec 24: at most half a day of volume). Your share of the smaller one is what an offer can really turn over.
+  const v = rp.qB != null ? Math.min(rp.qB, rp.qS) : Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 2;
   const q = Math.floor(Math.min(r.limit || 8, S.budget / buy, Math.max(1, S.share / 100 * v))); if(q < 1) return null;
   return {pst: rp.pstuck, src: rp.g ? `Bid −${rp.g}% · sell +${rp.m}%` : `Bid at low · sell +${rp.m}%`, buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: rp.lcb / 100 * buy * q, typ: rp.mean / 100 * buy * q, ifAll: q * net, fill: rp.fill * 100, sold: rp.sold * 100, rp, now: rp.g === 0};
@@ -1262,10 +1266,10 @@ function renderPlan(){
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="at the current low: fills soon">at low</span>':''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
-    {k:'q',h:'Qty',t:'one offer: at most one buy limit and your budget per slot',f:r=>`${fmt(r.q)} <span class="m">/ ${r.limit==null?'?':r.limit}</span>`},
+    {k:'q',h:'Qty',t:'how many to offer / the buy limit: your volume share (Settings) of what typically trades at these prices, at most one buy limit and your budget per slot. vol = units that trade at/below the bid in 12h → at/above the sell in 24h.',f:r=>`${fmt(r.q)} <span class="m">/ ${r.limit==null?'?':fmt(r.limit)}</span>${r.rp && r.rp.qB != null ? `<br><span class="m" style="font-size:11px" title="units that typically trade at/below this bid within 12h → at/above this sell within 24h (all players together)">vol ${short(r.rp.qB)} → ${short(r.rp.qS)}</span>` : ''}`},
     {k:'capital',h:'Capital',f:r=>short(r.capital)},
-    {k:'fill',h:'Fill ≤12h',t:'replay: how often this bid filled within 12 hours over the last 5 days (hourly starts)',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
-    {k:'sold',h:'Sold ≤24h',t:'replay: of the bids that filled, how often the sell filled within the next 24 hours (the rest counted at the mid price after 24h)',f:r=>r.sold==null?'–':`<span class="${r.sold<60?'b':r.sold<80?'a':''}">${Math.round(r.sold)}%</span>`},
+    {k:'fill',h:'Fill ≤12h',t:'replay: how much of this quantity filled within 12 hours on average over the last 10 days (hourly starts, your share of the units that traded at the bid)',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
+    {k:'sold',h:'Sold ≤24h',t:'replay: of the units bought, how many sold within the next 24 hours, by the volume traded at the sell price (the rest counted at the mid price after 24h)',f:r=>r.sold==null?'–':`<span class="${r.sold<60?'b':r.sold<80?'a':''}">${Math.round(r.sold)}%</span>`},
     {k:'pst',h:'Stuck risk',t:'pessimistic chance the sell does NOT fill within 24h after the buy, and what that typically costs (seen stuck results pulled toward the 2% tax + this item\'s normal 24h move). Ten days of hourly starts count as only ~10 independent tries, so a clean record still leaves real risk.',f:r=>r.rp&&r.rp.pstuck!=null?`<span class="${r.rp.pstuck>0.5?'b':r.rp.pstuck>0.3?'a':''}">${Math.round(r.rp.pstuck*100)}%</span> <span class="m">→ ${r.rp.stuck}%</span>`:'–'},
     {k:'rpm',h:'Exp result',t:'expected result per attempt: fill chance × (sold chance × margin + stuck chance × stuck loss)',f:r=>r.rp?`<span class="${cls(r.rp.mean)}">${r.rp.mean>0?'+':''}${r.rp.mean}%</span>`:'<span class="m">–</span>'},
     {k:'exp',h:'Exp (safe)',t:'qty × the safe result per attempt: the same with the pessimistic stuck chance. Only items where this stays above zero qualify; ranking uses it.',f:r=>r.exp==null?'<span class="m">–</span>':`<b class="${cls(r.exp)}">${short(r.exp)}</b>`},
@@ -1376,7 +1380,7 @@ function lowballOpts(r, minp = 0){
       if(RECENT.min[r.id] != null && buy >= RECENT.min[r.id]) return null;   // traded at/below the bid since the scan
       const b = o.bt, fillPct = b && b.n ? b.fill / b.n * 100 : null;
       const lim = (r.limit || 8) * 3;                      // ~12h = up to 3 buy-limit windows
-      const qty = qtyOf(Math.min(lim, S.share/100 * (b && b.units || 0), S.budget / buy));
+      const qty = qtyOf(Math.min(lim, S.share/100 * (b ? Math.min(b.units || 0, b.unitsS ?? Infinity) : 0), S.budget / buy));
       const ev = b ? Math.min(b.ev / 100 * buy, b.n ? net * b.win / b.n : Infinity) : null;
       return {depth:o.reach, buy, sell, net, roi: net/buy*100, below: lo ? (lo - buy) / lo * 100 : o.below,
               lowThere: false, fillPct, bt: b, qty, cap: qty*buy, evGp: ev, xpn: ev != null ? qty * ev : null, slide};
@@ -1416,7 +1420,7 @@ function renderLowball(){
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {opt:1,k:'roi',h:'ROI',f:r=>pctf(r.roi)},
-    {k:'qty',h:'Qty',t:'how many to bid: your share × the units that traded at/below the bid on nights it filled, max 3 buy-limit windows and your budget',f:r=>fmt(r.qty)},
+    {k:'qty',h:'Qty',t:'how many to bid: your share × the units that traded at/below the bid on nights it filled, or at/above the sell within 48h after it if that is less; max 3 buy-limit windows and your budget',f:r=>fmt(r.qty)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'xpn',h:'Exp/night',t:'qty × average result per attempt in the backtest (nights without a fill count as 0)',f:r=>r.xpn==null?'–':`<b class="${cls(r.xpn)}">${short(r.xpn)}</b>`},
     {k:'btWin',h:'Backtest',wide:1,tf:r=>{const b=r.bt; return b?`<span title="filled ${b.fill}/${b.n} nights · sold ${b.win}/${b.fill} · avg ${b.ev}% · worst ${b.worst}%">${b.win}/${b.fill} sold<br><span class="${cls(b.ev)}">${b.ev>0?'+':''}${b.ev}%</span></span>`:'<span class="m">untested</span>';},
