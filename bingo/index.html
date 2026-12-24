@@ -252,7 +252,6 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
     <button id="radioHide" aria-label="Paneel verbergen, radio speelt door">✕</button>
   </div>
 </section>
-<audio id="radioAud" preload="none"></audio>
 
 <button id="reveal" hidden aria-label="Sluiten"></button>
 <div id="live" class="sr" aria-live="assertive"></div>
@@ -909,32 +908,63 @@ function makeDecor() {
 /* ---------- Radio: NPO Radio 2 / Top 2000 ---------- */
 const RADIO_URL = 'https://icecast.omroep.nl/radio2-bb-mp3', TRACKS_URL = 'https://www.nporadio2.nl/api/tracks', KEY_RADIO = 'bingo.radio';
 const radio = { on: false, duck: false, tries: 0, live: null, fails: 0, hours: null, pos: { w: 0, x: null, y: null, vol: 70 }, share: null };
-const rp = $('radio'), ra = $('radioAud'), rv = $('radioVid');
+let ra = null;
+const rp = $('radio'), rv = $('radioVid');
 try { Object.assign(radio.pos, JSON.parse(localStorage.getItem(KEY_RADIO) || '{}')); } catch {}
 const saveRadio = () => { try { localStorage.setItem(KEY_RADIO, JSON.stringify(radio.pos)); } catch {} };
-const canVolume = (() => { const a = document.createElement('audio'); a.volume = .5; return a.volume === .5; })();   // iPhone laat het volume niet door een site regelen
-$('radioVol').hidden = !canVolume; $('radioVol').value = radio.pos.vol;
+/* Drie manieren om de radio zachter te zetten:
+   'volume'  gewoon apparaat: het volume van de speler
+   'gain'    iPhone/iPad (Safari negeert dat volume): de radio loopt via een eigen volumeregelaar in het spel
+   'mute'    als dat ook niet mag: stil tijdens een ronde */
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let mode = APPLE ? 'gain' : 'volume', rGain = null, rTest = 0;
+function setMode(m) { mode = m; $('radioVol').hidden = m === 'mute'; }
+if (!APPLE) { const a = document.createElement('audio'); a.volume = .5; setTimeout(() => { if (a.volume !== .5 && !radio.on) setMode('gain'); }, 300); }   // pas na een tel is te zien of het volume echt blijft staan
+$('radioVol').value = radio.pos.vol;
+function radioPlay() {   // begint altijd met een verse speler op het live-punt
+  radioDrop(); const a = ra = new Audio(); a.preload = 'none'; if (mode === 'gain') a.crossOrigin = 'anonymous';
+  a.onplaying = () => { if (a === ra) { radio.tries = 0; radioUi(); if (mode === 'gain') testGain(a); } };
+  a.onerror = a.onended = () => { if (a === ra) radioLost(); };
+  if (mode === 'gain') try {
+    audio(); rGain = ac.createGain(); rGain.gain.value = 0; rGain.an = ac.createAnalyser(); rGain.an.fftSize = 2048;
+    ac.createMediaElementSource(a).connect(rGain.an); rGain.an.connect(rGain).connect(ac.destination);
+  } catch { rGain = null; setMode('mute'); return radioPlay(); }
+  a.src = RADIO_URL + '?t=' + Date.now(); a.play().catch(() => {}); radioLevel();
+}
+function radioDrop() { clearInterval(rTest); clearInterval(fadeT); if (rGain) { rGain.disconnect(); rGain = null; } if (ra) { const a = ra; ra = null; a.onerror = a.onended = a.onplaying = null; a.pause(); a.removeAttribute('src'); a.load(); } }
+function testGain(a) {   // komt er echt geluid door de regelaar? zo niet, dan de gewone weg
+  clearInterval(rTest); let n = 0; const buf = new Uint8Array(2048);
+  rTest = setInterval(() => {
+    if (a !== ra || !rGain) return clearInterval(rTest);
+    if (ac.state !== 'running') return void ac.resume().catch(() => {});
+    rGain.an.getByteTimeDomainData(buf); if (buf.some(x => Math.abs(x - 128) > 2)) return clearInterval(rTest);
+    if (++n >= 16) { clearInterval(rTest); setMode('mute'); radioPlay(); }
+  }, 250);
+}
 let fadeT = 0;
 function radioLevel() {   // op de achtergrond vanaf de druk op de knop tot en met het opnoemen; stil bij "geen muziek"
-  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .28 : 1);
-  clearInterval(fadeT); el.muted = off || (!canVolume && radio.duck);
-  if (canVolume) fadeT = setInterval(() => { const d = goal - el.volume; el.volume = Math.abs(d) < .03 ? goal : el.volume + d * .35; if (el.volume === goal || Math.abs(d) < .03) clearInterval(fadeT); }, 60);
+  const shared = radio.share && !radio.shareSilent, el = shared ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .28 : 1);
+  clearInterval(fadeT); if (!el) return;
+  if (!shared && mode === 'gain' && rGain) { el.muted = false; const g = rGain.gain, now = ac.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(off ? 0 : goal, now + .4); return; }
+  el.muted = off || (!shared && mode === 'mute' && radio.duck); if (!shared && mode === 'mute') return;
+  const from = el.volume; let i = 0;
+  fadeT = setInterval(() => { i++; el.volume = Math.max(0, Math.min(1, from + (goal - from) * i / 8)); if (i >= 8) clearInterval(fadeT); }, 50);
 }
 function duck(on) { radio.duck = on; if (radio.on) radioLevel(); }
 function radioStart() {
   radio.on = true; if (!busy) stopMusic(); if (mute) { setMute(0); toast('Geluid staat weer aan', 1600); }
-  if (!radio.share) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); }
+  if (!radio.share) radioPlay();
   radioLevel(); radioInfo(); radioUi();
 }
-function radioStop() { radio.on = false; radio.tries = 0; ra.pause(); ra.removeAttribute('src'); ra.load(); if (radio.share) endShare(); radioUi(); }
-ra.onplaying = () => { radio.tries = 0; radioUi(); };
-ra.onerror = ra.onended = () => {   // verbinding weg: een paar keer opnieuw proberen
+function radioStop() { radio.on = false; radio.duck = busy; radio.tries = 0; if (radio.share) endShare(); radioDrop(); radioUi(); }
+function radioLost() {   // verbinding weg: een paar keer opnieuw proberen
   if (!radio.on || (radio.share && !radio.shareSilent)) return;
-  if (radio.tries++ < 5) setTimeout(() => { if (radio.on && !radio.share) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } }, 2500);
+  if (mode === 'gain' && !(ra?.currentTime > 0)) { setMode('mute'); return radioPlay(); }   // de zender staat de regelaar niet toe
+  if (radio.tries++ < 5) setTimeout(() => { if (radio.on && (!radio.share || radio.shareSilent)) radioPlay(); }, 2500);
   else { radioStop(); toast('De radio is niet bereikbaar. Controleer de internetverbinding.', 5000); }
-};
+}
 function radioUi() {
-  const playing = radio.on && (radio.share || !ra.paused);
+  const playing = !!(radio.on && (radio.share || (ra && !ra.paused)));
   $('btnRadio').setAttribute('aria-pressed', String(radio.on)); rp.classList.toggle('on', playing);
   $('radioPlay').textContent = radio.on ? 'Pauze' : 'Speel'; $('radioTv').textContent = radio.share ? 'Beeld uit' : 'Beeld';
   rv.hidden = !radio.share; $('radioNow').hidden = !!radio.share; showTrack();
@@ -1008,14 +1038,14 @@ $('tvShare').onclick = async () => {
     const p = navigator.mediaDevices.getDisplayMedia(opt2), s = await p;
     try { opt2.controller?.setFocusBehavior('no-focus-change'); } catch {}
     $('dlgTv').close(); radio.share = s; radio.on = true; rv.srcObject = s; s.getVideoTracks()[0].onended = endShare;
-    if (s.getAudioTracks().length) { ra.pause(); ra.removeAttribute('src'); ra.load(); }
-    else { radio.shareSilent = true; toast('Zonder tabbladgeluid hoor je de radiostream; die kan iets voor- of achterlopen op het beeld.', 5000); if (ra.paused) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } }
+    if (s.getAudioTracks().length) radioDrop();
+    else { radio.shareSilent = true; toast('Het tabbladgeluid is niet gedeeld. Zet het geluid van het NPO-tabblad uit, anders kan het spel de radio niet zachter zetten.', 8000); if (!ra) radioPlay(); }
     rv.play().catch(() => {}); radioLevel(); radioUi(); placeRadio();
   } catch (e) { if (e.name !== 'NotAllowedError') toast('Beeld tonen lukt niet in deze browser. Probeer Chrome of Edge.', 5000); }
 };
 function endShare() {
   const s = radio.share; if (!s) return; radio.share = null; radio.shareSilent = false; s.getTracks().forEach(t => t.stop()); rv.srcObject = null;
-  if (radio.on && ra.paused) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } radioLevel(); radioUi();
+  if (radio.on && !ra) radioPlay(); radioLevel(); radioUi();
 }
 
 /* ---------- Sneeuw ---------- */
