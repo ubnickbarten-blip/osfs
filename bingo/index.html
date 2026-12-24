@@ -55,8 +55,11 @@ main{display:grid;gap:.75rem;padding:0 1rem calc(8rem + env(safe-area-inset-bott
 .tip{display:none;text-align:center;color:var(--on-felt-soft);font-size:.9375rem;margin-top:1.1rem}
 kbd{font:700 .875rem/1 var(--txt);color:var(--on-felt);background:var(--felt-2);border:1px solid var(--felt-line);border-bottom-width:3px;border-radius:6px;padding:.2rem .55rem;margin-left:.2rem;display:inline-block}
 @media (hover:hover) and (pointer:fine) and (min-width:900px){.tip{display:block}}
-#btnMute{position:absolute;z-index:2;right:0;top:0;width:78px;padding:0;border:0;background:none;color:var(--on-felt);font-weight:700;font-size:.8125rem;line-height:1.2;display:grid;justify-items:center;gap:.25rem}
-#btnMute svg{width:48px;height:48px;padding:11px;border-radius:50%;background:var(--felt-2);border:1px solid var(--felt-line)}
+#btnRadio{left:0}
+#btnMute{right:0}
+#btnMute,#btnRadio{position:absolute;z-index:2;top:0;width:78px;padding:0;border:0;background:none;color:var(--on-felt);font-weight:700;font-size:.8125rem;line-height:1.2;display:grid;justify-items:center;gap:.25rem}
+#btnMute svg,#btnRadio svg{width:48px;height:48px;padding:11px;border-radius:50%;background:var(--felt-2);border:1px solid var(--felt-line)}
+#btnRadio[aria-pressed=true] svg{background:#17724a;border-color:#4fd889}
 #btnMute[data-m="3"] svg{background:var(--red);border-color:var(--red)}
 #btnMute g{display:none}
 #btnMute[data-m="0"] .i0,#btnMute[data-m="1"] .i1,#btnMute[data-m="2"] .i2,#btnMute[data-m="3"] .i3{display:inline}
@@ -118,6 +121,31 @@ kbd{font:700 .875rem/1 var(--txt);color:var(--on-felt);background:var(--felt-2);
 @media (max-width:899px){.side{display:grid;gap:.9rem}}
 @media (max-width:899px) and (orientation:landscape){#cv{height:62dvh}}
 
+#radio{position:fixed;z-index:6;width:var(--w,320px);background:#061f1a;border:1px solid var(--felt-line);border-radius:12px;overflow:hidden;box-shadow:0 10px 30px #0007;color:var(--on-felt)}
+#radio .scr{position:relative;aspect-ratio:16/9;container-type:inline-size;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;background:linear-gradient(150deg,#8f1523,#3a0a14)}
+#radio video{width:100%;height:100%;object-fit:contain;background:#000;display:block;pointer-events:none}
+#radio .now{position:absolute;inset:0;display:flex;align-items:center;gap:4cqw;padding:5cqw}
+#radio img{width:34cqw;aspect-ratio:1;object-fit:cover;border-radius:2cqw;flex:none;pointer-events:none}
+#radio .txt{min-width:0;flex:1}
+#radio .lab{font-weight:700;font-size:max(11px,4.4cqw);color:#ffd9a0}
+#radio .ttl{font:400 max(13px,7cqw)/1.12 var(--num);margin:1.5cqw 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#radio .art{font-size:max(12px,5cqw);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eq{display:flex;align-items:flex-end;gap:1.4cqw;height:24cqw;flex:none}
+.eq i{width:3cqw;height:18%;background:#ffd15c;border-radius:1cqw;transform-origin:bottom}
+#radio.on .eq i{height:100%;animation:eq 1s infinite alternate ease-in-out}
+.eq i:nth-child(2){animation-duration:.7s!important}.eq i:nth-child(3){animation-duration:1.25s!important}.eq i:nth-child(4){animation-duration:.85s!important}.eq i:nth-child(5){animation-duration:1.1s!important}
+#radio:not(.on) .eq i{animation:none}
+@keyframes eq{from{transform:scaleY(.18)}to{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){#radio.on .eq i{animation:none;height:60%}}
+#radio .grip{position:absolute;right:0;bottom:0;width:34px;height:34px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 58%,#fffc 58% 64%,transparent 64% 72%,#fffc 72% 78%,transparent 78%)}
+#radio .bar{display:flex;align-items:center;gap:4px;padding:4px}
+#radio .bar button{flex:none;min-height:40px;min-width:32px;padding:0 .45rem;border:0;border-radius:8px;background:var(--felt-2);font-weight:700;font-size:.875rem}
+#radio .bar button:hover{background:var(--felt-line)}
+#radio .bar input{flex:1 1 30px;width:30px;min-width:30px;min-height:36px}
+@media (max-width:899px){#radioMin,#radioPlus{display:none}}
+.steps{margin:0 0 1rem;padding:0;list-style:none;display:grid;gap:1.1rem}
+.steps span{display:block;color:var(--ink-soft);font-size:.9375rem;margin-top:.45rem}
+a.btn{display:inline-flex;align-items:center;color:inherit;text-decoration:none}
 #reveal{position:fixed;inset:0;z-index:20;background:#062a22cc;border:0;padding:0;width:100%;display:block}
 #reveal .ball{position:absolute;left:0;top:0;transform-origin:0 0}
 #reveal canvas{position:absolute;left:0;bottom:0;width:min(46vw,44vh,330px)}
@@ -180,6 +208,9 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
 <main>
   <section class="stage" aria-label="Bingomolen">
     <canvas id="cv" role="img" aria-label="Draaiende bingomolen met ballen"></canvas>
+    <button id="btnRadio" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8 17 3"/><circle cx="8.5" cy="14" r="2.5"/><path d="M15 12h3M15 16h3"/></svg><span>Top 2000</span>
+    </button>
     <button id="btnMute" data-m="0">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <g class="i0"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></g>
@@ -201,6 +232,26 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
     <div class="card"><ol class="board" id="board"></ol></div>
   </section>
 </main>
+
+<section id="radio" aria-label="NPO Radio 2" hidden>
+  <div class="scr" id="radioScr">
+    <video id="radioVid" playsinline hidden></video>
+    <div class="now" id="radioNow">
+      <img id="radioImg" alt="" hidden>
+      <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="txt"><div class="lab" id="radioLab">NPO Radio 2</div><div class="ttl" id="radioTtl"></div><div class="art" id="radioArt"></div></div>
+    </div>
+    <span class="grip" id="radioGrip" title="Sleep om te schalen" aria-hidden="true"></span>
+  </div>
+  <div class="bar">
+    <button id="radioPlay">Pauze</button>
+    <input type="range" id="radioVol" min="5" max="100" step="5" aria-label="Volume radio">
+    <button id="radioTv">Beeld</button>
+    <button id="radioMin" aria-label="Kleiner">−</button><button id="radioPlus" aria-label="Groter">+</button>
+    <button id="radioHide" aria-label="Paneel verbergen, radio speelt door">✕</button>
+  </div>
+</section>
+<audio id="radioAud" preload="none"></audio>
 
 <button id="reveal" hidden aria-label="Sluiten"></button>
 <div id="live" class="sr" aria-live="assertive"></div>
@@ -252,6 +303,19 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
       <label class="opt def"><input type="checkbox" id="inDefault"> Als standaard voor volgende spellen</label>
       <button type="button" class="btn main" data-close>Klaar</button>
     </div>
+  </div>
+</dialog>
+
+<dialog id="dlgTv" aria-labelledby="hTv">
+  <div class="dlg">
+    <h2 id="hTv">Meekijken in de studio</h2>
+    <p class="hint">NPO laat het beeld alleen op de eigen site zien. Je kunt dat tabblad wel in het spel tonen.</p>
+    <ol class="steps">
+      <li><a class="btn" id="tvOpen" href="https://www.nporadio2.nl/live" target="_blank" rel="noopener">Open het beeld bij NPO</a><span>Start daar de video en kom terug naar dit tabblad.</span></li>
+      <li id="tvStep2"><button type="button" class="btn main" id="tvShare">Toon in het spel</button><span>Kies het NPO-tabblad en zet "Audio van tabblad delen" aan. Dat beeld is alleen op dit scherm te zien.</span></li>
+    </ol>
+    <p class="hint" id="tvNo" hidden>Tonen in het spel kan alleen op een computer. Op dit apparaat opent het beeld in een eigen tabblad.</p>
+    <div class="acts"><button type="button" class="btn" data-close>Sluiten</button></div>
   </div>
 </dialog>
 
@@ -445,7 +509,7 @@ function playStep(T, i, out, at) {
   }
 }
 function startMusic(seconds) {
-  stopMusic(); if (mute || !ac) return;
+  stopMusic(); if (mute || !ac || (radio.on && !seconds)) return;   // de radio vervangt het deuntje
   let id = tune;
   if (id === 'wissel') { const o = Object.keys(TUNES).filter(k => k !== lastTune); id = o[randomBelow(o.length)]; }
   lastTune = id;
@@ -810,6 +874,117 @@ function makeDecor() {
   let last = w; if (!makeLights.on) { makeLights.on = true; addEventListener('resize', () => { if (innerWidth !== last) { last = innerWidth; makeLights(); } }); }
 })();
 
+/* ---------- Radio: NPO Radio 2 / Top 2000 ---------- */
+const RADIO_URL = 'https://icecast.omroep.nl/radio2-bb-mp3', TRACKS_URL = 'https://www.nporadio2.nl/api/tracks', KEY_RADIO = 'bingo.radio';
+const radio = { on: false, duck: false, tries: 0, live: null, fails: 0, hours: null, pos: { w: 0, x: null, y: null, vol: 70 }, share: null };
+const rp = $('radio'), ra = $('radioAud'), rv = $('radioVid');
+try { Object.assign(radio.pos, JSON.parse(localStorage.getItem(KEY_RADIO) || '{}')); } catch {}
+const saveRadio = () => { try { localStorage.setItem(KEY_RADIO, JSON.stringify(radio.pos)); } catch {} };
+const canVolume = (() => { const a = document.createElement('audio'); a.volume = .5; return a.volume === .5; })();   // iPhone laat het volume niet door een site regelen
+$('radioVol').hidden = !canVolume; $('radioVol').value = radio.pos.vol;
+let fadeT = 0;
+function radioLevel() {   // zachter tijdens het opnoemen; stil bij "geen muziek"
+  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .12 : 1);
+  clearInterval(fadeT); el.muted = off || (!canVolume && radio.duck);
+  if (canVolume) fadeT = setInterval(() => { const d = goal - el.volume; el.volume = Math.abs(d) < .03 ? goal : el.volume + d * .35; if (el.volume === goal || Math.abs(d) < .03) clearInterval(fadeT); }, 40);
+}
+function duck(on) { radio.duck = on; if (radio.on) radioLevel(); }
+function radioStart() {
+  radio.on = true; stopMusic(); if (mute) { setMute(0); toast('Geluid staat weer aan', 1600); }
+  if (!radio.share) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); }
+  radioLevel(); radioInfo(); radioUi();
+}
+function radioStop() { radio.on = false; radio.tries = 0; ra.pause(); ra.removeAttribute('src'); ra.load(); if (radio.share) endShare(); radioUi(); }
+ra.onplaying = () => { radio.tries = 0; radioUi(); };
+ra.onerror = ra.onended = () => {   // verbinding weg: een paar keer opnieuw proberen
+  if (!radio.on || (radio.share && !radio.shareSilent)) return;
+  if (radio.tries++ < 5) setTimeout(() => { if (radio.on && !radio.share) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } }, 2500);
+  else { radioStop(); toast('De radio is niet bereikbaar. Controleer de internetverbinding.', 5000); }
+};
+function radioUi() {
+  const playing = radio.on && (radio.share || !ra.paused);
+  $('btnRadio').setAttribute('aria-pressed', String(radio.on)); rp.classList.toggle('on', playing);
+  $('radioPlay').textContent = radio.on ? 'Pauze' : 'Speel'; $('radioTv').textContent = radio.share ? 'Beeld uit' : 'Beeld';
+  rv.hidden = !radio.share; $('radioNow').hidden = !!radio.share; showTrack();
+}
+/* Wat draait er: live van NPO als de browser dat toestaat, anders het uurschema van de lijst */
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+function currentHour() { const now = Date.now() / 1000; return radio.hours?.find(h => now >= h[0] && now < h[0] + 3600); }
+function showTrack() {
+  const T = radio.live, h = currentHour(), img = $('radioImg'); let lab = 'NPO Radio 2', ttl = 'Live', art = '';
+  if (T) {
+    const hit = h && radio.hours.flatMap(x => Math.abs(x[0] - h[0]) <= 3600 ? x[1] : []).find(s => norm(s[2]) === norm(T.title));
+    lab = hit ? 'Top 2000, nummer ' + hit[0] : 'Nu op NPO Radio 2'; ttl = T.title; art = T.artist;
+  } else if (h) {
+    const list = h[1], s = list[Math.floor(Date.now() / 6000) % list.length];
+    lab = 'Dit uur in de Top 2000'; ttl = `${s[0]}. ${s[2]}`; art = s[1];
+  } else if (radio.hours && Date.now() / 1000 < radio.hours[0][0]) art = 'De Top 2000 begint op 25 december om 00.00 uur';
+  $('radioLab').textContent = lab; $('radioTtl').textContent = ttl; $('radioArt').textContent = art; $('radioArt').style.whiteSpace = T || h ? '' : 'normal';
+  if (T?.img) { if (img.src !== T.img) img.src = T.img; img.hidden = false; } else img.hidden = true;
+  if (radio.on && 'mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: ttl, artist: art || 'NPO Radio 2' }); } catch {}
+}
+$('radioImg').onerror = () => { $('radioImg').hidden = true; };
+async function radioInfo() {
+  if (!radio.hours) try { radio.hours = await (await fetch('top2000.json')).json(); } catch {}
+  if (radio.fails < 3) try {
+    const c = new AbortController(), to = setTimeout(() => c.abort(), 6000), d = await (await fetch(TRACKS_URL, { signal: c.signal })).json(); clearTimeout(to);
+    const x = d.data?.[0], url = String(x?.image_url_400x400 || ''); radio.fails = 0;
+    radio.live = x?.title ? { title: String(x.title), artist: String(x.artist || ''), img: url.startsWith('https://') ? url : '' } : null;
+  } catch { radio.fails++; radio.live = null; }
+  showTrack();
+}
+setInterval(() => { if (radio.on && !document.hidden) radioInfo(); }, 20000);
+setInterval(() => { if (radio.on && !rp.hidden && !radio.live && !document.hidden) showTrack(); }, 1000);
+/* Paneel: plaats en grootte als deel van het scherm, zodat het meeschaalt */
+function placeRadio() {
+  if (rp.hidden) return; const P = radio.pos, phone = innerWidth < 900;
+  const w = Math.max(230, Math.min((P.w || (phone ? .62 : .2)) * innerWidth, innerWidth - 16, (innerHeight - 120) * 16 / 9));
+  rp.style.setProperty('--w', w + 'px'); const h = rp.offsetHeight, mx = Math.max(0, innerWidth - w - 16), my = Math.max(0, innerHeight - h - 16);
+  rp.style.left = 8 + (P.x ?? 1) * mx + 'px'; rp.style.top = 8 + (P.y ?? (phone ? .8 : 1)) * my + 'px';
+}
+function sizeRadio(f) { radio.pos.w = Math.max(.15, Math.min(1, rp.offsetWidth / innerWidth * f)); placeRadio(); saveRadio(); }
+function dragRadio(el, move) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button || (el !== e.target && e.target.id === 'radioGrip')) return; e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId);
+    const r0 = rp.getBoundingClientRect(), sx0 = e.clientX, sy0 = e.clientY, mv = m => move(r0, m.clientX - sx0, m.clientY - sy0);
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); saveRadio(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+}
+const frac = (v, m) => m > 0 ? Math.max(0, Math.min(1, v / m)) : 0;
+const setXY = (l, t) => { radio.pos.x = frac(l - 8, innerWidth - rp.offsetWidth - 16); radio.pos.y = frac(t - 8, innerHeight - rp.offsetHeight - 16); };
+dragRadio($('radioScr'), (r0, dx, dy) => { setXY(r0.left + dx, r0.top + dy); placeRadio(); });
+dragRadio($('radioGrip'), (r0, dx, dy) => {   // linksboven blijft staan
+  const w = Math.max(230, Math.min(r0.width + Math.max(dx, dy * 16 / 9), innerWidth - r0.left - 8, (innerHeight - r0.top - 8 - (r0.height - r0.width * 9 / 16)) * 16 / 9));
+  radio.pos.w = w / innerWidth; rp.style.setProperty('--w', w + 'px'); setXY(r0.left, r0.top); placeRadio();
+});
+addEventListener('resize', placeRadio);
+$('btnRadio').onclick = () => { rp.hidden = !rp.hidden; if (!rp.hidden) { placeRadio(); if (!radio.on) radioStart(); radioUi(); placeRadio(); } };
+$('radioPlay').onclick = () => radio.on ? radioStop() : radioStart();
+$('radioVol').oninput = e => { radio.pos.vol = +e.target.value; saveRadio(); radioLevel(); };
+$('radioMin').onclick = () => sizeRadio(1 / 1.2); $('radioPlus').onclick = () => sizeRadio(1.2);
+$('radioHide').onclick = () => { rp.hidden = true; if (radio.on) toast('De radio speelt door. Tik op Top 2000 om hem weer te zien.', 2600); };
+/* Beeld: het NPO-tabblad delen met dit spel, alleen lokaal */
+const canShare = !!navigator.mediaDevices?.getDisplayMedia && matchMedia('(pointer:fine)').matches;
+$('tvStep2').hidden = !canShare; $('tvNo').hidden = canShare;
+$('radioTv').onclick = () => radio.share ? endShare() : $('dlgTv').showModal();
+$('tvShare').onclick = async () => {
+  try {
+    const opt2 = { video: { displaySurface: 'browser', frameRate: 30 }, audio: { suppressLocalAudioPlayback: true }, selfBrowserSurface: 'exclude' };
+    if ('CaptureController' in window) { opt2.controller = new CaptureController(); }
+    const p = navigator.mediaDevices.getDisplayMedia(opt2), s = await p;
+    try { opt2.controller?.setFocusBehavior('no-focus-change'); } catch {}
+    $('dlgTv').close(); radio.share = s; radio.on = true; rv.srcObject = s; s.getVideoTracks()[0].onended = endShare;
+    if (s.getAudioTracks().length) { ra.pause(); ra.removeAttribute('src'); ra.load(); }
+    else { radio.shareSilent = true; toast('Zonder tabbladgeluid hoor je de radiostream; die kan iets voor- of achterlopen op het beeld.', 5000); if (ra.paused) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } }
+    rv.play().catch(() => {}); radioLevel(); radioUi(); placeRadio();
+  } catch (e) { if (e.name !== 'NotAllowedError') toast('Beeld tonen lukt niet in deze browser. Probeer Chrome of Edge.', 5000); }
+};
+function endShare() {
+  const s = radio.share; if (!s) return; radio.share = null; radio.shareSilent = false; s.getTracks().forEach(t => t.stop()); rv.srcObject = null;
+  if (radio.on && ra.paused) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); } radioLevel(); radioUi();
+}
+
 /* ---------- Sneeuw ---------- */
 const sn = $('snow'), sx = sn.getContext('2d');
 let snowOn = false, flakes = [], snowRaf = 0, snowT = 0;
@@ -851,7 +1026,7 @@ function draw() {
 }
 function reveal(num, ball) {
   const wrap = $('reveal'), size = Math.min(innerWidth * .78, innerHeight * .62, 560), el = ballEl(num, size);
-  wrap.replaceChildren(el); wrap.hidden = false; if (isTen(num)) santaPeek(wrap); stopMusic(); chime(); $('live').textContent = 'Nummer ' + num;
+  wrap.replaceChildren(el); wrap.hidden = false; if (isTen(num)) santaPeek(wrap); stopMusic(); duck(true); chime(); $('live').textContent = 'Nummer ' + num;
   const mid = `translate(${(innerWidth - size) / 2}px,${(innerHeight - size) / 2}px) scale(1)`;
   let from = `translate(${innerWidth / 2 - size * .3}px,${innerHeight / 2 - size * .3}px) scale(.6)`;
   if (ball) {
@@ -864,7 +1039,7 @@ function reveal(num, ball) {
   if (!still) el.animate([{ transform: from }, { transform: mid }], { duration: 520, easing: 'cubic-bezier(.2,1.25,.4,1)' });
   let closed = false;
   const close = () => {
-    if (closed) return; closed = true; clearTimeout(timer); wrap.onclick = null;
+    if (closed) return; closed = true; duck(false); clearTimeout(timer); wrap.onclick = null;
     render(); run = null;
     const s = $('slot').getBoundingClientRect(), visible = s.top >= 0 && s.bottom <= innerHeight;
     const end = () => { wrap.hidden = true; wrap.replaceChildren(); busy = false; renderButton(); if (!document.querySelector('dialog[open]')) $('spin').focus({ preventScroll: true }); };
@@ -988,6 +1163,7 @@ function setMute(m) {   // werkt direct, ook midden in een ronde
   mute = m; showMute(); keepSet(); audio();
   if (mute) stopMusic(); else if (busy && !music && run && run.phase !== 'done') startMusic();
   if (mute === 3) stopTalk();
+  radioLevel();
 }
 $('btnMute').onclick = () => { setMute((mute + 1) % 4); toast(MUTES[mute][1], 1600); };
 $('inMute').onchange = e => { setMute(+e.target.value); if (mute < 2 && !busy) tone(784, .2, .1, 'triangle'); };
@@ -1011,7 +1187,7 @@ async function cacheVoice() {
   } catch { if (cachedKey === key) cachedKey = ''; }
 }
 // Spatiebalk draait altijd aan de molen, ook als een andere knop de focus heeft. In vensters en invoervelden blijft hij gewoon werken.
-const spaceSpins = e => e.code === 'Space' && !document.querySelector('dialog[open]') && !e.target.closest?.('input,select,textarea');
+const spaceSpins = e => e.code === 'Space' && !document.querySelector('dialog[open]') && !e.target.closest?.('input:not([type=range]),select,textarea');
 document.addEventListener('keydown', e => { if (spaceSpins(e)) { e.preventDefault(); if (!e.repeat) draw(); } });
 document.addEventListener('keyup', e => { if (spaceSpins(e)) e.preventDefault(); });
 addEventListener('storage', e => {
