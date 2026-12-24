@@ -435,9 +435,23 @@ let mute = 0, voice = 'pim', tune = 'wissel', ac = null, lastClack = 0;   // mut
 const opt = { tempo: 'normaal', vol: 60, ho: true, rep: true };
 const TEMPO = { rustig: { spin: 6, hold: 3600 }, normaal: { spin: 4.3, hold: 2600 }, snel: { spin: 2.6, hold: 1500 } };
 const VOICES = ['pim', 'ronnie', 'alex', 'apparaat', 'uit'];
+let silent = null;
+function claimPlayback() {   // iPhone: ook hoorbaar in stille stand, en niet afhankelijk van de radio
+  try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch {}
+  if (silent || !/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
+  const n = 4000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), s = (o, x) => [...x].forEach((c, i) => b[o + i] = c.charCodeAt());
+  s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); s(36, 'data'); v.setUint32(40, n, true);
+  silent = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); silent.loop = true; silent.play().catch(() => { silent = null; });
+}
 function audio() {
   if (mute === 3) return null;
-  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: .12 }); if (ac.state !== 'running') ac.resume(); } catch { return null; }
+  claimPlayback();
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: .12 });
+      ac.onstatechange = () => { if (ac.state !== 'running' && ac.state !== 'closed' && !document.hidden) setTimeout(() => ac.resume().catch(() => {}), 150); };   // onderbroken geluid zelf hervatten
+    }
+    if (ac.state !== 'running') ac.resume(); } catch { return null; }
   prepareSounds();
   return ac;
 }
@@ -534,7 +548,7 @@ async function startMusic(seconds) {
   let id = tune;
   if (id === 'wissel') { const o = Object.keys(TUNES).filter(k => k !== lastTune); id = o[randomBelow(o.length)]; }
   lastTune = id;
-  const out = ac.createGain(); out.gain.value = opt.vol / 120; out.connect(ac.destination);
+  const out = ac.createGain(); out.gain.value = opt.vol / 75; out.connect(ac.destination);
   const m = music = { out, src: null, timer: 0 }, buf = await renderTune(id);
   if (music !== m || !buf) return;   // ondertussen gestopt of vervangen
   m.src = ac.createBufferSource(); m.src.buffer = buf; m.src.loop = true; m.src.connect(out); m.src.start(ac.currentTime + .03);
@@ -560,7 +574,7 @@ const isTen = n => opt.ho && n % 10 === 0;
 const recorded = () => ['pim', 'ronnie', 'alex'].includes(voice);
 function preloadVoice(num) { if (ac && recorded()) { clip(voice + '/' + num); if (isTen(num)) clip('kerstman'); if (num < 10 && opt.rep) clip(voice + '/r' + num); } }
 let talking = [], talkId = 0;
-function stopTalk() { talkId++; talking.forEach(s => { try { s.stop(); } catch {} }); talking = []; tts?.cancel(); }
+function stopTalk() { talkId++; talking.forEach(s => { try { s.stop(); } catch {} }); talking = []; if (tts?.speaking) tts.cancel(); }
 async function announce(num, done) {   // tientallen beginnen met "ho-ho-ho"
   stopTalk(); if (voice === 'uit' || mute === 3) return done();
   const id = talkId;
@@ -586,7 +600,7 @@ function dutchVoice() {
   return voices.filter(v => /^nl\b|^nl_/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0];
 }
 function unlockVoice() {   // iPhone en iPad staan spraak pas toe na een eerste aanroep tijdens een druk op de knop
-  if (voice === 'uit' || mute === 3 || !tts || unlockVoice.done) return;
+  if (voice !== 'apparaat' || mute === 3 || !tts || unlockVoice.done) return;   // alleen als die stem gekozen is: spraak kan op telefoons ander geluid onderbreken
   const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'nl-NL'; tts.speak(u); unlockVoice.done = true;
 }
 function deviceSpeak(num, done) {
@@ -902,7 +916,7 @@ const canVolume = (() => { const a = document.createElement('audio'); a.volume =
 $('radioVol').hidden = !canVolume; $('radioVol').value = radio.pos.vol;
 let fadeT = 0;
 function radioLevel() {   // op de achtergrond vanaf de druk op de knop tot en met het opnoemen; stil bij "geen muziek"
-  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .18 : 1);
+  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .28 : 1);
   clearInterval(fadeT); el.muted = off || (!canVolume && radio.duck);
   if (canVolume) fadeT = setInterval(() => { const d = goal - el.volume; el.volume = Math.abs(d) < .03 ? goal : el.volume + d * .35; if (el.volume === goal || Math.abs(d) < .03) clearInterval(fadeT); }, 60);
 }
@@ -1164,7 +1178,7 @@ $('inTune').onchange = e => {
   syncSound(); audio();
   if (busy) { if (run && run.phase !== 'done') startMusic(); } else { stopTalk(); startMusic(7); }   // voorbeeld van 7 seconden, of meteen in de lopende ronde
 };
-$('inVol').oninput = e => { opt.vol = +e.target.value; keepSet(); if (music) music.out.gain.setTargetAtTime(opt.vol / 120, ac.currentTime, .03); };
+$('inVol').oninput = e => { opt.vol = +e.target.value; keepSet(); if (music) music.out.gain.setTargetAtTime(opt.vol / 75, ac.currentTime, .03); };
 $('inVol').onchange = () => { audio(); if (!busy && !mute && !music) startMusic(4); };
 $('inTempo').onchange = e => { opt.tempo = e.target.value; keepSet(); };
 $('inHo').onchange = e => { opt.ho = e.target.checked; keepSet(); };
