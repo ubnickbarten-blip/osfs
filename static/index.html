@@ -1889,24 +1889,25 @@ async function analysePos(item){
     const v = ruleSell(Math.round(c6 * (1 + gap))), top = Math.max(quick || 0, fast || 0, day || 0, hold || 0);
     if(v > top * 1.005) hb = v;
   }
-  // Swing (<= 5 days): what this item's own last 30 days say. For every 6h point: the highest insta-buy within the next
-  // 5 days / the mid at that point; the target = today's price x a quantile of those, picked by where the price sits in
+  // Swing (<= 7 days): what this item's own last 30 days say. For every 6h point: the highest insta-buy within the next
+  // 7 days / the mid at that point; the target = today's price x a quantile of those, picked by where the price sits in
   // its 30-day range (low in the range -> it usually swings back up more). Replay test (373 items, 90 days of 6h data):
-  // quantiles 0.55 / 0.45 / 0.30 / 0.25 (below / lower half / upper half / above the range) were reached within 5 days
-  // 62 / 60 / 62 / 60% of the time. The same test: items 'falling' over 3-7 days were on average ~1% HIGHER 3-5 days later.
-  let swing = null, swRange = null;
-  { const X = (ts6 || []).slice(-140), hi6 = X.map(x => x.avgHighPrice || null), m6 = X.map(x => x.avgHighPrice && x.avgLowPrice ? (x.avgHighPrice + x.avgLowPrice) / 2 : (x.avgHighPrice || x.avgLowPrice || null));
-    const n = X.length, R = [];
-    for(let t = Math.max(0, n - 120); t < n - 20; t++){ if(!m6[t]) continue; let mx = 0; for(let j = t + 1; j <= t + 20; j++) if(hi6[j] > mx) mx = hi6[j]; if(mx) R.push(mx / m6[t]); }
+  // quantiles 0.60 / 0.45 / 0.30 / 0.25 (below / lower half / upper half / above the range) were reached within 7 days
+  // 59 / 61 / 61 / 58% of the time. (Was 5 days; Zaryte vambraces Dec 22-24 got back to break-even 88m after ~7 days.)
+  // The same test: items 'falling' over 3-7 days were on average ~1% HIGHER 3-5 days later.
+  let swing = null, swRange = null, R7 = null, swPos = null, swCur = null;
+  { const X = (ts6 || []).slice(-150), hi6 = X.map(x => x.avgHighPrice || null), m6 = X.map(x => x.avgHighPrice && x.avgLowPrice ? (x.avgHighPrice + x.avgLowPrice) / 2 : (x.avgHighPrice || x.avgLowPrice || null));
+    const n = X.length, R = [], HZ = 28;
+    for(let t = Math.max(0, n - 120); t < n - HZ; t++){ if(!m6[t]) continue; let mx = 0; for(let j = t + 1; j <= t + HZ; j++) if(hi6[j] > mx) mx = hi6[j]; if(mx) R.push(mx / m6[t]); }
     const w30 = m6.slice(-120).filter(Boolean), cur = c6 || (l.low && l.high ? (l.low + l.high) / 2 : null);
     if(R.length >= 50 && w30.length >= 90 && cur){
       const q10 = quant(w30, 0.10), q90 = quant(w30, 0.90), pos = q90 > q10 ? (cur - q10) / (q90 - q10) : 0.5;
-      const q = pos <= 0 ? 0.55 : pos <= 0.5 ? 0.45 : pos <= 1 ? 0.30 : 0.25;
+      const q = pos <= 0 ? 0.60 : pos <= 0.5 ? 0.45 : pos <= 1 ? 0.30 : 0.25;
       const v = ruleSell(Math.round(cur * quant(R, q))), top = Math.max(quick || 0, fast || 0, day || 0, hold || 0, hb || 0);
-      swRange = [Math.round(q10), Math.round(q90), pos];
+      swRange = [Math.round(q10), Math.round(q90), pos]; R7 = R; swPos = pos; swCur = cur;
       if(v > top * 1.005) swing = v;
     } }
-  const out = {at:Date.now(), l, level, recov, dumpd, tr, why, hb, hbOdds, m7, swing, swRange, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
+  const out = {at:Date.now(), l, level, recov, dumpd, tr, why, hb, hbOdds, m7, swing, swRange, R7, swPos, swCur, quick:r(quick), fast:r(fast), day:r(day), hold:r(hold), sc: DATA.find(d=>d.id===item)||null, H, Hd, M};
   out.oddsDay = out.day!=null && p24.length && level ? p24.filter(v=>v*lv(1)>=out.day).length/p24.length*100 : null;
   out.oddsFast = out.fast!=null && p24.length && level ? p24.filter(v=>v*lv(0.5)>=out.fast).length/p24.length*100 : null;
   out.oddsHold = out.hold!=null && p72.length && level ? p72.filter(v=>v*lv(2.5)>=out.hold).length/p72.length*100 : null;
@@ -1961,6 +1962,26 @@ function relistHtml(p, a){
     <button class="btn sec sm" data-act="quiet" data-id="${p.id}" title="my choice: keep it listed at this price and don't flag it again (until you list it at another price)">Keep, stop asking</button>
     <button class="btn sec sm" data-act="hold" data-id="${p.id}" title="take it off the GE to free the slot, relist later">⏸ Hold</button></div></div>`;
 }
+// Break-even (<= 7 days), only for a position that's under water at Quick: the chance the price gets back to your
+// break-even within 7 days, from the item's own 30-day 6h history (share of 7-day windows whose top insta-buy reached that
+// much above the start), corrected by where the price sits in its 30-day range. Replay calibration (373 items, 90 days,
+// ~250k checks): raw share -> real share, per range zone (below / lower half / upper half / above the 10-90% band).
+const BE_CAL = {x:[0.05, 0.2, 0.4, 0.6, 0.8, 0.95], below:[0.27, 0.47, 0.57, 0.74, 0.89, 0.97], lower:[0.19, 0.33, 0.47, 0.65, 0.84, 0.96],
+                upper:[0.15, 0.25, 0.35, 0.51, 0.73, 0.91], above:[0.22, 0.30, 0.38, 0.47, 0.62, 0.86]};
+function beChance(a, price){
+  if(!a || !a.R7 || !a.swCur) return null;
+  const need = price / a.swCur, raw = a.R7.filter(r => r >= need).length / a.R7.length;
+  const z = a.swPos <= 0 ? 'below' : a.swPos <= 0.5 ? 'lower' : a.swPos <= 1 ? 'upper' : 'above', X = BE_CAL.x, Y = BE_CAL[z];
+  if(raw <= X[0]) return Y[0] * raw / X[0];
+  for(let i = 1; i < X.length; i++) if(raw <= X[i]) return Y[i-1] + (Y[i] - Y[i-1]) * (raw - X[i-1]) / (X[i] - X[i-1]);
+  return Y[Y.length - 1];
+}
+function beBox(p, a){
+  const be = ruleSell(Math.ceil(breakEven(p.buy, p.item))), q = a && (a.quick || (a.l && a.l.high));
+  if(!q || q >= be) return '';
+  const c = beChance(a, be); if(c == null) return '';
+  return optBox(p, 'be', 'Break-even (≤ 7 days)', be, `back to your break-even within 7 days ~${Math.round(c * 100)}% of the time (its own last 30 days, replay-calibrated)${c < 0.4 ? ' — unlikely, Quick or Swing is the realistic exit' : ''}`, null, a);
+}
 function optBox(p, key, title, price, sub, why, a){
   if(price==null){
     const msg = why === 'quick' ? `buyers already pay about this (or more) right now: use <b>Quick</b>${a && a.quick ? ' ('+fmt(a.quick)+')' : ''}`
@@ -1971,7 +1992,7 @@ function optBox(p, key, title, price, sub, why, a){
   const n = left(p) || p.qty, net = price - tax(price,p.item) - p.buy, be = breakEven(p.buy, p.item);
   return `<div class="optc${p.list===price?' sel':''}"><div class="k">${title}</div>
     <div class="v" data-copy="${price}" title="tap to copy">${fmt(price)}</div>
-    ${profitHtml(p, price)}${key === 'swing' ? '' : estHtml(p, price)}<div class="m">${sub}</div>
+    ${profitHtml(p, price)}${key === 'swing' || key === 'be' ? '' : estHtml(p, price)}<div class="m">${sub}</div>
     <div style="margin-top:6px"><button class="btn sec sm" data-act="list" data-id="${p.id}" data-price="${price}">${p.list===price?'✓ listed':'List at this'}</button></div></div>`;
 }
 // ---- sold? the GE doesn't tell us which trades were yours, so: insta-buys at or above your price since you listed
@@ -2037,7 +2058,8 @@ function posCard(p, a){
       optBox(p,'fast','Fast (within a day)', a.fast, a.oddsFast!=null ? `reached within a day on ${Math.round(a.oddsFast)}% of days (last 2 weeks) — same as Fast in Flips` : '', (a.why||{}).fast, a) +
       optBox(p,'day','Day / overnight', a.day, a.oddsDay!=null ? `reached within a day on ${Math.round(a.oddsDay)}% of days (last 2 weeks)` : 'usual daily peak', (a.why||{}).day, a) +
       optBox(p,'hold','Hold 2–3 days', a.hold, a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak', (a.why||{}).hold, a) +
-      (a.swing ? optBox(p,'swing','Swing (≤ 5 days)', a.swing, `30-day range ${short(a.swRange[0])}–${short(a.swRange[1])}, price ${a.swRange[2] <= 0.5 ? 'in the lower part' : 'in the upper part'}: reached within 5 days ~60% of the time (its own last 30 days, replay-checked)`, null, a) : '') +
+      (a.swing ? optBox(p,'swing','Swing (≤ 7 days)', a.swing, `30-day range ${short(a.swRange[0])}–${short(a.swRange[1])}, price ${a.swRange[2] <= 0.5 ? 'in the lower part' : 'in the upper part'}: reached within 7 days ~60% of the time (its own last 30 days, replay-checked)`, null, a) : '') +
+      beBox(p, a) +
       (a.hb ? optBox(p,'hb','Highball (recovery, ≤ 3 days)', a.hb, `bounced back but still under its 7-day median (${fmt(Math.round(a.m7))}); bounces like this got back there within 3 days ~${a.hbOdds}% of the time (replay test)`, null, a) : '') +
       customBox(p, a) + `</div>`;
     const extra = [];
