@@ -434,23 +434,27 @@ let mute = 0, voice = 'pim', tune = 'wissel', ac = null, lastClack = 0;   // mut
 const opt = { tempo: 'normaal', vol: 60, ho: true, rep: true };
 const TEMPO = { rustig: { spin: 6, hold: 3600 }, normaal: { spin: 4.3, hold: 2600 }, snel: { spin: 2.6, hold: 1500 } };
 const VOICES = ['pim', 'ronnie', 'alex', 'apparaat', 'uit'];
-let silent = null;
-function claimPlayback() {   // iPhone: ook hoorbaar in stille stand, en niet afhankelijk van de radio
-  try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch {}
-  if (silent || !/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
-  const n = 4000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), s = (o, x) => [...x].forEach((c, i) => b[o + i] = c.charCodeAt());
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let silent = null, claimed = false;
+function claimPlayback() {   // iPhone: ook hoorbaar in stille stand; een stille lus houdt het geluidskanaal open als de radio aan en uit gaat
+  if (!claimed) { claimed = true; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {} }
+  if (!APPLE) return;
+  if (silent) { if (silent.paused) silent.play().catch(() => {}); return; }
+  const n = 8000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), s = (o, x) => [...x].forEach((c, i) => b[o + i] = c.charCodeAt());
   s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); s(36, 'data'); v.setUint32(40, n, true);
-  silent = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); silent.loop = true; silent.play().catch(() => { silent = null; });
+  silent = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); silent.loop = true; silent.play().catch(() => {});
 }
-function audio() {
+function audio(fresh) {   // fresh: nieuwe geluidsmotor, want op iPhone kan de oude stilvallen nadat de radio is geschakeld
   if (mute === 3) return null;
   claimPlayback();
   try {
+    if (ac && (fresh || ac.state === 'closed')) { const old = ac; ac = null; old.onstatechange = null; old.close?.().catch(() => {}); }
     if (!ac) {
-      ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: .12 });
-      ac.onstatechange = () => { if (ac.state !== 'running' && ac.state !== 'closed' && !document.hidden) setTimeout(() => ac.resume().catch(() => {}), 150); };   // onderbroken geluid zelf hervatten
+      const c = ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: .12 });
+      c.onstatechange = () => { if (c === ac && c.state !== 'running' && !document.hidden) setTimeout(() => { if (c === ac) c.resume().catch(() => {}); }, 150); };   // onderbroken geluid zelf hervatten
     }
-    if (ac.state !== 'running') ac.resume(); } catch { return null; }
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+  } catch { return null; }
   prepareSounds();
   return ac;
 }
@@ -555,7 +559,7 @@ async function startMusic(seconds) {
 }
 function stopMusic() {
   if (!music) return; const m = music; music = null; clearTimeout(m.timer);
-  m.out.gain.setTargetAtTime(0, ac.currentTime, .04); setTimeout(() => { try { m.src?.stop(); } catch {} m.out.disconnect(); }, 500);
+  m.out.gain.setTargetAtTime(0, m.out.context.currentTime, .04); setTimeout(() => { try { m.src?.stop(); } catch {} m.out.disconnect(); }, 500);
 }
 
 /* Stem: vooraf opgenomen AI-stemmen (map stem/), met de stem van het apparaat als reserve */
@@ -912,40 +916,45 @@ let ra = null;
 const rp = $('radio'), rv = $('radioVid');
 try { Object.assign(radio.pos, JSON.parse(localStorage.getItem(KEY_RADIO) || '{}')); } catch {}
 const saveRadio = () => { try { localStorage.setItem(KEY_RADIO, JSON.stringify(radio.pos)); } catch {} };
-/* Drie manieren om de radio zachter te zetten:
-   'volume'  gewoon apparaat: het volume van de speler
-   'gain'    iPhone/iPad (Safari negeert dat volume): de radio loopt via een eigen volumeregelaar in het spel
-   'mute'    als dat ook niet mag: stil tijdens een ronde */
-const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-let mode = APPLE ? 'gain' : 'volume', rGain = null, rTest = 0;
+/* 'volume'  gewoon zachter zetten
+   'mute'    iPhone en iPad laten een site het volume niet regelen: daar is de radio stil tijdens een ronde
+   'gain'    iPhone en iPad, als het geluid van NPO door een eigen regelaar in het spel mag lopen: dan wel zachter */
+let mode = 'volume';
 function setMode(m) { mode = m; $('radioVol').hidden = m === 'mute'; }
-if (!APPLE) { const a = document.createElement('audio'); a.volume = .5; setTimeout(() => { if (a.volume !== .5 && !radio.on) setMode('gain'); }, 300); }   // pas na een tel is te zien of het volume echt blijft staan
+if (APPLE) setMode('mute');
+else { const a = document.createElement('audio'); a.volume = .5; setTimeout(() => { if (a.volume !== .5) setMode('mute'); }, 300); }   // pas na een tel is te zien of het volume echt blijft staan
 $('radioVol').value = radio.pos.vol;
 function radioPlay() {   // begint altijd met een verse speler op het live-punt
-  radioDrop(); const a = ra = new Audio(); a.preload = 'none'; if (mode === 'gain') a.crossOrigin = 'anonymous';
-  a.onplaying = () => { if (a === ra) { radio.tries = 0; radioUi(); if (mode === 'gain') testGain(a); } };
+  radioDrop(); const a = ra = new Audio(); a.preload = 'none';
+  a.onplaying = () => { if (a === ra) { radio.tries = 0; radioUi(); } };
   a.onerror = a.onended = () => { if (a === ra) radioLost(); };
-  if (mode === 'gain') try {
-    audio(); rGain = ac.createGain(); rGain.gain.value = 0; rGain.an = ac.createAnalyser(); rGain.an.fftSize = 2048;
-    ac.createMediaElementSource(a).connect(rGain.an); rGain.an.connect(rGain).connect(ac.destination);
-  } catch { rGain = null; setMode('mute'); return radioPlay(); }
-  a.src = RADIO_URL + '?t=' + Date.now(); a.play().catch(() => {}); radioLevel();
+  a.src = RADIO_URL + '?t=' + Date.now(); a.play().catch(() => {}); if (APPLE) { audio(); tryGain(); } radioLevel();
 }
-function radioDrop() { clearInterval(rTest); clearInterval(fadeT); if (rGain) { rGain.disconnect(); rGain = null; } if (ra) { const a = ra; ra = null; a.onerror = a.onended = a.onplaying = null; a.pause(); a.removeAttribute('src'); a.load(); } }
-function testGain(a) {   // komt er echt geluid door de regelaar? zo niet, dan de gewone weg
-  clearInterval(rTest); let n = 0; const buf = new Uint8Array(2048);
-  rTest = setInterval(() => {
-    if (a !== ra || !rGain) return clearInterval(rTest);
-    if (ac.state !== 'running') return void ac.resume().catch(() => {});
-    rGain.an.getByteTimeDomainData(buf); if (buf.some(x => Math.abs(x - 128) > 2)) return clearInterval(rTest);
-    if (++n >= 16) { clearInterval(rTest); setMode('mute'); radioPlay(); }
+let gainTried = false, trial = null, rGain = null;
+function tryGain() {   // loopt onhoorbaar mee terwijl de radio al gewoon speelt; pas als er echt geluid doorheen komt wordt omgeschakeld
+  if (gainTried || !ac) return; gainTried = true;
+  const b = new Audio(), g = ac.createGain(), an = ac.createAnalyser(), buf = new Uint8Array(2048); let n = 0, iv = 0; g.gain.value = 0; an.fftSize = 2048;
+  const fail = why => { clearInterval(iv); if (trial !== b) return; trial = null; b.onerror = null; b.pause(); b.removeAttribute('src'); try { g.disconnect(); an.disconnect(); } catch {}
+    toast(why === 'npo' ? 'NPO staat volumeregeling op iPhone niet toe. De radio is daarom stil tijdens een ronde.' : 'De iPhone geeft het radiogeluid niet door aan het spel. De radio is daarom stil tijdens een ronde.', 6500); };
+  trial = b; b.crossOrigin = 'anonymous'; b.onerror = () => fail('npo');
+  try { ac.createMediaElementSource(b).connect(an); an.connect(g).connect(ac.destination); } catch { return fail('ios'); }
+  b.src = RADIO_URL + '?t=' + Date.now() + 'r'; b.play().catch(() => {});
+  iv = setInterval(() => {
+    if (trial !== b) return clearInterval(iv);
+    an.getByteTimeDomainData(buf);
+    if (b.currentTime > 0 && buf.some(x => Math.abs(x - 128) > 2)) {
+      if (busy) return;   // niet midden in een ronde wisselen
+      clearInterval(iv); trial = null; const old = ra; ra = b; rGain = g; setMode('gain'); b.onplaying = () => radioUi(); b.onerror = b.onended = () => { if (b === ra) radioLost(); };
+      if (old) { old.onerror = old.onended = old.onplaying = null; old.pause(); old.removeAttribute('src'); old.load(); } radioLevel(); radioUi();
+    } else if (++n > 40) fail('ios');
   }, 250);
 }
+function radioDrop() { clearInterval(fadeT); if (trial) { trial.pause(); trial.removeAttribute('src'); trial = null; gainTried = false; } if (rGain) { rGain.disconnect(); rGain = null; if (mode === 'gain') { setMode('mute'); gainTried = false; } } if (ra) { const a = ra; ra = null; a.onerror = a.onended = a.onplaying = null; a.pause(); a.removeAttribute('src'); a.load(); } }
 let fadeT = 0;
 function radioLevel() {   // op de achtergrond vanaf de druk op de knop tot en met het opnoemen; stil bij "geen muziek"
   const shared = radio.share && !radio.shareSilent, el = shared ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .28 : 1);
   clearInterval(fadeT); if (!el) return;
-  if (!shared && mode === 'gain' && rGain) { el.muted = false; const g = rGain.gain, now = ac.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(off ? 0 : goal, now + .4); return; }
+  if (!shared && rGain) { const g = rGain.gain, now = ac.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(off ? 0 : goal, now + .4); return; }
   el.muted = off || (!shared && mode === 'mute' && radio.duck); if (!shared && mode === 'mute') return;
   const from = el.volume; let i = 0;
   fadeT = setInterval(() => { i++; el.volume = Math.max(0, Math.min(1, from + (goal - from) * i / 8)); if (i >= 8) clearInterval(fadeT); }, 50);
@@ -959,7 +968,6 @@ function radioStart() {
 function radioStop() { radio.on = false; radio.duck = busy; radio.tries = 0; if (radio.share) endShare(); radioDrop(); radioUi(); }
 function radioLost() {   // verbinding weg: een paar keer opnieuw proberen
   if (!radio.on || (radio.share && !radio.shareSilent)) return;
-  if (mode === 'gain' && !(ra?.currentTime > 0)) { setMode('mute'); return radioPlay(); }   // de zender staat de regelaar niet toe
   if (radio.tries++ < 5) setTimeout(() => { if (radio.on && (!radio.share || radio.shareSilent)) radioPlay(); }, 2500);
   else { radioStop(); toast('De radio is niet bereikbaar. Controleer de internetverbinding.', 5000); }
 }
@@ -1075,7 +1083,8 @@ function draw() {
   const fresh = loadAll()[cur.id];   // stand uit een ander tabblad meenemen
   if (fresh && fresh.drawn.length > cur.drawn.length) { cur = fresh; fillDrum(); }
   if (cur.drawn.length >= cur.n) return openNew();
-  audio(); unlockVoice(); keepAwake();
+  duck(true);   // eerst de radio wegzetten, daarna pas het geluid van het spel starten
+  audio(APPLE && mode === 'mute'); unlockVoice(); keepAwake();
   const gone = new Set(cur.drawn), left = []; for (let i = 1; i <= cur.n; i++) if (!gone.has(i)) left.push(i);
   const pick = left[randomBelow(left.length)];
   // Eerst opslaan, dan pas de animatie: bij uitval halverwege is het nummer niet kwijt.
@@ -1083,7 +1092,7 @@ function draw() {
   busy = true; renderButton();
   const ball = balls.find(b => b.i === pick);
   if (!ball || REDUCED.matches) { if (ball) balls.splice(balls.indexOf(ball), 1); wake(); return reveal(pick, null); }
-  duck(true); startMusic();
+  startMusic();
   run = { ball, T: TEMPO[opt.tempo].spin, turns: { rustig: 3, normaal: 2, snel: 1 }[opt.tempo], t: 0, phase: 'spin', seek: false, ghost: false, hide: false, done: () => setTimeout(() => reveal(pick, ball), 180) };
   wake();
 }
