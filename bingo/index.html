@@ -51,6 +51,12 @@ h1{font:400 1.1875rem/1.1 var(--num);margin:0}
 main{display:grid;gap:.75rem;padding:0 1rem calc(8rem + env(safe-area-inset-bottom));
   grid-template-columns:minmax(0,1fr)}
 .stage{min-width:0}
+.stage{position:relative}
+#btnMute{position:absolute;z-index:2;right:0;top:0;width:78px;padding:0;border:0;background:none;color:var(--on-felt);font-weight:700;font-size:.8125rem;line-height:1.2;display:grid;justify-items:center;gap:.25rem}
+#btnMute svg{width:48px;height:48px;padding:11px;border-radius:50%;background:var(--felt-2);border:1px solid var(--felt-line)}
+#btnMute[data-m="3"] svg{background:var(--red);border-color:var(--red)}
+#btnMute g{display:none}
+#btnMute[data-m="0"] .i0,#btnMute[data-m="1"] .i1,#btnMute[data-m="2"] .i2,#btnMute[data-m="3"] .i3{display:inline}
 #cv{display:block;width:100%;height:min(47dvh,98vw);min-height:250px}
 
 .called{display:flex;align-items:center;gap:1rem;min-height:92px}
@@ -171,6 +177,14 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
 <main>
   <section class="stage" aria-label="Bingomolen">
     <canvas id="cv" role="img" aria-label="Draaiende bingomolen met ballen"></canvas>
+    <button id="btnMute" data-m="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <g class="i0"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></g>
+        <g class="i1"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/><path d="M3 3l18 18"/></g>
+        <g class="i2"><path d="M4 5h16v11h-8l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></g>
+        <g class="i3"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9.5 5 5m0-5-5 5"/></g>
+      </svg><span id="muteTxt"></span>
+    </button>
     <div class="go"><button id="spin">Draai</button></div>
   </section>
   <section class="side" aria-label="Getrokken nummers">
@@ -217,7 +231,8 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
     <h2 id="hSound">Opties</h2>
     <label class="opt"><input type="checkbox" id="inSnow"> Vallende sneeuw</label>
     <label class="opt"><input type="checkbox" id="inHo"> Ho-ho-ho bij tientallen</label>
-    <label class="opt"><input type="checkbox" id="inMusic"> Muziek en effecten</label>
+    <label class="opt"><input type="checkbox" id="inRep"> Nummers 1 tot en met 9 herhalen</label>
+    <div class="field"><label for="inMute">Geluid</label><select id="inMute"><option value="0">Alles aan</option><option value="1">Geen muziek</option><option value="2">Geen muziek en effecten</option><option value="3">Alles stil, ook geen stem</option></select></div>
     <div class="field"><label for="inTune">Melodie</label><select id="inTune"></select></div>
     <div class="field"><label for="inVol">Muziekvolume</label><input type="range" id="inVol" min="0" max="100" step="5"></div>
     <div class="field"><label for="inTempo">Tempo van de molen</label><select id="inTempo"><option value="rustig">Rustig</option><option value="normaal">Normaal</option><option value="snel">Snel</option></select></div>
@@ -348,17 +363,17 @@ let toastT;
 function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 
 /* ---------- Geluid ---------- */
-let soundOn = true, voice = 'pim', tune = 'wissel', ac = null, lastClack = 0;   // soundOn = muziek en effecten
-const opt = { tempo: 'normaal', vol: 60, ho: true };
+let mute = 0, voice = 'pim', tune = 'wissel', ac = null, lastClack = 0;   // mute: 0 alles aan, 1 geen muziek, 2 ook geen effecten, 3 ook geen stem
+const opt = { tempo: 'normaal', vol: 60, ho: true, rep: true };
 const TEMPO = { rustig: { spin: 6, hold: 3600 }, normaal: { spin: 4.3, hold: 2600 }, snel: { spin: 2.6, hold: 1500 } };
 const VOICES = ['pim', 'ronnie', 'alex', 'apparaat', 'uit'];
 function audio() {
-  if (!soundOn && voice === 'uit') return null;
+  if (mute === 3) return null;
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { return null; }
   return ac;
 }
 function tone(freq, dur, vol, type = 'sine', delay = 0) {
-  if (!soundOn || !ac) return;
+  if (mute > 1 || !ac) return;
   const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
@@ -427,7 +442,7 @@ function playStep(T, i, out, at) {
   }
 }
 function startMusic(seconds) {
-  stopMusic(); if (!soundOn || !ac) return;
+  stopMusic(); if (mute || !ac) return;
   let id = tune;
   if (id === 'wissel') { const o = Object.keys(TUNES).filter(k => k !== lastTune); id = o[randomBelow(o.length)]; }
   lastTune = id;
@@ -458,20 +473,20 @@ function clip(path) {   // haalt een opname op en decodeert hem; mislukt dat, da
 }
 const isTen = n => opt.ho && n % 10 === 0;
 const recorded = () => ['pim', 'ronnie', 'alex'].includes(voice);
-function preloadVoice(num) { if (ac && recorded()) { clip(voice + '/' + num); if (isTen(num)) clip('hohoho'); } }
+function preloadVoice(num) { if (ac && recorded()) { clip(voice + '/' + num); if (isTen(num)) clip('kerstman'); if (num < 10 && opt.rep) clip(voice + '/r' + num); } }
 let talking = [], talkId = 0;
 function stopTalk() { talkId++; talking.forEach(s => { try { s.stop(); } catch {} }); talking = []; tts?.cancel(); }
 async function announce(num, done) {   // tientallen beginnen met "ho-ho-ho"
-  stopTalk(); if (voice === 'uit') return done();
+  stopTalk(); if (voice === 'uit' || mute === 3) return done();
   const id = talkId;
   if (recorded() && ac) {
     const list = await Promise.race([
-      Promise.all([isTen(num) ? clip('hohoho') : 0, clip(voice + '/' + num)]),
+      Promise.all([isTen(num) ? clip('kerstman') : 0, clip(voice + '/' + num), num < 10 && opt.rep ? clip(voice + '/r' + num) : 0]),
       new Promise(ok => setTimeout(() => ok([0, null]), 2500))]);
     if (id !== talkId) return done();
     if (list[1]) {
-      let t = ac.currentTime + .02, last;
-      for (const buf of list) if (buf) { last = ac.createBufferSource(); last.buffer = buf; last.connect(ac.destination); last.start(t); t += buf.duration + .12; talking.push(last); }
+      let t = ac.currentTime + .15, last;   // korte aanloop, zodat het begin van "Nummer" niet wegvalt op een (bluetooth)speaker
+      for (const buf of list) if (buf) { last = ac.createBufferSource(); last.buffer = buf; last.connect(ac.destination); last.start(t); t += buf.duration + .2; talking.push(last); }
       last.onended = done; return;
     }
   }
@@ -486,7 +501,7 @@ function dutchVoice() {
   return voices.filter(v => /^nl\b|^nl_/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0];
 }
 function unlockVoice() {   // iPhone en iPad staan spraak pas toe na een eerste aanroep tijdens een druk op de knop
-  if (voice === 'uit' || !tts || unlockVoice.done) return;
+  if (voice === 'uit' || mute === 3 || !tts || unlockVoice.done) return;
   const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'nl-NL'; tts.speak(u); unlockVoice.done = true;
 }
 function deviceSpeak(num, done) {
@@ -496,7 +511,7 @@ function deviceSpeak(num, done) {
     return done();
   }
   tts.cancel();
-  utter = new SpeechSynthesisUtterance((isTen(num) ? 'Ho, ho, ho! ' : '') + `Nummer ${num}.` + (num > 9 ? ` ${[...String(num)].join(', ')}.` : ''));
+  utter = new SpeechSynthesisUtterance((isTen(num) ? 'Ho, ho, ho! ' : '') + `Nummer ${num}.` + (num > 9 || opt.rep ? ` ${[...String(num)].join(', ')}.` : ''));
   utter.lang = 'nl-NL'; if (v) utter.voice = v; utter.rate = .9;
   utter.onend = utter.onerror = done; tts.speak(utter);
 }
@@ -929,12 +944,12 @@ $('formNew').onsubmit = e => {
   started = true; $('dlgNew').close(); newSession(n, $('inName').value.trim());
 };
 /* Instellingen horen bij het spel zelf. Met het vinkje worden ze ook de standaard voor nieuwe spellen. */
-const FACTORY = { snow: false, sound: true, voice: 'pim', tune: 'wissel', tempo: 'normaal', vol: 60, ho: true };
-const getSet = () => ({ snow: snowOn, sound: soundOn, voice, tune, tempo: opt.tempo, vol: opt.vol, ho: opt.ho });
+const FACTORY = { snow: false, mute: 0, voice: 'pim', tune: 'wissel', tempo: 'normaal', vol: 60, ho: true, rep: true };
+const getSet = () => ({ snow: snowOn, mute, voice, tune, tempo: opt.tempo, vol: opt.vol, ho: opt.ho, rep: opt.rep });
 function defaults() { try { return { ...FACTORY, ...JSON.parse(localStorage.getItem(KEY_SET) || '{}') }; } catch { return FACTORY; } }
 function saveDefaults() { try { localStorage.setItem(KEY_SET, JSON.stringify(getSet())); } catch {} }
 function applySet(o) {
-  const s = { ...defaults(), ...o }; snowOn = s.snow === true; soundOn = s.sound !== false; opt.ho = s.ho !== false;
+  const s = { ...defaults(), ...o }; snowOn = s.snow === true; mute = [0, 1, 2, 3].includes(s.mute) ? s.mute : 0; opt.ho = s.ho !== false; opt.rep = s.rep !== false;
   voice = VOICES.includes(s.voice) ? s.voice : 'pim'; tune = TUNES[s.tune] ? s.tune : 'wissel';
   opt.tempo = Object.hasOwn(TEMPO, s.tempo) ? s.tempo : 'normaal'; opt.vol = s.vol >= 0 && s.vol <= 100 ? +s.vol : 60;
   syncSound(); syncSnow();
@@ -947,25 +962,34 @@ try { $('inDefault').checked = localStorage.getItem(KEY_ASDEF) === '1'; } catch 
 $('inDefault').onchange = e => { try { localStorage.setItem(KEY_ASDEF, e.target.checked ? '1' : '0'); } catch {} if (e.target.checked) saveDefaults(); };
 $('inTune').append(new Option('Afwisselend', 'wissel'), ...Object.entries(TUNES).map(([k, T]) => new Option(T.name, k)));
 $('inTune').onchange = e => {
-  tune = e.target.value; soundOn = true;
+  tune = e.target.value; mute = 0;
   keepSet();
   syncSound(); audio();
   if (busy) { if (run && run.phase !== 'done') startMusic(); } else { stopTalk(); startMusic(7); }   // voorbeeld van 7 seconden, of meteen in de lopende ronde
 };
 $('inVol').oninput = e => { opt.vol = +e.target.value; keepSet(); if (music) music.out.gain.setTargetAtTime(opt.vol / 120, ac.currentTime, .03); };
-$('inVol').onchange = () => { audio(); if (!busy && soundOn && !music) startMusic(4); };
+$('inVol').onchange = () => { audio(); if (!busy && !mute && !music) startMusic(4); };
 $('inTempo').onchange = e => { opt.tempo = e.target.value; keepSet(); };
 $('inHo').onchange = e => { opt.ho = e.target.checked; keepSet(); };
+$('inRep').onchange = e => { opt.rep = e.target.checked; keepSet(); };
 $('btnOptNew').onclick = () => { syncSound(); $('dlgSound').showModal(); };
 function syncSound() {
-  $('inVol').value = opt.vol; $('inTempo').value = opt.tempo; $('inHo').checked = opt.ho;
+  $('inVol').value = opt.vol; $('inTempo').value = opt.tempo; $('inHo').checked = opt.ho; $('inRep').checked = opt.rep;
   $('inTune').value = tune;
-  $('inMusic').checked = soundOn; document.querySelectorAll('[name=voice]').forEach(i => i.checked = i.value === voice);
+  showMute(); document.querySelectorAll('[name=voice]').forEach(i => i.checked = i.value === voice);
 }
 $('btnSound').onclick = () => { syncSound(); $('dlgSound').showModal(); };
-$('inMusic').onchange = e => { soundOn = e.target.checked; keepSet(); syncSound(); audio(); if (!soundOn) stopMusic(); else if (busy) { if (run && run.phase !== 'done') startMusic(); } else tone(784, .2, .1, 'triangle'); };
+const MUTES = [['Geluid aan', 'Alle geluiden aan'], ['Geen muziek', 'Muziek uit'], ['Alleen stem', 'Muziek en effecten uit'], ['Stil', 'Alles stil, ook de stem']];
+function showMute() { $('btnMute').dataset.m = mute; $('muteTxt').textContent = MUTES[mute][0]; $('btnMute').setAttribute('aria-label', 'Geluid wisselen, nu: ' + MUTES[mute][1]); $('inMute').value = mute; }
+function setMute(m) {   // werkt direct, ook midden in een ronde
+  mute = m; showMute(); keepSet(); audio();
+  if (mute) stopMusic(); else if (busy && !music && run && run.phase !== 'done') startMusic();
+  if (mute === 3) stopTalk();
+}
+$('btnMute').onclick = () => { setMute((mute + 1) % 4); toast(MUTES[mute][1], 1600); };
+$('inMute').onchange = e => { setMute(+e.target.value); if (mute < 2 && !busy) tone(784, .2, .1, 'triangle'); };
 $('voices').onchange = e => {
-  voice = e.target.value; keepSet(); syncSound(); cacheVoice();
+  voice = e.target.value; if (mute === 3 && voice !== 'uit') mute = 2; keepSet(); syncSound(); cacheVoice();
   if (voice === 'uit') return stopTalk();
   audio(); if (busy) return;   // tijdens een ronde geldt de nieuwe stem vanaf dit nummer
   stopMusic(); announce(20, () => {});   // meteen een voorbeeld laten horen
@@ -977,8 +1001,8 @@ async function cacheVoice() {
   if (!cur || !recorded() || !('caches' in window)) return;
   const key = voice + cur.n, v = voice, n = Math.min(cur.n, MAX); if (key === cachedKey) return; cachedKey = key;
   try {
-    const c = await caches.open('bingo-stem-v2'), have = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/stem/')[1]));
-    const want = ['hohoho.mp3']; for (let i = 1; i <= n; i++) want.push(`${v}/${i}.mp3`);
+    const c = await caches.open('bingo-stem-v3'), have = new Set((await c.keys()).map(r => new URL(r.url).pathname.split('/stem/')[1]));
+    const want = ['kerstman.mp3']; for (let i = 1; i <= n; i++) want.push(`${v}/${i}.mp3`); for (let i = 1; i < 10; i++) want.push(`${v}/r${i}.mp3`);
     const todo = want.filter(f => !have.has(f)).map(f => 'stem/' + f);
     while (todo.length && cachedKey === key) await c.addAll(todo.splice(0, 10));
   } catch { if (cachedKey === key) cachedKey = ''; }
