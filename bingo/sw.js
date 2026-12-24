@@ -1,5 +1,6 @@
 // Houdt een kopie van de bingosite op het apparaat, zodat hij blijft werken als internet of de site uitvalt.
-const CACHE = 'bingo-v1';
+const CACHE = 'bingo-v2';
+const VOICE = 'bingo-stem-v1';   // opnames van de stemmen: veranderen niet, dus eerst de bewaarde kopie
 const FILES = ['./', './bowlby.woff2', './figtree-500.woff2', './figtree-700.woff2'];
 
 self.addEventListener('install', e => {
@@ -9,7 +10,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('bingo-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('bingo-') && k !== CACHE && k !== VOICE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -17,6 +18,13 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.endsWith('.mp3')) {
+    e.respondWith(caches.open(VOICE).then(async c => {
+      const hit = await c.match(url.pathname); if (hit) return hit;
+      const r = await fetch(e.request); if (r.status === 200) c.put(url.pathname, r.clone()); return r;
+    }));
+    return;
+  }
   const key = e.request.mode === 'navigate' ? './' : e.request;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
