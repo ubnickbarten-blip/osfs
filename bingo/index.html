@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d4438">
+<title>Bingomolen</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23d62839'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Bowlby;src:url(bowlby.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Figtree;src:url(figtree-500.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:Figtree;src:url(figtree-700.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{
+  color-scheme:light;
+  --felt:#0d4438; --felt-2:#145a4a; --felt-line:#2b7463;
+  --on-felt:#f1f7f3; --on-felt-soft:#b4d2c7;
+  --brass:#e0ad4a;
+  --card:#fbfdfb; --ink:#14302a; --ink-soft:#51695f; --rule:#c9d8d1;
+  --red:#d62839; --red-deep:#8f1523;
+  --stamp:#3f5bd6;
+  --num:Bowlby,"Arial Black",Impact,sans-serif;
+  --txt:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100dvh;background:var(--felt);color:var(--on-felt);font:500 1rem/1.45 var(--txt);
+  touch-action:manipulation}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--brass);outline-offset:3px}
+
+header{display:flex;align-items:center;gap:.5rem;
+  padding:calc(.6rem + env(safe-area-inset-top)) 1rem .4rem}
+.title{min-width:0;margin-right:auto}
+h1{font:400 1.25rem/1.1 var(--num);margin:0}
+.sessname{color:var(--on-felt-soft);font-size:.875rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool{min-height:44px;min-width:44px;padding:0 .85rem;border:1px solid var(--felt-line);border-radius:10px;background:transparent;
+  font-weight:700;font-size:.9375rem;white-space:nowrap}
+.tool:hover{background:var(--felt-2)}
+.tool svg{display:block;width:22px;height:22px;margin:0 -.3rem}
+.tool[aria-pressed=false] .on,.tool[aria-pressed=true] .off{display:none}
+
+main{display:grid;gap:.75rem;padding:0 1rem calc(8rem + env(safe-area-inset-bottom));
+  grid-template-columns:minmax(0,1fr)}
+.stage{min-width:0}
+canvas{display:block;width:100%;height:min(47dvh,104vw);min-height:250px}
+
+.called{display:flex;align-items:center;gap:1rem;min-height:92px}
+.slot{flex:none;width:92px;height:92px;border-radius:50%;border:2px dashed var(--felt-line)}
+.slot.full{border-color:transparent}
+.calledtxt{min-width:0;flex:1}
+.count{font-weight:700;font-variant-numeric:tabular-nums}
+.recent{display:flex;gap:.4rem;margin-top:.5rem;min-height:40px}
+
+.ball{--c:#d62839;--d:#7c1220;position:relative;width:var(--s);height:var(--s);border-radius:50%;flex:none;
+  display:grid;place-items:center;
+  background:radial-gradient(circle at 34% 26%,#fff9 0 5%,#fff0 26%),radial-gradient(circle at 40% 34%,var(--c) 40%,var(--d) 100%)}
+.ball>span{width:66%;height:66%;border-radius:50%;background:#fffdf8;color:#1b1b1f;display:grid;place-items:center;
+  font:400 calc(var(--s)*.34)/1 var(--num);letter-spacing:-.02em}
+.ball.d3>span{font-size:calc(var(--s)*.245)}
+.ball u{text-decoration-thickness:.09em;text-underline-offset:.12em}
+
+.go{position:fixed;z-index:5;left:0;right:0;bottom:0;padding:.75rem 1rem calc(1.1rem + env(safe-area-inset-bottom));
+  background:linear-gradient(#0d443800,var(--felt) 28%)}
+#spin{display:block;width:100%;min-height:76px;border:0;border-radius:20px;background:var(--red);color:#fff;
+  font:400 1.75rem/1 var(--num);box-shadow:0 9px 0 var(--red-deep);transform:translateY(0);
+  transition:transform .09s,box-shadow .09s}
+#spin:hover:not(:disabled){background:#e03345}
+#spin:active:not(:disabled),#spin:disabled{transform:translateY(7px);box-shadow:0 2px 0 var(--red-deep)}
+#spin:disabled{background:#a63a46;color:#ffe3e5;cursor:default}
+
+.card{background:var(--card);color:var(--ink);border-radius:14px;padding:.75rem}
+.board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));border:1px solid var(--rule);border-width:1px 0 0 1px;
+  list-style:none;margin:0;padding:0}
+.board li{position:relative;aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--rule);border-width:0 1px 1px 0;
+  font-weight:700;font-size:clamp(.8125rem,1.5vw,1.25rem);font-variant-numeric:tabular-nums;color:var(--ink-soft)}
+.board li.hit{color:#fff}
+.board li.hit::before{content:"";position:absolute;inset:7%;background:var(--stamp);border-radius:48% 52% 55% 45%/52% 46% 54% 48%}
+.board li.hit:nth-child(3n)::before{border-radius:54% 46% 47% 53%/45% 54% 46% 55%;transform:translate(3%,-2%)}
+.board li.hit:nth-child(4n)::before{border-radius:46% 54% 51% 49%/55% 48% 52% 45%;transform:translate(-3%,3%)}
+.board li.last::before{background:var(--red)}
+.board li span{position:relative}
+
+@media (min-width:900px){
+  header{padding:1rem 2rem .5rem}
+  h1{font-size:1.625rem}
+  main{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:1rem 2.5rem;padding:0 2rem 2rem;align-items:start;
+    max-width:1500px;margin:0 auto}
+  .stage{position:sticky;top:0}
+  canvas{height:calc(100dvh - 215px);min-height:320px}
+  .go{position:static;padding:.5rem 0 1rem;max-width:460px;margin:0 auto;background:none}
+  #spin{min-height:88px;font-size:2.125rem}
+  .side{display:grid;gap:1.25rem}
+  .slot{width:150px;height:150px}
+  .count{font-size:1.25rem}
+  .card{padding:1rem}
+}
+@media (max-width:899px){.side{display:grid;gap:.9rem}}
+@media (max-width:899px) and (orientation:landscape){canvas{height:62dvh}}
+
+#reveal{position:fixed;inset:0;z-index:20;background:#062a22cc;border:0;padding:0;width:100%;display:block}
+#reveal .ball{position:absolute;left:0;top:0;transform-origin:0 0}
+
+dialog{border:0;border-radius:18px;padding:0;width:min(30rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);
+  background:var(--card);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#062a22cc}
+.dlg{padding:1.25rem}
+h2{font:400 1.375rem/1.15 var(--num);margin:0 0 1rem}
+label{display:block;font-weight:700;margin:0 0 .35rem}
+.field{margin-bottom:1.1rem}
+input{width:100%;min-height:48px;padding:0 .85rem;border:2px solid var(--rule);border-radius:10px;background:#fff;font-size:1.0625rem}
+input:focus{border-color:var(--stamp);outline:none}
+.presets{display:flex;gap:.5rem;margin-bottom:.5rem}
+.presets button{flex:1;min-height:48px;border:2px solid var(--rule);border-radius:10px;background:#fff;font-weight:700}
+.presets button[aria-pressed=true]{border-color:var(--stamp);background:var(--stamp);color:#fff}
+.err{color:#a3172a;font-weight:700;margin:.4rem 0 0}
+.hint{color:var(--ink-soft);font-size:.9375rem;margin:0 0 1rem}
+.acts{display:flex;gap:.6rem;flex-wrap:wrap}
+.btn{min-height:48px;padding:0 1.1rem;border-radius:10px;border:2px solid var(--rule);background:#fff;font-weight:700}
+.btn:hover{border-color:var(--ink-soft)}
+.btn.main{flex:1;background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{min-height:44px;padding:0 .8rem;font-size:.9375rem}
+.btn.warn{background:#a3172a;border-color:#a3172a;color:#fff}
+.sess{list-style:none;margin:0 0 1.1rem;padding:0}
+.sess li{padding:.85rem 0;border-top:1px solid var(--rule)}
+.sess strong{display:block;overflow-wrap:anywhere}
+.sess .meta{color:var(--ink-soft);font-size:.9375rem;margin-bottom:.55rem}
+
+#toast{position:fixed;z-index:30;left:50%;top:calc(4.4rem + env(safe-area-inset-top));transform:translateX(-50%);
+  width:max-content;max-width:calc(100vw - 2rem);background:var(--card);color:var(--ink);font-weight:700;
+  padding:.7rem 1.1rem;border-radius:12px;box-shadow:0 8px 24px #0005}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Bingomolen</h1>
+    <div class="sessname" id="sessName"></div>
+  </div>
+  <button class="tool" id="btnSound" aria-pressed="true" aria-label="Muziek en stem" title="Muziek en stem aan of uit">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="m17 9.5 5 5m0-5-5 5"/></svg>
+  </button>
+  <button class="tool" id="btnSessions">Sessies</button>
+  <button class="tool" id="btnNew">Nieuw</button>
+</header>
+
+<main>
+  <section class="stage" aria-label="Bingomolen">
+    <canvas id="cv" role="img" aria-label="Draaiende bingomolen met ballen"></canvas>
+    <div class="go"><button id="spin">Draai</button></div>
+  </section>
+  <section class="side" aria-label="Getrokken nummers">
+    <div class="called">
+      <div class="slot" id="slot"></div>
+      <div class="calledtxt">
+        <div class="count" id="count"></div>
+        <div class="recent" id="recent" aria-label="Vorige nummers"></div>
+      </div>
+    </div>
+    <div class="card"><ol class="board" id="board"></ol></div>
+  </section>
+</main>
+
+<button id="reveal" hidden aria-label="Sluiten"></button>
+<div id="live" class="sr" aria-live="assertive"></div>
+<div id="toast" role="status" hidden></div>
+
+<dialog id="dlgNew" aria-labelledby="hNew">
+  <form class="dlg" id="formNew" novalidate>
+    <h2 id="hNew">Nieuw spel</h2>
+    <div class="field">
+      <label for="inN">Aantal ballen</label>
+      <div class="presets" id="presets">
+        <button type="button" data-n="50">50</button><button type="button" data-n="75">75</button><button type="button" data-n="90">90</button>
+      </div>
+      <input id="inN" type="number" inputmode="numeric" min="2" max="300" step="1" value="50">
+      <p class="err" id="errN" hidden>Vul een heel getal van 2 tot en met 300 in.</p>
+    </div>
+    <div class="field">
+      <label for="inName">Naam (mag leeg blijven)</label>
+      <input id="inName" maxlength="40" autocomplete="off" placeholder="Bijvoorbeeld: Ronde 1">
+    </div>
+    <div class="acts">
+      <button type="button" class="btn" data-close>Annuleren</button>
+      <button class="btn main">Start spel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgSess" aria-labelledby="hSess">
+  <div class="dlg">
+    <h2 id="hSess">Opgeslagen sessies</h2>
+    <p class="hint">Elke trekking wordt meteen op dit apparaat bewaard. Met een herstellink open je dezelfde stand op een ander apparaat.</p>
+    <ul class="sess" id="sessList"></ul>
+    <div class="acts"><button type="button" class="btn" data-close>Sluiten</button></div>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const MIN = 2, MAX = 300;
+const COLORS = [['#d62839','#7c1220'],['#f2b01e','#9a6500'],['#2f6fde','#153a80'],['#2f9e55','#135229'],['#8b46c9','#451c6b']];
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- Opslag ---------- */
+const KEY = 'bingo.sessions.v1', KEY_CUR = 'bingo.current', KEY_SOUND = 'bingo.sound';
+let memory = {}, storageOk = true;
+
+function clean(s) {   // geeft een geldige sessie terug, of null
+  if (!s || typeof s !== 'object') return null;
+  const n = Number(s.n);
+  if (!Number.isInteger(n) || n < MIN || n > MAX || !Array.isArray(s.drawn)) return null;
+  const drawn = [...new Set(s.drawn.map(Number))].filter(x => Number.isInteger(x) && x >= 1 && x <= n);
+  const id = String(s.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 20);
+  if (!id) return null;
+  const created = Number(s.created) || Date.now();
+  return { id, n, drawn, name: String(s.name || '').slice(0, 40), created, updated: Number(s.updated) || created };
+}
+function loadAll() {
+  if (!storageOk) return memory;
+  try {
+    const out = {};
+    for (const s of Object.values(JSON.parse(localStorage.getItem(KEY) || '{}'))) { const c = clean(s); if (c) out[c.id] = c; }
+    return out;
+  } catch { return memory; }
+}
+function saveAll(all) {
+  memory = all;
+  try { localStorage.setItem(KEY, JSON.stringify(all)); storageOk = true; }
+  catch {
+    if (storageOk) toast('Opslaan lukt niet in deze browser. Bewaar de herstellink via Sessies.', 7000);
+    storageOk = false;
+  }
+}
+function saveSession(s) { s.updated = Date.now(); const all = loadAll(); all[s.id] = s; saveAll(all); }
+function setCurrent(id) { try { localStorage.setItem(KEY_CUR, id); } catch {} }
+function getCurrent() { try { return localStorage.getItem(KEY_CUR); } catch { return null; } }
+
+/* Herstellink: de volledige stand zit in de link zelf */
+function linkFor(s) {
+  return location.href.split('#')[0] + '#s=' + [s.id, s.n, s.created.toString(36), s.drawn.join('-'), encodeURIComponent(s.name)].join('_');
+}
+function sessionFromHash() {
+  if (!location.hash.startsWith('#s=')) return null;
+  const [id, n, created, drawn, ...name] = location.hash.slice(3).split('_');
+  let nm = ''; try { nm = decodeURIComponent(name.join('_')); } catch {}
+  return clean({ id, n, created: parseInt(created, 36), drawn: drawn ? drawn.split('-') : [], name: nm });
+}
+
+/* ---------- Toeval ---------- */
+function randomBelow(n) {   // eerlijk: elke waarde exact even waarschijnlijk
+  const limit = Math.floor(2 ** 32 / n) * n, a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= limit);
+  return a[0] % n;
+}
+
+/* ---------- Weergave ---------- */
+let cur = null, busy = false;
+const band = (i, n) => Math.min(4, Math.floor((i - 1) * 5 / n));
+const needsLine = i => /^[689]+$/.test(String(i)) && /[69]/.test(String(i));
+function ballEl(i, size) {
+  const b = document.createElement('div'), [c, d] = COLORS[band(i, cur.n)];
+  b.className = 'ball' + (i > 99 ? ' d3' : '');
+  b.style.cssText = `--s:${size}px;--c:${c};--d:${d}`;
+  const s = document.createElement('span'), t = document.createElement(needsLine(i) ? 'u' : 'b');
+  t.style.fontWeight = 400; t.textContent = i; s.append(t); b.append(s);
+  return b;
+}
+const label = s => s.name || 'Spel van ' + new Date(s.created).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function render(hideLast = false) {
+  if (!cur) return;
+  const shown = hideLast ? cur.drawn.slice(0, -1) : cur.drawn, last = shown[shown.length - 1];
+  $('sessName').textContent = label(cur);
+  $('count').textContent = shown.length ? `${shown.length} van ${cur.n} getrokken` : `${cur.n} ballen in de molen`;
+  const slot = $('slot'); slot.replaceChildren(); slot.classList.toggle('full', !!last);
+  if (last) { const b = ballEl(last, 0); b.style.setProperty('--s', slot.offsetWidth + 'px'); b.style.margin = '-2px'; slot.append(b); }
+  $('recent').replaceChildren(...shown.slice(0, -1).reverse().slice(0, 5).map(i => ballEl(i, 40)));
+  const hit = new Set(shown), board = $('board');
+  if (board.childElementCount !== cur.n)
+    board.replaceChildren(...Array.from({ length: cur.n }, (_, k) => {
+      const li = document.createElement('li'), sp = document.createElement('span'); sp.textContent = k + 1; li.append(sp); return li;
+    }));
+  [...board.children].forEach((li, k) => {
+    const h = hit.has(k + 1); li.classList.toggle('hit', h); li.classList.toggle('last', k + 1 === last);
+    if (h) li.setAttribute('aria-label', `${k + 1}, getrokken`); else li.removeAttribute('aria-label');
+  });
+  renderButton();
+}
+function renderButton() {
+  const done = cur && cur.drawn.length >= cur.n;
+  $('spin').disabled = busy;
+  $('spin').textContent = busy ? 'Draait…' : done ? 'Nieuw spel' : 'Draai';
+  $('btnNew').disabled = $('btnSessions').disabled = busy;
+}
+let toastT;
+function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
+
+/* ---------- Geluid ---------- */
+let soundOn = true, ac = null, lastClack = 0;
+try { soundOn = localStorage.getItem(KEY_SOUND) !== '0'; } catch {}
+function audio() {
+  if (!soundOn) return null;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { return null; }
+  return ac;
+}
+function tone(freq, dur, vol, type = 'sine', delay = 0) {
+  if (!soundOn || !ac) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+function clack(v) {
+  const now = performance.now(); if (now - lastClack < 28) return; lastClack = now;
+  tone(900 + Math.random() * 900, .035, Math.min(.05, v / 9000), 'triangle');
+}
+/* Eigen draaiorgeldeuntje: loopt van de druk op de knop tot de aankondiging. Per stap een achtste noot, 0 = rust. */
+const TUNE = [
+  67,0,72,72,76,0,72,0, 74,76,74,72,69,0,67,0, 67,0,71,71,74,0,71,0, 72,74,76,77,79,0,0,0,
+  81,0,81,79,77,0,81,0, 79,0,79,76,72,0,76,0, 74,76,77,74,71,72,74,71, 72,0,76,79,84,0,0,0];
+const BASS = [[48,55,64],[53,57,60],[43,55,59],[48,55,64],[53,57,60],[48,55,64],[43,55,59],[48,55,64]];
+const STEP = .165, hz = m => 440 * 2 ** ((m - 69) / 12);
+let music = null;
+function note(out, m, t, dur, vol, type) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = hz(m);
+  g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .012); g.gain.setValueAtTime(vol, t + dur * .6); g.gain.linearRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(out); o.start(t); o.stop(t + dur + .02);
+}
+function startMusic() {
+  stopMusic(); if (!soundOn || !ac) return;
+  const out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination);
+  const m = music = { out, i: 0, next: ac.currentTime + .06, timer: 0 };
+  const plan = () => {
+    if (m.next < ac.currentTime - .5) m.next = ac.currentTime + .05;   // na een pauze (tabblad weg) niet inhalen
+    while (m.next < ac.currentTime + .35) {
+      const s = m.i % TUNE.length, chord = BASS[s >> 3], n = TUNE[s];
+      if (n) { const long = TUNE[(s + 1) % TUNE.length] === 0 ? 1.7 : .9; note(out, n, m.next, STEP * long, .13, 'square'); note(out, n + 12, m.next, STEP * long, .07, 'triangle'); }
+      if (s % 4 === 0) note(out, chord[0], m.next, STEP * 1.5, .3, 'triangle');
+      if (s % 4 === 2) { note(out, chord[1], m.next, STEP * .8, .12, 'triangle'); note(out, chord[2], m.next, STEP * .8, .12, 'triangle'); }
+      m.i++; m.next += STEP;
+    }
+  };
+  plan(); m.timer = setInterval(plan, 100);
+}
+function stopMusic() {
+  if (!music) return; const m = music; music = null; clearInterval(m.timer);
+  m.out.gain.setTargetAtTime(0, ac.currentTime, .04); setTimeout(() => m.out.disconnect(), 500);
+}
+
+/* Nederlandse stem van het apparaat zelf */
+const tts = window.speechSynthesis; let utter = null, voiceWarned = false, voices = [];
+function readVoices() { voices = tts ? tts.getVoices() : []; }
+readVoices(); tts?.addEventListener?.('voiceschanged', readVoices);
+function dutchVoice() {
+  readVoices();
+  const score = v => (/^nl[-_]nl/i.test(v.lang) ? 10 : 0) + (/natural|online|enhanced|premium|verbeterd|google/i.test(v.name) ? 5 : 0);
+  return voices.filter(v => /^nl\b|^nl_/i.test(v.lang)).sort((a, b) => score(b) - score(a))[0];
+}
+function unlockVoice() {   // iPhone en iPad staan spraak pas toe na een eerste aanroep tijdens een druk op de knop
+  if (!soundOn || !tts) return; tts.cancel();
+  if (!unlockVoice.done) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'nl-NL'; tts.speak(u); unlockVoice.done = true; }
+}
+function announce(num, done) {   // "Nummer 23." en daarna de losse cijfers: "2, 3."
+  if (!soundOn) return done();
+  const v = tts && dutchVoice();
+  if (!tts || (voices.length && !v)) {
+    if (!voiceWarned) { voiceWarned = true; toast('Dit apparaat heeft geen Nederlandse stem. Installeer die in de taalinstellingen van het apparaat.', 7000); }
+    return done();
+  }
+  tts.cancel();
+  utter = new SpeechSynthesisUtterance(`Nummer ${num}.` + (num > 9 ? ` ${[...String(num)].join(', ')}.` : ''));
+  utter.lang = 'nl-NL'; if (v) utter.voice = v; utter.rate = .9;
+  utter.onend = utter.onerror = done; tts.speak(utter);
+}
+function chime() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .5, .11, 'triangle', i * .09)); }
+
+/* ---------- Molen: natuurkunde ---------- */
+const W = 400, H = 432, CX = 200, CY = 178, R = 160, G = 2200;
+const RAMP = { x0: 146, y0: 372, x1: 356, y1: 404 };   // glijgoot onder de molen
+const VANES = 6, VANE_IN = .8;
+const cv = $('cv'), cx = cv.getContext('2d');
+let balls = [], br = 14, theta = 0, omega = 0, hatch = 0, run = null, raf = 0, lastT = 0, acc = 0, calm = 0, view = { k: 1, ox: 0, oy: 0 };
+
+const rampY = x => RAMP.y0 + (x - RAMP.x0) * (RAMP.y1 - RAMP.y0) / (RAMP.x1 - RAMP.x0);
+
+function fillDrum() {
+  const inside = []; const gone = new Set(cur.drawn);
+  for (let i = 1; i <= cur.n; i++) if (!gone.has(i)) inside.push(i);
+  br = Math.min(21, R * Math.sqrt(.4 / cur.n));
+  balls = inside.map(i => {
+    const a = Math.random() * Math.PI, d = Math.sqrt(Math.random()) * (R - br - 4);
+    return { i, x: CX + Math.cos(a) * d, y: CY + Math.sin(a) * d, vx: 0, vy: 0, a: Math.random() * 6.28, w: 0 };
+  });
+  theta = omega = hatch = 0; run = null;
+  for (let k = 0; k < 260; k++) physics(1 / 240, true);
+  for (const b of balls) b.vx = b.vy = b.w = 0;
+  sprites(); wake();
+}
+
+function physics(dt, quiet) {
+  const star = run && run.seek ? run.ball : null;
+  for (const b of balls) {
+    b.vy += G * dt; b.vx *= .9995; b.vy *= .9995;
+    if (b === star) { b.vx += (CX - b.x) * 60 * dt; b.vy += G * 1.2 * dt; }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+  }
+  // bal tegen bal
+  const D = 2 * br, D2 = D * D;
+  for (let it = 0; it < 2; it++)
+    for (let i = 0; i < balls.length; i++) {
+      const p = balls[i];
+      for (let j = i + 1; j < balls.length; j++) {
+        const q = balls[j], dx = q.x - p.x; if (dx > D || dx < -D) continue;
+        const dy = q.y - p.y, d2 = dx * dx + dy * dy; if (d2 >= D2 || d2 === 0) continue;
+        if (run && run.ghost && (p === star || q === star)) continue;
+        const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = (D - d) * .45;
+        const wp = p === star ? .12 : q === star ? .88 : .5, wq = 1 - wp;   // de gekozen bal is zwaarder en zakt naar het luik
+        p.x -= nx * pen * 2 * wp; p.y -= ny * pen * 2 * wp; q.x += nx * pen * 2 * wq; q.y += ny * pen * 2 * wq;
+        if (it) continue;
+        const rv = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
+        if (rv < 0) {
+          const e = rv < -60 ? 1.4 : 1, jmp = -e * rv;
+          p.vx -= jmp * nx * wp; p.vy -= jmp * ny * wp; q.vx += jmp * nx * wq; q.vy += jmp * ny * wq;
+          if (!quiet && rv < -260) clack(-rv);
+        }
+      }
+    }
+  // bal tegen schoepen en wand
+  for (const b of balls) {
+    for (let v = 0; v < VANES; v++) {
+      const a = theta + Math.PI / 2 + (v + .5) * Math.PI * 2 / VANES, ux = Math.cos(a), uy = Math.sin(a);
+      const rx = b.x - CX, ry = b.y - CY, s = Math.max(R * VANE_IN, Math.min(R, rx * ux + ry * uy));
+      const px = rx - ux * s, py = ry - uy * s, d = Math.hypot(px, py), m = br + 2;
+      if (d >= m || d === 0) continue;
+      const nx = px / d, ny = py / d; b.x += nx * (m - d); b.y += ny * (m - d);
+      const rv = (b.vx + omega * uy * s) * nx + (b.vy - omega * ux * s) * ny;
+      if (rv < 0) { b.vx -= 1.2 * rv * nx; b.vy -= 1.2 * rv * ny; }
+    }
+    const rx = b.x - CX, ry = b.y - CY, d = Math.hypot(rx, ry), lim = R - br;
+    if (d > lim) {
+      const nx = rx / d, ny = ry / d; b.x = CX + nx * lim; b.y = CY + ny * lim;
+      const vn = b.vx * nx + b.vy * ny; if (vn > 0) { const e = vn > 80 ? 1.35 : 1; b.vx -= e * vn * nx; b.vy -= e * vn * ny; if (!quiet && vn > 300) clack(vn); }
+      const tx = -ny, ty = nx, slip = omega * R - (b.vx * tx + b.vy * ty), f = Math.min(1, dt * 7);
+      b.vx += tx * slip * f; b.vy += ty * slip * f;
+      b.w += ((omega * R - slip) / br - b.w) * Math.min(1, dt * 12);
+    }
+    b.w *= 1 - dt * .8;
+  }
+}
+
+/* Verloop: draaien, uitlopen, luik open, vallen, rollen */
+const T_SPIN = 4.3, UP = .18, DOWN = .38, TURNS = 2;
+function spinPos(u) {   // 0..1 naar 0..1 met rustig optrekken en uitlopen
+  const v = 1 / (1 - UP / 2 - DOWN / 2);
+  if (u <= 0) return [0, 0]; if (u >= 1) return [1, 0];
+  if (u < UP) return [v * u * u / (2 * UP), v * u / UP];
+  if (u < 1 - DOWN) return [v * (u - UP / 2), v];
+  const r = 1 - u; return [1 - v * r * r / (2 * DOWN), v * r / DOWN];
+}
+function step(dt) {
+  if (run) {
+    run.t += dt;
+    if (run.phase === 'spin') {
+      const [s, v] = spinPos(run.t / T_SPIN), full = TURNS * Math.PI * 2;
+      theta = s * full; omega = v * full / T_SPIN;
+      run.seek = run.t > T_SPIN * .72;
+      if (run.t >= T_SPIN) { theta = 0; omega = 0; run.phase = 'open'; run.t = 0; }
+    } else if (run.phase === 'open') {
+      run.ghost = run.t > .45;
+      const b = run.ball, d = Math.hypot(b.x - CX, b.y - CY);
+      if (run.t > .2) hatch = Math.min(1, hatch + dt * 7);
+      if ((hatch >= 1 && Math.abs(b.x - CX) < br * .45 && d > R - br - 3) || run.t > 2) {
+        balls.splice(balls.indexOf(b), 1); b.x = CX; b.vx = 0; b.vy = 60; run.phase = 'fall'; run.t = 0; run.seek = false;
+      }
+    } else if (run.phase === 'fall') {
+      const b = run.ball; b.vy += G * .8 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+      if (run.t > .3) hatch = Math.max(0, hatch - dt * 6);
+      const y = rampY(b.x) - br;
+      if (b.y >= y) {
+        if (b.vy > 90) clack(b.vy); b.y = y; b.vy = b.vy > 90 ? -b.vy * .32 : 0;
+        b.vx += 420 * dt + (b.w === 0 ? 45 : 0); b.w = b.vx / br;
+      }
+      if (b.x >= RAMP.x1 - br - 6) { b.x = RAMP.x1 - br - 6; hatch = 0; run.phase = 'done'; clack(600); const cb = run.done; cb(); }
+    }
+  }
+  physics(dt);
+}
+function frame(t) {
+  raf = 0;
+  const dt = Math.min(.05, (t - lastT) / 1000 || 0); lastT = t; acc += dt;
+  while (acc >= 1 / 240) { step(1 / 240); acc -= 1 / 240; }
+  paint();
+  let e = 0; for (const b of balls) e = Math.max(e, b.vx * b.vx + b.vy * b.vy);
+  calm = (!run || run.phase === 'done') && e < 500 ? calm + dt : 0;
+  if (calm < .5) raf = requestAnimationFrame(frame); else lastT = 0;
+}
+function wake() { calm = 0; if (!raf) { lastT = performance.now(); raf = requestAnimationFrame(frame); } }
+
+/* ---------- Molen: tekenen ---------- */
+const sprite = new Map();
+function sprites() {
+  sprite.clear(); if (!cur) return;
+  const px = Math.max(8, Math.ceil(br * 2 * view.k)), r = px / 2;
+  for (let i = 1; i <= cur.n; i++) {
+    const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d');
+    const [a, b] = COLORS[band(i, cur.n)], gr = g.createRadialGradient(r * .8, r * .7, r * .3, r, r, r);
+    gr.addColorStop(0, a); gr.addColorStop(.6, a); gr.addColorStop(1, b);
+    g.fillStyle = gr; g.beginPath(); g.arc(r, r, r - .5, 0, 7); g.fill();
+    g.fillStyle = '#fffdf8'; g.beginPath(); g.arc(r, r, r * .68, 0, 7); g.fill();
+    const s = String(i), fs = r * [0, .95, .8, .56][s.length];
+    g.fillStyle = '#1b1b1f'; g.font = `400 ${fs}px Bowlby, "Arial Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.fillText(s, r, r + fs * .36);
+    if (needsLine(i)) { const w = g.measureText(s).width; g.fillRect(r - w / 2, r + fs * .45, w, Math.max(1, fs * .09)); }
+    sprite.set(i, c);
+  }
+}
+function drawBall(b) {
+  const s = sprite.get(b.i); if (!s) return;
+  cx.save(); cx.translate(b.x, b.y); cx.rotate(b.a); cx.drawImage(s, -br, -br, br * 2, br * 2); cx.restore();
+}
+function paint() {
+  const { k, ox, oy } = view;
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height); cx.setTransform(k, 0, 0, k, ox, oy);
+  cx.lineCap = 'round'; cx.lineJoin = 'round';
+  // poten en voet
+  cx.strokeStyle = '#8a5a1c'; cx.lineWidth = 11;
+  cx.beginPath(); cx.moveTo(CX, CY); cx.lineTo(36, 418); cx.moveTo(CX, CY); cx.lineTo(364, 418); cx.stroke();
+  cx.strokeStyle = '#b97f2c'; cx.lineWidth = 6; cx.stroke();
+  cx.strokeStyle = '#8a5a1c'; cx.lineWidth = 12; cx.beginPath(); cx.moveTo(16, 422); cx.lineTo(384, 422); cx.stroke();
+  // binnenkant trommel
+  cx.fillStyle = '#08322a'; cx.beginPath(); cx.arc(CX, CY, R, 0, 7); cx.fill();
+  // draden achter de ballen, draaien mee
+  cx.save(); cx.translate(CX, CY); cx.rotate(theta);
+  cx.strokeStyle = '#e0ad4a4d'; cx.lineWidth = 1.5;
+  for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12; cx.beginPath(); cx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18); cx.lineTo(Math.cos(a) * R, Math.sin(a) * R); cx.stroke(); }
+  for (const q of [.35, .68]) { cx.beginPath(); cx.arc(0, 0, R * q, 0, 7); cx.stroke(); }
+  // schoepen
+  cx.strokeStyle = '#e0ad4a'; cx.lineWidth = 4;
+  for (let v = 0; v < VANES; v++) { const a = Math.PI / 2 + (v + .5) * Math.PI * 2 / VANES; cx.beginPath(); cx.moveTo(Math.cos(a) * R * VANE_IN, Math.sin(a) * R * VANE_IN); cx.lineTo(Math.cos(a) * R, Math.sin(a) * R); cx.stroke(); }
+  cx.restore();
+  for (const b of balls) drawBall(b);
+  // buitenring met luik onderin
+  cx.save(); cx.translate(CX, CY); cx.rotate(theta);
+  const hw = Math.max(.11, Math.asin(Math.min(.9, br * 1.35 / R))), q = Math.PI / 2;
+  cx.lineCap = 'butt';
+  cx.strokeStyle = '#8a5a1c'; cx.lineWidth = 14; cx.beginPath(); cx.arc(0, 0, R + 6, q + hw, q - hw + Math.PI * 2); cx.stroke();
+  cx.strokeStyle = '#e0ad4a'; cx.lineWidth = 9; cx.beginPath(); cx.arc(0, 0, R + 6, q + hw, q - hw + Math.PI * 2); cx.stroke();
+  cx.fillStyle = '#8a5a1c';
+  for (let i = 1; i < 16; i++) { const a = q + i * Math.PI / 8; cx.beginPath(); cx.arc(Math.cos(a) * (R + 6), Math.sin(a) * (R + 6), 2.2, 0, 7); cx.fill(); }
+  const sl = hatch * hw * 2.1;   // luik schuift open langs de ring
+  cx.strokeStyle = '#d62839'; cx.lineWidth = 11; cx.beginPath(); cx.arc(0, 0, R + 6 + hatch * 3, q - hw + sl, q + hw + sl); cx.stroke();
+  // as en zwengel
+  cx.lineCap = 'round'; cx.strokeStyle = '#8a5a1c'; cx.lineWidth = 11; cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(52, -30); cx.stroke();
+  cx.strokeStyle = '#f0c876'; cx.lineWidth = 6; cx.stroke();
+  cx.fillStyle = '#8a5a1c'; cx.beginPath(); cx.arc(0, 0, 17, 0, 7); cx.fill();
+  cx.fillStyle = '#f0c876'; cx.beginPath(); cx.arc(0, 0, 12, 0, 7); cx.fill();
+  cx.fillStyle = '#d62839'; cx.beginPath(); cx.arc(52, -30, 12, 0, 7); cx.fill();
+  cx.restore();
+  // glijgoot
+  cx.strokeStyle = '#8a5a1c'; cx.lineWidth = 10;
+  const o = 5; cx.beginPath(); cx.moveTo(RAMP.x0, RAMP.y0 - 14); cx.lineTo(RAMP.x0, RAMP.y0 + o); cx.lineTo(RAMP.x1, RAMP.y1 + o); cx.lineTo(RAMP.x1, RAMP.y1 - 22); cx.stroke();
+  cx.strokeStyle = '#e0ad4a'; cx.lineWidth = 6; cx.stroke();
+  if (run && run.phase !== 'spin' && run.phase !== 'open' && !run.hide) drawBall(run.ball);
+}
+function resize() {
+  const dpr = Math.min(2.5, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const k = Math.min(cv.width / W, cv.height / H); view = { k, ox: (cv.width - W * k) / 2, oy: (cv.height - H * k) / 2 };
+  sprites(); paint();
+}
+
+/* ---------- Trekken ---------- */
+function draw() {
+  if (busy || !cur) return;
+  const fresh = loadAll()[cur.id];   // stand uit een ander tabblad meenemen
+  if (fresh && fresh.drawn.length > cur.drawn.length) { cur = fresh; fillDrum(); }
+  if (cur.drawn.length >= cur.n) return openNew();
+  audio(); unlockVoice(); keepAwake();
+  const gone = new Set(cur.drawn), left = []; for (let i = 1; i <= cur.n; i++) if (!gone.has(i)) left.push(i);
+  const pick = left[randomBelow(left.length)];
+  // Eerst opslaan, dan pas de animatie: bij uitval halverwege is het nummer niet kwijt.
+  cur.drawn.push(pick); saveSession(cur);
+  busy = true; renderButton();
+  const ball = balls.find(b => b.i === pick);
+  if (!ball || REDUCED.matches) { if (ball) balls.splice(balls.indexOf(ball), 1); wake(); return reveal(pick, null); }
+  startMusic();
+  run = { ball, t: 0, phase: 'spin', seek: false, ghost: false, hide: false, done: () => setTimeout(() => reveal(pick, ball), 180) };
+  wake();
+}
+function reveal(num, ball) {
+  const wrap = $('reveal'), size = Math.min(innerWidth * .78, innerHeight * .62, 560), el = ballEl(num, size);
+  wrap.replaceChildren(el); wrap.hidden = false; stopMusic(); chime(); $('live').textContent = 'Nummer ' + num;
+  const mid = `translate(${(innerWidth - size) / 2}px,${(innerHeight - size) / 2}px) scale(1)`;
+  let from = `translate(${innerWidth / 2 - size * .3}px,${innerHeight / 2 - size * .3}px) scale(.6)`;
+  if (ball) {
+    const r = cv.getBoundingClientRect(), d = cv.width / cv.clientWidth, s = br * view.k / d;
+    from = `translate(${r.left + (view.ox + ball.x * view.k) / d - s}px,${r.top + (view.oy + ball.y * view.k) / d - s}px) scale(${2 * s / size})`;
+    run.hide = true; paint();
+  }
+  el.style.transform = mid;
+  const still = REDUCED.matches;
+  if (!still) el.animate([{ transform: from }, { transform: mid }], { duration: 520, easing: 'cubic-bezier(.2,1.25,.4,1)' });
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true; clearTimeout(timer); wrap.onclick = null;
+    render(); run = null;
+    const s = $('slot').getBoundingClientRect(), visible = s.top >= 0 && s.bottom <= innerHeight;
+    const end = () => { wrap.hidden = true; wrap.replaceChildren(); busy = false; renderButton(); if (!document.querySelector('dialog[open]')) $('spin').focus({ preventScroll: true }); };
+    if (still || !visible) return end();
+    wrap.animate([{ backgroundColor: '#062a22cc' }, { backgroundColor: '#062a2200' }], { duration: 380, fill: 'forwards', id: 'bg' });
+    const an = el.animate([{ transform: mid }, { transform: `translate(${s.left}px,${s.top}px) scale(${s.width / size})` }], { duration: 380, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' });
+    an.onfinish = () => { wrap.getAnimations().forEach(a => a.cancel()); end(); };
+  };
+  // Sluit als de bal lang genoeg in beeld was en de stem is uitgesproken, uiterlijk na 8 seconden.
+  let shown = false, spoken = false;
+  const maybe = () => { if (shown && spoken) close(); };
+  setTimeout(() => { shown = true; maybe(); }, 2600);
+  setTimeout(() => announce(num, () => { spoken = true; maybe(); }), 650);
+  const timer = setTimeout(close, 8000);
+  setTimeout(() => { if (!closed) wrap.onclick = close; }, 600);
+}
+let lock = null;
+async function keepAwake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
+
+/* ---------- Sessies ---------- */
+function open(s, msg) { cur = s; setCurrent(s.id); render(); fillDrum(); if (msg) toast(msg); }
+function newSession(n, name) {
+  const id = Date.now().toString(36) + randomBelow(46656).toString(36);
+  const s = { id, n, name, drawn: [], created: Date.now(), updated: Date.now() };
+  saveSession(s); open(s);
+  try { navigator.storage?.persist?.(); } catch {}
+}
+function syncPresets() { document.querySelectorAll('#presets button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.n === $('inN').value))); }
+function openNew() {
+  $('inN').value = cur ? cur.n : 50; $('inName').value = ''; $('errN').hidden = true; syncPresets();
+  document.querySelector('#dlgNew [data-close]').hidden = !cur;
+  if (!$('dlgNew').open) $('dlgNew').showModal();
+}
+function listSessions() {
+  const all = Object.values(loadAll()).sort((a, b) => b.updated - a.updated);
+  $('sessList').replaceChildren(...all.map(s => {
+    const li = document.createElement('li'), nm = document.createElement('strong'), m = document.createElement('div'), acts = document.createElement('div');
+    const active = cur && s.id === cur.id;
+    nm.textContent = label(s) + (active ? ' (nu open)' : '');
+    m.className = 'meta'; m.textContent = `${s.drawn.length} van ${s.n} getrokken, laatst gebruikt ${new Date(s.updated).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+    acts.className = 'acts';
+    const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = t; b.onclick = () => fn(b); acts.append(b); return b; };
+    if (!active) btn('Openen', () => { $('dlgSess').close(); open(s, 'Sessie geopend'); });
+    btn('Herstellink', b => shareLink(s, b));
+    if (!active) btn('Verwijderen', b => {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Zeker weten?'; b.classList.add('warn'); return; }
+      const a = loadAll(); delete a[s.id]; saveAll(a); listSessions();
+    });
+    li.append(nm, m, acts); return li;
+  }));
+}
+async function shareLink(s, b) {
+  const url = linkFor(s);
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) {
+    try { await navigator.share({ title: 'Bingo: ' + label(s), url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); b.textContent = 'Link gekopieerd'; setTimeout(() => b.textContent = 'Herstellink', 2000); }
+  catch { prompt('Kopieer deze link:', url); }
+}
+
+/* ---------- Bediening ---------- */
+$('spin').onclick = draw;
+$('btnNew').onclick = openNew;
+$('btnSessions').onclick = () => { listSessions(); $('dlgSess').showModal(); };
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('dlgNew').addEventListener('cancel', e => { if (!cur) e.preventDefault(); });
+$('dlgNew').addEventListener('close', () => { if (!cur) openNew(); });
+$('presets').onclick = e => { const n = e.target.dataset.n; if (n) { $('inN').value = n; $('errN').hidden = true; syncPresets(); } };
+$('inN').oninput = syncPresets;
+$('formNew').onsubmit = e => {
+  e.preventDefault();
+  const n = Number($('inN').value);
+  if (!Number.isInteger(n) || n < MIN || n > MAX) { $('errN').hidden = false; $('inN').focus(); return; }
+  newSession(n, $('inName').value.trim()); $('dlgNew').close();
+};
+function syncSound() { $('btnSound').setAttribute('aria-pressed', String(soundOn)); }
+$('btnSound').onclick = () => { soundOn = !soundOn; try { localStorage.setItem(KEY_SOUND, soundOn ? '1' : '0'); } catch {} syncSound(); if (!soundOn) { stopMusic(); tts?.cancel(); } else { audio(); tone(784, .2, .1, 'triangle'); } };
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !e.repeat && (e.target === document.body) && !document.querySelector('dialog[open]')) { e.preventDefault(); draw(); }
+});
+addEventListener('storage', e => {
+  if (e.key !== KEY || busy || !cur) return;
+  const s = loadAll()[cur.id]; if (s && s.drawn.length !== cur.drawn.length) open(s);
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cur && cur.drawn.length) keepAwake(); });
+
+function boot() {
+  syncSound(); resize();
+  const linked = sessionFromHash(), hadLink = location.hash.startsWith('#s=');
+  if (hadLink) history.replaceState(null, '', location.pathname + location.search);
+  if (linked) {
+    const have = loadAll()[linked.id];
+    const s = have && have.drawn.length >= linked.drawn.length ? have : linked;
+    saveSession(s); return open(s, `Sessie hersteld: ${s.drawn.length} van ${s.n} getrokken`);
+  }
+  const all = loadAll(), s = all[getCurrent()] || Object.values(all).sort((a, b) => b.updated - a.updated)[0];
+  if (s) open(s, s.drawn.length ? `Sessie hersteld: ${s.drawn.length} van ${s.n} getrokken` : ''); else openNew();
+  if (hadLink) toast('Deze herstellink is niet volledig. Kopieer hem opnieuw.', 6000);
+}
+addEventListener('hashchange', () => { if (!busy && location.hash.startsWith('#s=')) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); boot(); } });
+new ResizeObserver(resize).observe(cv);
+boot();
+document.fonts?.load('20px Bowlby').then(() => { sprites(); paint(); });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

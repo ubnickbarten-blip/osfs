@@ -68,6 +68,7 @@ jobs:
           mkdir -p site/static
           cp static/index.html site/index.html
           cp static/chart.umd.min.js site/static/
+          cp -r bingo site/bingo          # bingomolen: losse pagina op /bingo/
           touch site/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
