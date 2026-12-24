@@ -131,7 +131,8 @@ kbd{font:700 .875rem/1 var(--txt);color:var(--on-felt);background:var(--felt-2);
 #radio .ttl{font:400 max(13px,7cqw)/1.12 var(--num);margin:1.5cqw 0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 #radio .art{font-size:max(12px,5cqw);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .eq{display:flex;align-items:flex-end;gap:1.4cqw;height:24cqw;flex:none}
-.eq i{width:3cqw;height:18%;background:#ffd15c;border-radius:1cqw;transform-origin:bottom}
+.eq i{width:3cqw;height:18%;background:#ffd15c;border-radius:1cqw;transform-origin:bottom;will-change:transform}
+body.busy .eq i{animation-play-state:paused!important}
 #radio.on .eq i{height:100%;animation:eq 1s infinite alternate ease-in-out}
 .eq i:nth-child(2){animation-duration:.7s!important}.eq i:nth-child(3){animation-duration:1.25s!important}.eq i:nth-child(4){animation-duration:.85s!important}.eq i:nth-child(5){animation-duration:1.1s!important}
 #radio:not(.on) .eq i{animation:none}
@@ -422,7 +423,7 @@ function render(hideLast = false) {
 }
 function renderButton() {
   const done = cur && cur.drawn.length >= cur.n;
-  $('spin').disabled = busy;
+  $('spin').disabled = busy; document.body.classList.toggle('busy', busy);
   $('spin').textContent = busy ? 'Draait…' : done ? 'Nieuw spel' : 'Draai';
   $('btnNew').disabled = $('btnSessions').disabled = busy;
 }
@@ -436,7 +437,8 @@ const TEMPO = { rustig: { spin: 6, hold: 3600 }, normaal: { spin: 4.3, hold: 260
 const VOICES = ['pim', 'ronnie', 'alex', 'apparaat', 'uit'];
 function audio() {
   if (mute === 3) return null;
-  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { return null; }
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: .12 }); if (ac.state !== 'running') ac.resume(); } catch { return null; }
+  prepareSounds();
   return ac;
 }
 function tone(freq, dur, vol, type = 'sine', delay = 0) {
@@ -445,9 +447,11 @@ function tone(freq, dur, vol, type = 'sine', delay = 0) {
   o.type = type; o.frequency.setValueAtTime(freq, t); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
 }
-function clack(v) {
-  const now = performance.now(); if (now - lastClack < 28) return; lastClack = now;
-  tone(900 + Math.random() * 900, .035, Math.min(.05, v / 9000), 'triangle');
+let clacks = null, lastPrep = false;
+function clack(v) {   // kant-en-klare tikjes in plaats van telkens een nieuwe toon
+  const now = performance.now(); if (now - lastClack < 45 || mute > 1 || !clacks) return; lastClack = now;
+  const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = clacks[Math.random() * clacks.length | 0]; g.gain.value = Math.min(.05, v / 9000);
+  s.connect(g).connect(ac.destination); s.start();
 }
 /* Melodieën: loopt van de druk op de knop tot de aankondiging. Alles is rechtenvrij (van vóór 1929) of eigen werk.
    mel: noot en lengte in stappen, r = rust, | = maatstreep. ch: akkoorden van elk `len` stappen. pick: opmaat in stappen. */
@@ -485,17 +489,17 @@ for (const T of Object.values(TUNES)) {   // tekst omzetten naar noten per stap
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 let music = null, lastTune = '', noise = null;
 function note(out, m, t, dur, vol, type) {
-  const o = ac.createOscillator(), g = ac.createGain();
+  const o = out.context.createOscillator(), g = out.context.createGain();
   o.type = type; o.frequency.value = hz(m);
   g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .012); g.gain.setValueAtTime(vol, t + dur * .6); g.gain.linearRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(out); o.start(t); o.stop(t + dur + .02);
 }
 function bell(out, t, vol) {   // arrenslee: korte hoge ruis met een paar tikjes klank
-  if (!noise) { noise = ac.createBuffer(1, ac.sampleRate * .12, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  if (!noise) { noise = out.context.createBuffer(1, out.context.sampleRate * .12, out.context.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = out.context.createBufferSource(), f = out.context.createBiquadFilter(), g = out.context.createGain();
   s.buffer = noise; f.type = 'highpass'; f.frequency.value = 6500; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + .1);
   s.connect(f).connect(g).connect(out); s.start(t);
-  for (const h of [4186, 5588]) { const o = ac.createOscillator(), q = ac.createGain(); o.frequency.value = h; q.gain.setValueAtTime(vol * .22, t); q.gain.exponentialRampToValueAtTime(.0001, t + .09); o.connect(q).connect(out); o.start(t); o.stop(t + .1); }
+  for (const h of [4186, 5588]) { const o = out.context.createOscillator(), q = out.context.createGain(); o.frequency.value = h; q.gain.setValueAtTime(vol * .22, t); q.gain.exponentialRampToValueAtTime(.0001, t + .09); o.connect(q).connect(out); o.start(t); o.stop(t + .1); }
 }
 function playStep(T, i, out, at) {
   const S = T.step, n = T.steps[i % T.steps.length];
@@ -508,23 +512,37 @@ function playStep(T, i, out, at) {
     if (T.bells && k % T.bells === 0) bell(out, at, k === 0 ? .16 : .1);
   }
 }
-function startMusic(seconds) {
-  stopMusic(); if (mute || !ac || (radio.on && !seconds)) return;   // de radio vervangt het deuntje
+/* Elke melodie wordt één keer vooraf uitgerekend en daarna als één geluid afgespeeld: dat hapert niet als de telefoon of pc het druk heeft */
+const tuneBuf = {};
+function renderTune(id) {
+  return tuneBuf[id] ||= (async () => {
+    const T = TUNES[id], rate = ac.sampleRate, len = T.steps.length * T.step, O = window.OfflineAudioContext || window.webkitOfflineAudioContext, o = new O(1, Math.round(len * rate), rate);
+    for (let i = 0; i < T.steps.length; i++) playStep(T, i, o.destination, i * T.step);
+    return new Promise((ok, no) => { o.oncomplete = e => ok(e.renderedBuffer); const p = o.startRendering(); p?.catch?.(no); });
+  })().catch(() => { delete tuneBuf[id]; return null; });
+}
+async function prepareSounds() {
+  if (lastPrep) return; lastPrep = true;
+  clacks = Array.from({ length: 6 }, (_, k) => {
+    const n = Math.round(ac.sampleRate * .04), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), f = 900 + k * 170;
+    for (let i = 0; i < n; i++) { const x = i / ac.sampleRate, ph = x * f % 1; d[i] = (4 * Math.abs(ph - .5) - 1) * Math.exp(-x * 130) * Math.min(1, i / 20); } return b;
+  });
+  for (const id of Object.keys(TUNES)) await renderTune(id);
+}
+async function startMusic(seconds) {
+  stopMusic(); if (mute || !ac) return;
   let id = tune;
   if (id === 'wissel') { const o = Object.keys(TUNES).filter(k => k !== lastTune); id = o[randomBelow(o.length)]; }
   lastTune = id;
-  const T = TUNES[id], out = ac.createGain(); out.gain.value = opt.vol / 120; out.connect(ac.destination);
-  const m = music = { out, i: 0, next: ac.currentTime + .06, timer: 0 }, end = seconds ? m.next + seconds : Infinity;
-  const plan = () => {
-    if (ac.currentTime > end) return stopMusic();
-    if (m.next < ac.currentTime - .5) m.next = ac.currentTime + .05;   // na een pauze (tabblad weg) niet inhalen
-    while (m.next < ac.currentTime + .35) { playStep(T, m.i, out, m.next); m.i++; m.next += T.step; }
-  };
-  plan(); m.timer = setInterval(plan, 100);
+  const out = ac.createGain(); out.gain.value = opt.vol / 120; out.connect(ac.destination);
+  const m = music = { out, src: null, timer: 0 }, buf = await renderTune(id);
+  if (music !== m || !buf) return;   // ondertussen gestopt of vervangen
+  m.src = ac.createBufferSource(); m.src.buffer = buf; m.src.loop = true; m.src.connect(out); m.src.start(ac.currentTime + .03);
+  if (seconds) m.timer = setTimeout(() => { if (music === m) stopMusic(); }, seconds * 1000);
 }
 function stopMusic() {
-  if (!music) return; const m = music; music = null; clearInterval(m.timer);
-  m.out.gain.setTargetAtTime(0, ac.currentTime, .04); setTimeout(() => m.out.disconnect(), 500);
+  if (!music) return; const m = music; music = null; clearTimeout(m.timer);
+  m.out.gain.setTargetAtTime(0, ac.currentTime, .04); setTimeout(() => { try { m.src?.stop(); } catch {} m.out.disconnect(); }, 500);
 }
 
 /* Stem: vooraf opgenomen AI-stemmen (map stem/), met de stem van het apparaat als reserve */
@@ -883,14 +901,14 @@ const saveRadio = () => { try { localStorage.setItem(KEY_RADIO, JSON.stringify(r
 const canVolume = (() => { const a = document.createElement('audio'); a.volume = .5; return a.volume === .5; })();   // iPhone laat het volume niet door een site regelen
 $('radioVol').hidden = !canVolume; $('radioVol').value = radio.pos.vol;
 let fadeT = 0;
-function radioLevel() {   // zachter tijdens het opnoemen; stil bij "geen muziek"
-  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .12 : 1);
+function radioLevel() {   // op de achtergrond vanaf de druk op de knop tot en met het opnoemen; stil bij "geen muziek"
+  const el = radio.share && !radio.shareSilent ? rv : ra, off = mute > 0, goal = radio.pos.vol / 100 * (radio.duck ? .18 : 1);
   clearInterval(fadeT); el.muted = off || (!canVolume && radio.duck);
-  if (canVolume) fadeT = setInterval(() => { const d = goal - el.volume; el.volume = Math.abs(d) < .03 ? goal : el.volume + d * .35; if (el.volume === goal || Math.abs(d) < .03) clearInterval(fadeT); }, 40);
+  if (canVolume) fadeT = setInterval(() => { const d = goal - el.volume; el.volume = Math.abs(d) < .03 ? goal : el.volume + d * .35; if (el.volume === goal || Math.abs(d) < .03) clearInterval(fadeT); }, 60);
 }
 function duck(on) { radio.duck = on; if (radio.on) radioLevel(); }
 function radioStart() {
-  radio.on = true; stopMusic(); if (mute) { setMute(0); toast('Geluid staat weer aan', 1600); }
+  radio.on = true; if (!busy) stopMusic(); if (mute) { setMute(0); toast('Geluid staat weer aan', 1600); }
   if (!radio.share) { ra.src = RADIO_URL + '?t=' + Date.now(); ra.play().catch(() => {}); }
   radioLevel(); radioInfo(); radioUi();
 }
@@ -919,6 +937,7 @@ function showTrack() {
     const list = h[1], s = list[Math.floor(Date.now() / 6000) % list.length];
     lab = 'Dit uur in de Top 2000'; ttl = `${s[0]}. ${s[2]}`; art = s[1];
   } else if (radio.hours && Date.now() / 1000 < radio.hours[0][0]) art = 'De Top 2000 begint op 25 december om 00.00 uur';
+  const sig = [lab, ttl, art, T?.img, radio.on].join('|'); if (sig === radio.sig) return; radio.sig = sig;
   $('radioLab').textContent = lab; $('radioTtl').textContent = ttl; $('radioArt').textContent = art; $('radioArt').style.whiteSpace = T || h ? '' : 'normal';
   if (T?.img) { if (img.src !== T.img) img.src = T.img; img.hidden = false; } else img.hidden = true;
   if (radio.on && 'mediaSession' in navigator) try { navigator.mediaSession.metadata = new MediaMetadata({ title: ttl, artist: art || 'NPO Radio 2' }); } catch {}
@@ -970,7 +989,7 @@ $('tvStep2').hidden = !canShare; $('tvNo').hidden = canShare;
 $('radioTv').onclick = () => radio.share ? endShare() : $('dlgTv').showModal();
 $('tvShare').onclick = async () => {
   try {
-    const opt2 = { video: { displaySurface: 'browser', frameRate: 30 }, audio: { suppressLocalAudioPlayback: true }, selfBrowserSurface: 'exclude' };
+    const opt2 = { video: { displaySurface: 'browser', frameRate: 30 }, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, selfBrowserSurface: 'exclude' };
     if ('CaptureController' in window) { opt2.controller = new CaptureController(); }
     const p = navigator.mediaDevices.getDisplayMedia(opt2), s = await p;
     try { opt2.controller?.setFocusBehavior('no-focus-change'); } catch {}
@@ -1020,7 +1039,7 @@ function draw() {
   busy = true; renderButton();
   const ball = balls.find(b => b.i === pick);
   if (!ball || REDUCED.matches) { if (ball) balls.splice(balls.indexOf(ball), 1); wake(); return reveal(pick, null); }
-  startMusic();
+  duck(true); startMusic();
   run = { ball, T: TEMPO[opt.tempo].spin, turns: { rustig: 3, normaal: 2, snel: 1 }[opt.tempo], t: 0, phase: 'spin', seek: false, ghost: false, hide: false, done: () => setTimeout(() => reveal(pick, ball), 180) };
   wake();
 }
@@ -1195,6 +1214,9 @@ addEventListener('storage', e => {
   const s = loadAll()[cur.id]; if (s && s.drawn.length !== cur.drawn.length) open(s);
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur && cur.drawn.length) keepAwake(); });
+
+// Geluid klaarzetten bij de eerste aanraking (Start spel, radio, enz.), zodat het rekenwerk vóór de eerste draai gebeurt.
+for (const ev of ['pointerup', 'keyup']) document.addEventListener(ev, () => audio(), { once: true, capture: true });
 
 function boot() {
   applySet(defaults()); resize();

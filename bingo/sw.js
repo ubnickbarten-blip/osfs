@@ -1,5 +1,5 @@
 // Houdt een kopie van de bingosite op het apparaat, zodat hij blijft werken als internet of de site uitvalt.
-const CACHE = 'bingo-v5';
+const CACHE = 'bingo-v6';
 const VOICE = 'bingo-stem-v3';   // opnames van de stemmen: veranderen niet, dus eerst de bewaarde kopie
 const FILES = ['./', './top2000.json', './bowlby.woff2', './figtree-500.woff2', './figtree-700.woff2'];
 
