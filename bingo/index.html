@@ -26,7 +26,7 @@
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100dvh;background:var(--felt);color:var(--on-felt);font:500 1rem/1.45 var(--txt);
   touch-action:manipulation}
-button,input{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid var(--brass);outline-offset:3px}
 
@@ -110,8 +110,8 @@ dialog::backdrop{background:#062a22cc}
 h2{font:400 1.375rem/1.15 var(--num);margin:0 0 1rem}
 label{display:block;font-weight:700;margin:0 0 .35rem}
 .field{margin-bottom:1.1rem}
-input{width:100%;min-height:48px;padding:0 .85rem;border:2px solid var(--rule);border-radius:10px;background:#fff;font-size:1.0625rem}
-input:focus{border-color:var(--stamp);outline:none}
+input,select{width:100%;min-height:48px;padding:0 .85rem;border:2px solid var(--rule);border-radius:10px;background:#fff;font-size:1.0625rem}
+input:focus,select:focus{border-color:var(--stamp);outline:none}
 .presets{display:flex;gap:.5rem;margin-bottom:.5rem}
 .presets button{flex:1;min-height:48px;border:2px solid var(--rule);border-radius:10px;background:#fff;font-weight:700}
 .presets button[aria-pressed=true]{border-color:var(--stamp);background:var(--stamp);color:#fff}
@@ -200,6 +200,7 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
   <div class="dlg">
     <h2 id="hSound">Geluid</h2>
     <label class="opt"><input type="checkbox" id="inMusic"> Muziek en effecten</label>
+    <div class="field"><label for="inTune">Melodie</label><select id="inTune"></select></div>
     <fieldset id="voices">
       <legend>Stem</legend>
       <label class="opt"><input type="radio" name="voice" value="duo"> Duo, man en vrouw</label>
@@ -208,7 +209,7 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
       <label class="opt"><input type="radio" name="voice" value="apparaat"> Stem van dit apparaat</label>
       <label class="opt"><input type="radio" name="voice" value="uit"> Geen stem</label>
     </fieldset>
-    <p class="hint">Kies een stem om een voorbeeld te horen.</p>
+    <p class="hint">Kies een melodie of stem om een voorbeeld te horen.</p>
     <div class="acts"><button type="button" class="btn main" data-close>Klaar</button></div>
   </div>
 </dialog>
@@ -230,7 +231,7 @@ const COLORS = [['#d62839','#7c1220'],['#f2b01e','#9a6500'],['#2f6fde','#153a80'
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* ---------- Opslag ---------- */
-const KEY = 'bingo.sessions.v1', KEY_CUR = 'bingo.current', KEY_MUSIC = 'bingo.music', KEY_VOICE = 'bingo.voice';
+const KEY = 'bingo.sessions.v1', KEY_CUR = 'bingo.current', KEY_MUSIC = 'bingo.music', KEY_VOICE = 'bingo.voice', KEY_TUNE = 'bingo.tune';
 let memory = {}, storageOk = true;
 
 function clean(s) {   // geeft een geldige sessie terug, of null
@@ -324,9 +325,9 @@ let toastT;
 function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 
 /* ---------- Geluid ---------- */
-let soundOn = true, voice = 'duo', ac = null, lastClack = 0;   // soundOn = muziek en effecten
+let soundOn = true, voice = 'duo', tune = 'wissel', ac = null, lastClack = 0;   // soundOn = muziek en effecten
 const VOICES = ['duo', 'pim', 'ronnie', 'apparaat', 'uit'];
-try { soundOn = localStorage.getItem(KEY_MUSIC) !== '0'; const v = localStorage.getItem(KEY_VOICE); if (VOICES.includes(v)) voice = v; } catch {}
+try { soundOn = localStorage.getItem(KEY_MUSIC) !== '0'; const v = localStorage.getItem(KEY_VOICE); if (VOICES.includes(v)) voice = v; tune = localStorage.getItem(KEY_TUNE) || tune; } catch {}
 function audio() {
   if (!soundOn && voice === 'uit') return null;
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { return null; }
@@ -342,32 +343,76 @@ function clack(v) {
   const now = performance.now(); if (now - lastClack < 28) return; lastClack = now;
   tone(900 + Math.random() * 900, .035, Math.min(.05, v / 9000), 'triangle');
 }
-/* Eigen draaiorgeldeuntje: loopt van de druk op de knop tot de aankondiging. Per stap een achtste noot, 0 = rust. */
-const TUNE = [
-  67,0,72,72,76,0,72,0, 74,76,74,72,69,0,67,0, 67,0,71,71,74,0,71,0, 72,74,76,77,79,0,0,0,
-  81,0,81,79,77,0,81,0, 79,0,79,76,72,0,76,0, 74,76,77,74,71,72,74,71, 72,0,76,79,84,0,0,0];
-const BASS = [[48,55,64],[53,57,60],[43,55,59],[48,55,64],[53,57,60],[48,55,64],[43,55,59],[48,55,64]];
-const STEP = .165, hz = m => 440 * 2 ** ((m - 69) / 12);
-let music = null;
+/* Melodieën: loopt van de druk op de knop tot de aankondiging. Alles is rechtenvrij (van vóór 1929) of eigen werk.
+   mel: noot en lengte in stappen, r = rust, | = maatstreep. ch: akkoorden van elk `len` stappen. pick: opmaat in stappen. */
+const TUNES = {
+  jingle: { name: 'Jingle Bells', step: .125, len: 4, bells: 2, pick: 0,
+    mel: 'e5:2 e5:2 e5:4 | e5:2 e5:2 e5:4 | e5:2 g5:2 c5:3 d5:1 | e5:8 | f5:2 f5:2 f5:3 f5:1 | f5:2 e5:2 e5:2 e5:1 e5:1 | e5:2 d5:2 d5:2 e5:2 | d5:4 g5:4 | ' +
+         'e5:2 e5:2 e5:4 | e5:2 e5:2 e5:4 | e5:2 g5:2 c5:3 d5:1 | e5:8 | f5:2 f5:2 f5:3 f5:1 | f5:2 e5:2 e5:2 e5:1 e5:1 | g5:2 g5:2 f5:2 d5:2 | c5:8',
+    ch: 'C C C C C C C C F F C C D D G G C C C C C C C C F F C C G G C C' },
+  deck: { name: 'Deck the Halls', step: .125, len: 4, bells: 2, pick: 0,
+    mel: 'g5:3 f5:1 e5:2 d5:2 | c5:2 d5:2 e5:2 c5:2 | d5:1 e5:1 f5:1 d5:1 e5:3 d5:1 | c5:2 b4:2 c5:4 | g5:3 f5:1 e5:2 d5:2 | c5:2 d5:2 e5:2 c5:2 | d5:1 e5:1 f5:1 d5:1 e5:3 d5:1 | c5:2 b4:2 c5:4 | ' +
+         'd5:3 e5:1 f5:2 d5:2 | e5:3 f5:1 g5:2 d5:2 | e5:1 f#5:1 g5:2 a5:1 b5:1 c6:2 | b5:2 a5:2 g5:4 | g5:3 f5:1 e5:2 d5:2 | c5:2 d5:2 e5:2 c5:2 | a5:1 a5:1 a5:1 a5:1 g5:3 f5:1 | e5:2 d5:2 c5:4',
+    ch: 'C C C C G C G C C C C C G C G C G G C G C G D G C C C C F C G C' },
+  boom: { name: 'O dennenboom', step: .08, len: 12, bells: 4, pick: 2,
+    mel: 'g4:2 | c5:3 c5:1 c5:6 d5:2 | e5:3 e5:1 e5:6 e5:2 | d5:2 e5:2 f5:4 b4:4 | d5:4 c5:4 r:2 g4:2 | c5:3 c5:1 c5:6 d5:2 | e5:3 e5:1 e5:6 e5:2 | d5:2 e5:2 f5:4 b4:4 | d5:4 c5:4 r:2 g5:2 | ' +
+         'g5:2 e5:2 a5:6 g5:2 | g5:2 f5:2 f5:6 f5:2 | f5:2 d5:2 g5:6 f5:2 | f5:2 e5:2 e5:4 r:2 g4:2 | c5:3 c5:1 c5:6 d5:2 | e5:3 e5:1 e5:6 e5:2 | d5:2 e5:2 f5:4 b4:4 | d5:4 c5:4 r:2',
+    ch: 'C C G C C C G C C G G C C C G C' },
+  cancan: { name: 'Cancan', step: .11, len: 4, bells: 2, pick: 0,
+    mel: 'c5:4 | d5:1 f5:1 e5:1 d5:1 | g5:2 g5:2 | g5:1 a5:1 e5:1 f5:1 | d5:2 d5:2 | d5:1 f5:1 e5:1 d5:1 | c5:1 c6:1 b5:1 a5:1 | g5:1 f5:1 e5:1 d5:1 | ' +
+         'c5:4 | d5:1 f5:1 e5:1 d5:1 | g5:2 g5:2 | g5:1 a5:1 e5:1 f5:1 | d5:2 d5:2 | d5:1 f5:1 e5:1 d5:1 | c5:1 g5:1 d5:1 e5:1 | c5:2 r:2',
+    ch: 'C G C C G G C G C G C C G G C C' },
+  orgel: { name: 'Draaiorgel', step: .165, len: 4, bells: 0, pick: 0,
+    mel: 'g4:2 c5:1 c5:1 e5:2 c5:2 | d5:1 e5:1 d5:1 c5:1 a4:2 g4:2 | g4:2 b4:1 b4:1 d5:2 b4:2 | c5:1 d5:1 e5:1 f5:1 g5:4 | a5:2 a5:1 g5:1 f5:2 a5:2 | g5:2 g5:1 e5:1 c5:2 e5:2 | d5:1 e5:1 f5:1 d5:1 b4:1 c5:1 d5:1 b4:1 | c5:2 e5:1 g5:1 c6:4',
+    ch: 'C C F F G G C C F F C C G G C C' }
+};
+const CHORDS = { C: [48, 55, 64], F: [53, 57, 60], G: [43, 59, 62], D: [50, 54, 57] };
+for (const T of Object.values(TUNES)) {   // tekst omzetten naar noten per stap
+  const steps = [];
+  for (const w of T.mel.split(/[\s|]+/)) {
+    const [n, l] = w.split(':'), k = +l;
+    steps.push(n === 'r' ? null : { m: 'c d ef g a b'.indexOf(n[0]) + (n[1] === '#') + 12 * (+n.at(-1) + 1), k });
+    for (let x = 1; x < k; x++) steps.push(null);
+  }
+  T.steps = steps; T.chords = T.ch.split(' ').map(c => CHORDS[c]);
+}
+const hz = m => 440 * 2 ** ((m - 69) / 12);
+let music = null, lastTune = '', noise = null;
 function note(out, m, t, dur, vol, type) {
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.value = hz(m);
   g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + .012); g.gain.setValueAtTime(vol, t + dur * .6); g.gain.linearRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(out); o.start(t); o.stop(t + dur + .02);
 }
-function startMusic() {
+function bell(out, t, vol) {   // arrenslee: korte hoge ruis met een paar tikjes klank
+  if (!noise) { noise = ac.createBuffer(1, ac.sampleRate * .12, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noise; f.type = 'highpass'; f.frequency.value = 6500; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + .1);
+  s.connect(f).connect(g).connect(out); s.start(t);
+  for (const h of [4186, 5588]) { const o = ac.createOscillator(), q = ac.createGain(); o.frequency.value = h; q.gain.setValueAtTime(vol * .22, t); q.gain.exponentialRampToValueAtTime(.0001, t + .09); o.connect(q).connect(out); o.start(t); o.stop(t + .1); }
+}
+function playStep(T, i, out, at) {
+  const S = T.step, n = T.steps[i % T.steps.length];
+  if (n) { const d = S * n.k * .92; note(out, n.m, at, d, .13, 'square'); note(out, n.m + 12, at, d, .07, 'triangle'); }
+  const c = (i - T.pick + T.steps.length) % T.steps.length, k = c % T.len, chord = T.chords[Math.floor(c / T.len)];
+  if (i >= T.pick) {
+    const beat = T.len === 12 ? 4 : 2;   // driekwartsmaat: hoem-pa-pa, anders hoem-pa
+    if (k === 0) note(out, chord[0], at, S * beat * .8, .3, 'triangle');
+    else if (k % beat === 0) { note(out, chord[1], at, S * beat * .5, .12, 'triangle'); note(out, chord[2], at, S * beat * .5, .12, 'triangle'); }
+    if (T.bells && k % T.bells === 0) bell(out, at, k === 0 ? .16 : .1);
+  }
+}
+function startMusic(seconds) {
   stopMusic(); if (!soundOn || !ac) return;
-  const out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination);
-  const m = music = { out, i: 0, next: ac.currentTime + .06, timer: 0 };
+  let id = tune;
+  if (id === 'wissel') { const o = Object.keys(TUNES).filter(k => k !== lastTune); id = o[randomBelow(o.length)]; }
+  lastTune = id;
+  const T = TUNES[id], out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination);
+  const m = music = { out, i: 0, next: ac.currentTime + .06, timer: 0 }, end = seconds ? m.next + seconds : Infinity;
   const plan = () => {
+    if (ac.currentTime > end) return stopMusic();
     if (m.next < ac.currentTime - .5) m.next = ac.currentTime + .05;   // na een pauze (tabblad weg) niet inhalen
-    while (m.next < ac.currentTime + .35) {
-      const s = m.i % TUNE.length, chord = BASS[s >> 3], n = TUNE[s];
-      if (n) { const long = TUNE[(s + 1) % TUNE.length] === 0 ? 1.7 : .9; note(out, n, m.next, STEP * long, .13, 'square'); note(out, n + 12, m.next, STEP * long, .07, 'triangle'); }
-      if (s % 4 === 0) note(out, chord[0], m.next, STEP * 1.5, .3, 'triangle');
-      if (s % 4 === 2) { note(out, chord[1], m.next, STEP * .8, .12, 'triangle'); note(out, chord[2], m.next, STEP * .8, .12, 'triangle'); }
-      m.i++; m.next += STEP;
-    }
+    while (m.next < ac.currentTime + .35) { playStep(T, m.i, out, m.next); m.i++; m.next += T.step; }
   };
   plan(); m.timer = setInterval(plan, 100);
 }
@@ -737,7 +782,15 @@ $('formNew').onsubmit = e => {
   if (!Number.isInteger(n) || n < MIN || n > MAX) { $('errN').hidden = false; $('inN').focus(); return; }
   newSession(n, $('inName').value.trim()); $('dlgNew').close();
 };
+if (tune !== 'wissel' && !TUNES[tune]) tune = 'wissel';
+$('inTune').append(new Option('Afwisselend', 'wissel'), ...Object.entries(TUNES).map(([k, T]) => new Option(T.name, k)));
+$('inTune').onchange = e => {
+  tune = e.target.value; soundOn = true;
+  try { localStorage.setItem(KEY_TUNE, tune); localStorage.setItem(KEY_MUSIC, '1'); } catch {}
+  syncSound(); audio(); stopTalk(); startMusic(7);   // voorbeeld van 7 seconden
+};
 function syncSound() {
+  $('inTune').value = tune;
   $('btnSound').setAttribute('aria-pressed', String(soundOn || voice !== 'uit'));
   $('inMusic').checked = soundOn; document.querySelectorAll('[name=voice]').forEach(i => i.checked = i.value === voice);
 }
@@ -746,9 +799,9 @@ $('inMusic').onchange = e => { soundOn = e.target.checked; try { localStorage.se
 $('voices').onchange = e => {
   voice = e.target.value; try { localStorage.setItem(KEY_VOICE, voice); } catch {} syncSound(); cacheVoice();
   if (voice === 'uit') return stopTalk();
-  audio(); announce(20, () => {});   // meteen een voorbeeld laten horen
+  audio(); stopMusic(); announce(20, () => {});   // meteen een voorbeeld laten horen
 };
-$('dlgSound').addEventListener('close', stopTalk);
+$('dlgSound').addEventListener('close', () => { stopTalk(); stopMusic(); });
 // Zet alle opnames van dit spel alvast klaar, zodat de stem ook zonder internet werkt.
 let cachedKey = '';
 async function cacheVoice() {
