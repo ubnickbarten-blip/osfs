@@ -351,6 +351,13 @@ x%". Swing = today's price x a quantile of the item's own 30-day "highest insta-
 picked by where the price sits in its 30-day range (10-90% band): 0.55 below it, 0.45 lower half, 0.30 upper half,
 0.25 above it -> reached within 5 days 62 / 60 / 62 / 60% (one fixed quantile gave 74% low in the range vs 46% high).
 
+**Live check of the plan log (Dec 19-23, 88 hourly plans, each judged 36h later):** Balanced (stuck cap 50%)
+predicted +7.9m per round of 8, really -5.5m (median +1.85m, 55% of rounds in profit): sold within 24h 57% vs 82%
+predicted, picks with stuck risk 0.4-0.5 lost ~0.5m each (Masori body -30m several times). Safe predicted 1.8m and
+made 1.7m (73% of rounds in profit). Picks with stuck risk <= 0.3: Balanced +1.9m per round, 93% in profit, worst
+-3.6m; Safe 86% in profit. So both modes now only use setups with stuck risk <= 30% (`RP_PSTUCK`). The down market of
+Dec 19-20 (-1.6%/h at times) weighs on these numbers; re-check after more days.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

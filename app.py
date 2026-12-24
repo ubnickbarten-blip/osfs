@@ -1073,6 +1073,7 @@ def drop_quantiles(h, H, kL=1.0, mids=None, up=False):
     return [round(d[min(len(d) - 1, int(len(d) * q / 20))], 2) for q in range(1, 20)]
 
 
+RP_PSTUCK = 0.30   # max stuck risk for Best plan picks (see replay_grid)
 RP_G = (0, 0.5, 1, 1.5, 2, 3, 4)          # bid this % under the insta-sell price at the start
 RP_M = (0.3, 0.6, 1.0, 1.5, 2.0, 3.0)      # sell at buy + this % AFTER tax
 RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 240
@@ -1153,12 +1154,14 @@ def replay_grid(h, iid):
                     "mean": round(float(exp_), 3), "lcb": round(float(safe), 3), "stuck": round(L, 2), "obs": round(float(pnl.mean()), 3),
                     "pstuck": round(float(p_hi), 3), "vol24": round(vol24, 2)}
             cells.append(cell)
-    # Balanced: the setup with the best EXPECTED result among those with stuck risk <= 50% and fill >= 60%.
-    # Replay (Dec 11-17, 369 items): +7.7m per round of 8 slots vs +4.2m ranking by the safe number, no losing day,
-    # ~1m per flip; without the 50% stuck cap it lost money.
-    bal = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= 0.5 and c["fill"] >= 0.6 and c["mean"] > 0]
+    # Balanced: the setup with the best EXPECTED result among those with stuck risk <= 30% and fill >= 60%.
+    # Was <= 50% (replay Dec 11-17: +7.7m per round of 8). The live log (Dec 19-23, 88 hourly plans, judged 36h later)
+    # said otherwise: Balanced predicted +7.9m per round, really -5.5m (sold within 24h 57% vs 82% predicted); its picks
+    # with stuck risk 0.4-0.5 lost ~0.5m each. Only picks <= 0.3: +1.9m per round, 93% of rounds in profit, worst -3.6m.
+    bal = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK and c["fill"] >= 0.6 and c["mean"] > 0]
     bal = dict(max(bal, key=lambda c: c["mean"])) if bal else None
-    best = max(cells, key=lambda c: c["lcb"])
+    capped = [c for c in cells if c.get("pstuck") is not None and c["pstuck"] <= RP_PSTUCK]   # Safe too (log: <= 0.3 in profit 86% of rounds)
+    best = max(capped or cells, key=lambda c: c["lcb"])
     if best["lcb"] > 0:
         best["edge"] = True
         best["bal"] = bal

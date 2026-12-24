@@ -249,7 +249,7 @@
   <!-- BEST PLAN: the best of Flips + Lowball combined, filled into your free GE slots -->
   <section id="plan">
     <div class="bar">
-      <label>Risk<select id="plmode" title="Balanced: per item the setup with the best expected result whose stuck risk is at most 50%, ranked by expected gp (replay Dec 11-17: +7.7m per round of 8 slots, ~1m per flip, no losing day). Safe: only setups whose pessimistic result stays above zero, ranked by that (+4.2m per round, smaller flips)."><option value="balanced">Balanced (more profit)</option><option value="safe">Safe (smaller, steadier)</option></select></label>
+      <label>Risk<select id="plmode" title="Both modes only use setups with stuck risk at most 30%. Balanced: the best expected result, ranked by expected gp. Safe: only setups whose pessimistic result stays above zero, ranked by that. Live check of the logged plans Dec 19-23 (36h later): the old 50% cap lost 5.5m per round of 8 in Balanced while predicting +7.9m; picks at 30% or less made ~1.9m per round, 93% of rounds in profit. Safe made 1.7m per round as predicted (1.8m)."><option value="balanced">Balanced (more profit)</option><option value="safe">Safe (smaller, steadier)</option></select></label>
       <label>Session<select id="plsess" title="Day: you check every few hours (Fast, Day and Ladder flips). Night: offers sit 8–12h untouched (Day/overnight flips and lowball offers)."><option value="day">Day — I check every few hours</option><option value="night">Night — 8–12h, no checking</option></select></label>
       <label>Free GE slots<input type="number" id="plslots" value="" min="1" max="8" style="width:70px" title="empty = 8 minus your positions that are listed (held ones don't count)"></label>
       <label>Total gp to use<input id="plgp" data-gp inputmode="decimal" value="" placeholder="slots × budget" style="width:120px" title="empty = free slots × your budget per slot (Settings)"></label>
@@ -283,7 +283,7 @@
       <label>Members<select id="fmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="ftier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min profit/ea<input id="fminea" data-gp inputmode="decimal" value="0" style="width:100px"></label>
-      <label>Tested<select id="fbt" title="Replay-tested: the item has a setup that held up in the replay of its last 10 days (Balanced: best expected result with stuck risk ≤ 50%). The older backtest predicted poorly in the replay test of Dec 11-17."><option value="replay">Replay-tested items only</option><option value="ev">Older backtest: average &gt; 0</option><option value="strong">Older backtest: also ≥60% sold</option><option value="any">Any (also untested / losing)</option></select></label>
+      <label>Tested<select id="fbt" title="Replay-tested: the item has a setup that held up in the replay of its last 10 days (Balanced: best expected result with stuck risk ≤ 30%). The older backtest predicted poorly in the replay test of Dec 11-17."><option value="replay">Replay-tested items only</option><option value="ev">Older backtest: average &gt; 0</option><option value="strong">Older backtest: also ≥60% sold</option><option value="any">Any (also untested / losing)</option></select></label>
       <label>Buy status<select id="fbuyst"><option value="all">Any</option><option value="now">At low now (bid right away)</option><option value="dip">Needs a dip (lowball)</option></select></label>
       <label>Items I hold<select id="fheld"><option value="show">Show (tagged)</option><option value="hide">Hide</option></select></label>
       <label>Risk (60-day check)<select id="frisk"><option value="hide">Hide risky</option><option value="all">Show all</option><option value="only">Only risky</option></select></label>
@@ -1172,7 +1172,7 @@ function renderFlips(){
 const PLAN_H = 12;
 function replayCand(r, mode){
   const r0 = r.replay; if(!r0) return null;
-  // Balanced (default): best expected result with stuck risk <= 50%. Safe: best safe result, must stay above zero.
+  // Balanced (default): best expected result with stuck risk <= 30% (live log Dec 19-23: 0.4-0.5 lost money). Safe: best safe result, must stay above zero.
   const rp = (mode || planMode()) === 'safe' ? (r0.edge ? r0 : null) : r0.bal; if(!rp) return null;
   const lo = nowPx(r).lo; if(!lo) return null;
   const buy = rp.g > 0 ? ruleBuy(Math.round(lo * (1 - rp.g / 100))) : ruleBuy(lo + Math.max(1, Math.round(lo * (S.outbid || 0) / 100)));
@@ -1253,7 +1253,7 @@ function renderPlan(){
         card('Safe floor', short(tE), cls(tE))) + card('If everything fills & sells', short(tA), 'g') +
     card('Market 24h', mk == null ? '–' : `<span class="${mk <= -1 ? 'b' : mk >= 1 ? 'g' : ''}">${mk > 0 ? '+' : ''}${mk.toFixed(1)}%</span>`) +
 
-    (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (${safeMode ? 'safe result above zero' : 'expected result above zero with stuck risk ≤ 50%'}, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');
+    (pick.length < slots ? `<div class="mwarn m">Only ${pick.length} item${pick.length === 1 ? '' : 's'} clear${pick.length === 1 ? 's' : ''} the bar right now (${safeMode ? 'safe result above zero' : 'expected result above zero with stuck risk ≤ 30%'}, fill ≥ ${minFill}%). Leaving slots empty beats filling them with coin flips.</div>` : '');
   const cols = [
     {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
