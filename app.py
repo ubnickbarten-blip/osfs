@@ -1171,7 +1171,9 @@ def replay_grid(h, iid, limit=None):
                 ne = nf / RP_ACF
                 p = (ns / RP_ACF + 1) / (ne + 2)
                 p_hi = min(1.0, p + 1.28 * math.sqrt(p * (1 - p) / (ne + 2)))
-                L_prior = -(2 + vol24)
+                # tax part of the prior: 2%, but capped at 5m -> on a 2b item only 0.25% (was always 2%: overstated the
+                # stuck loss of expensive items, Obligator / Twisted bow Dec 25)
+                L_prior = -(min(2.0, 5e6 / max(float(np.median(Bk)), 1.0) * 100) + vol24)
                 L = float(((stuck * ff * (1 - sf)).sum() + RP_ACF * L_prior) / (ns + RP_ACF))
                 wsold = ff * sf
                 Wv = float((win * wsold).sum() / wsold.sum()) if wsold.sum() > 0 else float(win.mean())
