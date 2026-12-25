@@ -1280,11 +1280,13 @@ function renderPlan(){
     {k:'sold',h:'Sold ≤24h',t:'replay: of the units bought, how many sold within the next 24 hours, by the volume traded at the sell price (the rest counted at the mid price after 24h)',f:r=>r.sold==null?'–':`<span class="${r.sold<60?'b':r.sold<80?'a':''}">${Math.round(r.sold)}%</span>`},
     {k:'pst',h:'Stuck risk',t:'pessimistic chance the sell does NOT fill within 24h after the buy, and what that typically costs (seen stuck results pulled toward the 2% tax + this item\'s normal 24h move). Ten days of hourly starts count as only ~10 independent tries, so a clean record still leaves real risk.',f:r=>r.rp&&r.rp.pstuck!=null?`<span class="${r.rp.pstuck>0.5?'b':r.rp.pstuck>0.3?'a':''}">${Math.round(r.rp.pstuck*100)}%</span> <span class="m">→ ${r.rp.stuck}%</span>`:'–'},
     {k:'rpm',h:'Exp result',t:'expected result per attempt: fill chance × (sold chance × margin + stuck chance × stuck loss)',f:r=>r.rp?`<span class="${cls(r.rp.mean)}">${r.rp.mean>0?'+':''}${r.rp.mean}%</span>`:'<span class="m">–</span>'},
-    {k:'exp',h:'Exp (safe)',t:'qty × the safe result per attempt: the same with the pessimistic stuck chance. Only items where this stays above zero qualify; ranking uses it.',f:r=>r.exp==null?'<span class="m">–</span>':`<b class="${cls(r.exp)}">${short(r.exp)}</b>`},
-    {k:'typ',h:'Typical',t:'qty × the expected result per attempt',f:r=>r.typ==null?'–':`<span class="${cls(r.typ)}">${short(r.typ)}</span>`},
+    {k:'typ',h:'Expected',t:'qty × the expected result per attempt. Max profit and Balanced pick and rank by this.',f:r=>r.typ==null?'–':(safeMode?`<span class="${cls(r.typ)}">${short(r.typ)}</span>`:`<b class="${cls(r.typ)}">${short(r.typ)}</b>`)},
+    {k:'exp',h:'Safe floor',t:'qty × the result with the pessimistic stuck chance: roughly what a bad run costs. Safe mode only picks items where this stays above zero and ranks by it. In Max profit / Balanced it is often negative by design (they accept stuck risk up to 40% / 30% for more expected profit).',f:r=>r.exp==null?'<span class="m">–</span>':(safeMode?`<b class="${cls(r.exp)}">${short(r.exp)}</b>`:`<span class="${cls(r.exp)}">${short(r.exp)}</span>`)},
     {k:'ifAll',h:'If all sells',f:r=>`<span class="g">${short(r.ifAll)}</span>`},
     {k:'vs60',h:'Risk',wide:1,f:riskCell},
   ];
+  // the table sorts by what the mode ranks by (Expected; Safe floor in Safe mode) until you click a column yourself
+  if(renderPlan.mode !== planMode()){ renderPlan.mode = planMode(); const k = safeMode ? 'exp' : 'typ'; sortState.plan = {k, d:-1}; sortState.plan2 = {k, d:-1}; }
   table($('#tplan'), cols, pick, 'plan', renderPlan);
   table($('#tplan2'), cols, rest.slice(0, 25), 'plan2', renderPlan);
 }
