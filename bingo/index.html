@@ -190,6 +190,30 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
   width:max-content;max-width:calc(100vw - 2rem);background:var(--card);color:var(--ink);font-weight:700;
   padding:.7rem 1.1rem;border-radius:12px;box-shadow:0 8px 24px #0005}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Vastgezet paneel: heeft een eigen plek, het spel schuift ervoor op */
+body.dock #radio{position:relative;left:auto!important;top:auto!important;z-index:auto;box-shadow:none;width:100%}
+body.dock #radio .scr{cursor:default;touch-action:auto}
+body.dock #radio .bar{flex-wrap:wrap}
+@media (min-width:900px){
+  body.dock .side{grid-template-columns:minmax(0,1fr) auto;gap:1rem;align-items:start}
+  body.dock main{max-width:1900px}
+  body.dock #radio{width:var(--dw,360px)}
+  body.dock .called{flex-direction:column;align-items:flex-start;gap:.7rem}
+  body.dock .slot{width:120px;height:120px}
+  body.dock .recent{flex-wrap:wrap;margin-top:.9rem}
+  body.dock .card{grid-column:1/-1}
+  body.dock .board li{aspect-ratio:auto;height:var(--ch,40px);font-size:clamp(.8125rem,calc(var(--ch,40px)*.42),1.25rem)}
+  body.dock .board li.hit::before{inset:0;margin:auto;height:88%;aspect-ratio:1}
+  body.dock #radio .grip{right:auto;left:0;transform:scaleX(-1);cursor:nesw-resize}
+}
+@media (max-width:899px){
+  body.dock #radio .scr:not(.tv){aspect-ratio:auto;height:92px}
+  body.dock #radio .now{padding:.6rem .9rem;gap:.9rem}
+  body.dock #radio .eq{height:44px;gap:4px} body.dock #radio .eq i{width:7px}
+  body.dock #radio img{width:66px}
+  body.dock #radio .lab{font-size:.8125rem} body.dock #radio .ttl{font-size:1.0625rem;margin:.15rem 0;-webkit-line-clamp:1} body.dock #radio .art{font-size:.875rem}
+  body.dock #radio .grip{display:none}
+}
 </style>
 </head>
 <body>
@@ -230,10 +254,6 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
         <div class="recent" id="recent" aria-label="Vorige nummers"></div>
       </div>
     </div>
-    <div class="card"><ol class="board" id="board"></ol></div>
-  </section>
-</main>
-
 <section id="radio" aria-label="NPO Radio 2" hidden>
   <div class="scr" id="radioScr">
     <video id="radioVid" playsinline hidden></video>
@@ -249,9 +269,14 @@ legend{padding:0;font-weight:700;color:var(--ink-soft);margin-bottom:.2rem}
     <input type="range" id="radioVol" min="5" max="100" step="5" aria-label="Volume radio">
     <button id="radioTv">Beeld</button>
     <button id="radioMin" aria-label="Kleiner">−</button><button id="radioPlus" aria-label="Groter">+</button>
+    <button id="radioDock"></button>
     <button id="radioHide" aria-label="Paneel verbergen, radio speelt door">✕</button>
   </div>
 </section>
+    <div class="card"><ol class="board" id="board"></ol></div>
+  </section>
+</main>
+
 
 <button id="reveal" hidden aria-label="Sluiten"></button>
 <div id="live" class="sr" aria-live="assertive"></div>
@@ -975,7 +1000,7 @@ function radioUi() {
   const playing = !!(radio.on && (radio.share || (ra && !ra.paused)));
   $('btnRadio').setAttribute('aria-pressed', String(radio.on)); rp.classList.toggle('on', playing);
   $('radioPlay').textContent = radio.on ? 'Pauze' : 'Speel'; $('radioTv').textContent = radio.share ? 'Beeld uit' : 'Beeld';
-  rv.hidden = !radio.share; $('radioNow').hidden = !!radio.share; showTrack();
+  rv.hidden = !radio.share; $('radioScr').classList.toggle('tv', !!radio.share); $('radioNow').hidden = !!radio.share; showTrack();
 }
 /* Wat draait er: live van NPO als de browser dat toestaat, anders het uurschema van de lijst */
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
@@ -1007,13 +1032,35 @@ async function radioInfo() {
 setInterval(() => { if (radio.on && !document.hidden) radioInfo(); }, 20000);
 setInterval(() => { if (radio.on && !rp.hidden && !radio.live && !document.hidden) showTrack(); }, 1000);
 /* Paneel: plaats en grootte als deel van het scherm, zodat het meeschaalt */
+const dockBase = () => { const m = document.querySelector('main'), c = getComputedStyle(m); return m.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); };
+const docked = () => radio.pos.dock !== false;
+let dockWas = null;
 function placeRadio() {
-  if (rp.hidden) return; const P = radio.pos, phone = innerWidth < 900;
+  const D = docked() && !rp.hidden; document.body.classList.toggle('dock', D);
+  if (dockWas !== D) { dockWas = D; if (cur) render(busy); }   // de grote bal krijgt een andere maat
+  $('radioDock').textContent = docked() ? 'Los' : 'Vast'; $('radioDock').title = docked() ? 'Losmaken en vrij verslepen' : 'Vastzetten naast het bord';
+  const grid = document.querySelector('main'); if (!D) grid.style.gridTemplateColumns = '';
+  if (rp.hidden) return;
+  if (D) {
+    if (innerWidth < 900 || !cur) { grid.style.gridTemplateColumns = ''; return; }
+    // Het beeld krijgt de gevraagde breedte; eerst schuift de kolom op (de molen krimpt in verhouding mee), daarna worden de vakjes van het bord lager.
+    const cs = getComputedStyle(grid), mw = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), gap = 40, side = rp.parentElement;
+    const H = innerHeight - side.getBoundingClientRect().top - scrollY - 14, rows = Math.ceil(cur.n / 10), extra = 46 + 16, sMax = mw * .66 - gap, sMin = (mw - gap) / 2.05;
+    const bar = $('radioScr').nextElementSibling.offsetHeight + 2, wMax = Math.max(230, Math.min(sMax - 206, (H - extra - rows * 25 - bar) * 16 / 9));
+    const w = Math.round(Math.max(230, Math.min((radio.pos.dv || .27) * mw, wMax))), sw = Math.round(Math.max(sMin, Math.min(sMax, w + 206)));
+    grid.style.gridTemplateColumns = `minmax(0,1fr) ${sw}px`; rp.style.setProperty('--dw', w + 'px');
+    const top = Math.max(rp.offsetHeight, document.querySelector('.called').offsetHeight), cell = (sw - 34) / 10;
+    side.style.setProperty('--ch', Math.max(22, Math.min(cell, 72, (H - top - extra) / rows)) + 'px');
+    return;
+  }
+  const P = radio.pos, phone = innerWidth < 900;
   const w = Math.max(230, Math.min((P.w || (phone ? .62 : .2)) * innerWidth, innerWidth - 16, (innerHeight - 120) * 16 / 9));
   rp.style.setProperty('--w', w + 'px'); const h = rp.offsetHeight, mx = Math.max(0, innerWidth - w - 16), my = Math.max(0, innerHeight - h - 16);
   rp.style.left = 8 + (P.x ?? 1) * mx + 'px'; rp.style.top = 8 + (P.y ?? (phone ? .8 : 1)) * my + 'px';
 }
-function sizeRadio(f) { radio.pos.w = Math.max(.15, Math.min(1, rp.offsetWidth / innerWidth * f)); placeRadio(); saveRadio(); }
+function sizeRadio(f) {
+  if (docked()) { radio.pos.dv = Math.max(.15, Math.min(.6, rp.offsetWidth / dockBase() * f)); placeRadio(); return saveRadio(); }
+  radio.pos.w = Math.max(.15, Math.min(1, rp.offsetWidth / innerWidth * f)); placeRadio(); saveRadio(); }
 function dragRadio(el, move) {
   el.addEventListener('pointerdown', e => {
     if (e.button || (el !== e.target && e.target.id === 'radioGrip')) return; e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId);
@@ -1024,8 +1071,9 @@ function dragRadio(el, move) {
 }
 const frac = (v, m) => m > 0 ? Math.max(0, Math.min(1, v / m)) : 0;
 const setXY = (l, t) => { radio.pos.x = frac(l - 8, innerWidth - rp.offsetWidth - 16); radio.pos.y = frac(t - 8, innerHeight - rp.offsetHeight - 16); };
-dragRadio($('radioScr'), (r0, dx, dy) => { setXY(r0.left + dx, r0.top + dy); placeRadio(); });
+dragRadio($('radioScr'), (r0, dx, dy) => { if (docked()) return; setXY(r0.left + dx, r0.top + dy); placeRadio(); });
 dragRadio($('radioGrip'), (r0, dx, dy) => {   // linksboven blijft staan
+  if (docked()) { radio.pos.dv = Math.max(.15, Math.min(.6, (r0.width + Math.max(-dx, dy * 16 / 9)) / dockBase())); return placeRadio(); }
   const w = Math.max(230, Math.min(r0.width + Math.max(dx, dy * 16 / 9), innerWidth - r0.left - 8, (innerHeight - r0.top - 8 - (r0.height - r0.width * 9 / 16)) * 16 / 9));
   radio.pos.w = w / innerWidth; rp.style.setProperty('--w', w + 'px'); setXY(r0.left, r0.top); placeRadio();
 });
@@ -1034,7 +1082,8 @@ $('btnRadio').onclick = () => { rp.hidden = !rp.hidden; if (!rp.hidden) { placeR
 $('radioPlay').onclick = () => radio.on ? radioStop() : radioStart();
 $('radioVol').oninput = e => { radio.pos.vol = +e.target.value; saveRadio(); radioLevel(); };
 $('radioMin').onclick = () => sizeRadio(1 / 1.2); $('radioPlus').onclick = () => sizeRadio(1.2);
-$('radioHide').onclick = () => { rp.hidden = true; if (radio.on) toast('De radio speelt door. Tik op Top 2000 om hem weer te zien.', 2600); };
+$('radioDock').onclick = () => { radio.pos.dock = !docked(); saveRadio(); placeRadio(); placeRadio(); };
+$('radioHide').onclick = () => { rp.hidden = true; placeRadio(); if (radio.on) toast('De radio speelt door. Tik op Top 2000 om hem weer te zien.', 2600); };
 /* Beeld: het NPO-tabblad delen met dit spel, alleen lokaal */
 const canShare = !!navigator.mediaDevices?.getDisplayMedia && matchMedia('(pointer:fine)').matches;
 $('tvStep2').hidden = !canShare; $('tvNo').hidden = canShare;
@@ -1112,7 +1161,7 @@ function reveal(num, ball) {
   let closed = false;
   const close = () => {
     if (closed) return; closed = true; duck(false); clearTimeout(timer); wrap.onclick = null;
-    render(); run = null;
+    render(); placeRadio(); run = null;
     const s = $('slot').getBoundingClientRect(), visible = s.top >= 0 && s.bottom <= innerHeight;
     const end = () => { wrap.hidden = true; wrap.replaceChildren(); busy = false; renderButton(); if (!document.querySelector('dialog[open]')) $('spin').focus({ preventScroll: true }); };
     if (still || !visible) return end();
@@ -1137,7 +1186,7 @@ let lock = null;
 async function keepAwake() { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch {} }
 
 /* ---------- Sessies ---------- */
-function open(s, msg) { cur = s; setCurrent(s.id); applySet(s.set); render(); fillDrum(); cacheVoice(); if (msg) toast(msg); }
+function open(s, msg) { cur = s; setTimeout(placeRadio); setCurrent(s.id); applySet(s.set); render(); fillDrum(); cacheVoice(); if (msg) toast(msg); }
 function newSession(n, name) {
   const id = Date.now().toString(36) + randomBelow(46656).toString(36);
   const s = { id, n, name, drawn: [], created: Date.now(), updated: Date.now(), set: getSet() };
