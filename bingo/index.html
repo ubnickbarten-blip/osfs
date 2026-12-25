@@ -1069,12 +1069,13 @@ function dragRadio(el, move) {
     el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
 }
+const most = (a, b) => Math.abs(a) >= Math.abs(b) ? a : b;   // de grootste beweging telt, ook bij verkleinen
 const frac = (v, m) => m > 0 ? Math.max(0, Math.min(1, v / m)) : 0;
 const setXY = (l, t) => { radio.pos.x = frac(l - 8, innerWidth - rp.offsetWidth - 16); radio.pos.y = frac(t - 8, innerHeight - rp.offsetHeight - 16); };
 dragRadio($('radioScr'), (r0, dx, dy) => { if (docked()) return; setXY(r0.left + dx, r0.top + dy); placeRadio(); });
 dragRadio($('radioGrip'), (r0, dx, dy) => {   // linksboven blijft staan
-  if (docked()) { radio.pos.dv = Math.max(.15, Math.min(.6, (r0.width + Math.max(-dx, dy * 16 / 9)) / dockBase())); return placeRadio(); }
-  const w = Math.max(230, Math.min(r0.width + Math.max(dx, dy * 16 / 9), innerWidth - r0.left - 8, (innerHeight - r0.top - 8 - (r0.height - r0.width * 9 / 16)) * 16 / 9));
+  if (docked()) { radio.pos.dv = Math.max(.15, Math.min(.6, (r0.width + most(-dx, dy * 16 / 9)) / dockBase())); return placeRadio(); }
+  const w = Math.max(230, Math.min(r0.width + most(dx, dy * 16 / 9), innerWidth - r0.left - 8, (innerHeight - r0.top - 8 - (r0.height - r0.width * 9 / 16)) * 16 / 9));
   radio.pos.w = w / innerWidth; rp.style.setProperty('--w', w + 'px'); setXY(r0.left, r0.top); placeRadio();
 });
 addEventListener('resize', placeRadio);
