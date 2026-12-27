@@ -1,0 +1,1139 @@
+{
+ "_note": "Creation tab recipes. Sets: exchanged free at the GE clerk (Sets) both ways. Crafts: ingredients -> product. Item names are matched case-insensitively to the Wiki mapping; a recipe with an unknown name is skipped (and listed under 'not loaded'). Sources: OSRS Wiki pages per item (checked Dec 27 2026).",
+ "sets": [
+  {
+   "set": "Ancestral robes set",
+   "parts": [
+    "Ancestral hat",
+    "Ancestral robe top",
+    "Ancestral robe bottom"
+   ]
+  },
+  {
+   "set": "Inquisitor's armour set",
+   "parts": [
+    "Inquisitor's great helm",
+    "Inquisitor's hauberk",
+    "Inquisitor's plateskirt"
+   ]
+  },
+  {
+   "set": "Justiciar armour set",
+   "parts": [
+    "Justiciar faceguard",
+    "Justiciar chestguard",
+    "Justiciar legguards"
+   ]
+  },
+  {
+   "set": "Torva armour set",
+   "parts": [
+    "Torva full helm",
+    "Torva platebody",
+    "Torva platelegs"
+   ]
+  },
+  {
+   "set": "Masori armour set (f)",
+   "parts": [
+    "Masori mask (f)",
+    "Masori body (f)",
+    "Masori chaps (f)"
+   ]
+  },
+  {
+   "set": "Virtus armour set",
+   "parts": [
+    "Virtus mask",
+    "Virtus robe top",
+    "Virtus robe bottom"
+   ]
+  },
+  {
+   "set": "Oathplate armour set",
+   "parts": [
+    "Oathplate helm",
+    "Oathplate chest",
+    "Oathplate legs"
+   ]
+  },
+  {
+   "set": "Sunfire fanatic armour set",
+   "parts": [
+    "Sunfire fanatic helm",
+    "Sunfire fanatic cuirass",
+    "Sunfire fanatic chausses"
+   ]
+  },
+  {
+   "set": "Dagon'hai robes set",
+   "parts": [
+    "Dagon'hai hat",
+    "Dagon'hai robe top",
+    "Dagon'hai robe bottom"
+   ]
+  },
+  {
+   "set": "Obsidian armour set",
+   "parts": [
+    "Obsidian helmet",
+    "Obsidian platebody",
+    "Obsidian platelegs"
+   ]
+  },
+  {
+   "set": "Dharok's armour set",
+   "parts": [
+    "Dharok's helm",
+    "Dharok's platebody",
+    "Dharok's platelegs",
+    "Dharok's greataxe"
+   ]
+  },
+  {
+   "set": "Ahrim's armour set",
+   "parts": [
+    "Ahrim's hood",
+    "Ahrim's robetop",
+    "Ahrim's robeskirt",
+    "Ahrim's staff"
+   ]
+  },
+  {
+   "set": "Guthan's armour set",
+   "parts": [
+    "Guthan's helm",
+    "Guthan's platebody",
+    "Guthan's chainskirt",
+    "Guthan's warspear"
+   ]
+  },
+  {
+   "set": "Karil's armour set",
+   "parts": [
+    "Karil's coif",
+    "Karil's leathertop",
+    "Karil's leatherskirt",
+    "Karil's crossbow"
+   ]
+  },
+  {
+   "set": "Torag's armour set",
+   "parts": [
+    "Torag's helm",
+    "Torag's platebody",
+    "Torag's platelegs",
+    "Torag's hammers"
+   ]
+  },
+  {
+   "set": "Verac's armour set",
+   "parts": [
+    "Verac's helm",
+    "Verac's brassard",
+    "Verac's plateskirt",
+    "Verac's flail"
+   ]
+  },
+  {
+   "set": "Blood moon armour set",
+   "parts": [
+    "Blood moon helm",
+    "Blood moon chestplate",
+    "Blood moon tassets",
+    "Dual macuahuitl"
+   ]
+  },
+  {
+   "set": "Blue moon armour set",
+   "parts": [
+    "Blue moon helm",
+    "Blue moon chestplate",
+    "Blue moon tassets",
+    "Blue moon spear"
+   ]
+  },
+  {
+   "set": "Eclipse moon armour set",
+   "parts": [
+    "Eclipse moon helm",
+    "Eclipse moon chestplate",
+    "Eclipse moon tassets",
+    "Eclipse atlatl"
+   ]
+  },
+  {
+   "set": "Dragon armour set (lg)",
+   "parts": [
+    "Dragon full helm",
+    "Dragon platebody",
+    "Dragon platelegs",
+    "Dragon kiteshield"
+   ]
+  },
+  {
+   "set": "Dragon armour set (sk)",
+   "parts": [
+    "Dragon full helm",
+    "Dragon platebody",
+    "Dragon plateskirt",
+    "Dragon kiteshield"
+   ]
+  },
+  {
+   "set": "Rune armour set (lg)",
+   "parts": [
+    "Rune full helm",
+    "Rune platebody",
+    "Rune platelegs",
+    "Rune kiteshield"
+   ]
+  },
+  {
+   "set": "Rune armour set (sk)",
+   "parts": [
+    "Rune full helm",
+    "Rune platebody",
+    "Rune plateskirt",
+    "Rune kiteshield"
+   ]
+  },
+  {
+   "set": "Partyhat set",
+   "parts": [
+    "Red partyhat",
+    "Yellow partyhat",
+    "Green partyhat",
+    "Blue partyhat",
+    "Purple partyhat",
+    "White partyhat"
+   ]
+  },
+  {
+   "set": "Halloween mask set",
+   "parts": [
+    "Red halloween mask",
+    "Blue halloween mask",
+    "Green halloween mask"
+   ]
+  },
+  {
+   "set": "Dwarf cannon set",
+   "parts": [
+    "Cannon base",
+    "Cannon stand",
+    "Cannon barrels",
+    "Cannon furnace"
+   ]
+  }
+ ],
+ "crafts": [
+  {
+   "name": "Pegasian boots",
+   "in": [
+    [
+     "Pegasian crystal",
+     1
+    ],
+    [
+     "Ranger boots",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Pegasian boots",
+     1
+    ]
+   ],
+   "req": "60 Magic, 60 Runecraft (no boosts)",
+   "note": "irreversible"
+  },
+  {
+   "name": "Primordial boots",
+   "in": [
+    [
+     "Primordial crystal",
+     1
+    ],
+    [
+     "Dragon boots",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Primordial boots",
+     1
+    ]
+   ],
+   "req": "60 Magic, 60 Runecraft (no boosts)",
+   "note": "irreversible"
+  },
+  {
+   "name": "Eternal boots",
+   "in": [
+    [
+     "Eternal crystal",
+     1
+    ],
+    [
+     "Infinity boots",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Eternal boots",
+     1
+    ]
+   ],
+   "req": "60 Magic, 60 Runecraft (no boosts)",
+   "note": "irreversible"
+  },
+  {
+   "name": "Venator bow",
+   "in": [
+    [
+     "Venator shard",
+     5
+    ]
+   ],
+   "out": [
+    [
+     "Venator bow (uncharged)",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": ""
+  },
+  {
+   "name": "Zaryte crossbow",
+   "in": [
+    [
+     "Armadyl crossbow",
+     1
+    ],
+    [
+     "Nihil horn",
+     1
+    ],
+    [
+     "Nihil shard",
+     250
+    ]
+   ],
+   "out": [
+    [
+     "Zaryte crossbow",
+     1
+    ]
+   ],
+   "req": "none listed",
+   "note": ""
+  },
+  {
+   "name": "Toxic blowpipe",
+   "in": [
+    [
+     "Tanzanite fang",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Toxic blowpipe (empty)",
+     1
+    ]
+   ],
+   "req": "78 Fletching, chisel",
+   "note": ""
+  },
+  {
+   "name": "Serpentine helm",
+   "in": [
+    [
+     "Serpentine visage",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Serpentine helm (uncharged)",
+     1
+    ]
+   ],
+   "req": "52 Crafting, chisel",
+   "note": ""
+  },
+  {
+   "name": "Toxic staff of the dead",
+   "in": [
+    [
+     "Staff of the dead",
+     1
+    ],
+    [
+     "Magic fang",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Toxic staff (uncharged)",
+     1
+    ]
+   ],
+   "req": "59 Crafting, chisel",
+   "note": ""
+  },
+  {
+   "name": "Dragon hunter lance",
+   "in": [
+    [
+     "Hydra's claw",
+     1
+    ],
+    [
+     "Zamorakian hasta",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Dragon hunter lance",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": ""
+  },
+  {
+   "name": "Dragonfire shield",
+   "in": [
+    [
+     "Draconic visage",
+     1
+    ],
+    [
+     "Anti-dragon shield",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Dragonfire shield",
+     1
+    ]
+   ],
+   "req": "90 Smithing (boostable), hammer + anvil",
+   "note": "or Oziach for 1.25m (Dragon Slayer I)"
+  },
+  {
+   "name": "Blessed spirit shield",
+   "in": [
+    [
+     "Spirit shield",
+     1
+    ],
+    [
+     "Holy elixir",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Blessed spirit shield",
+     1
+    ]
+   ],
+   "req": "85 Prayer",
+   "note": ""
+  },
+  {
+   "name": "Arcane spirit shield",
+   "in": [
+    [
+     "Blessed spirit shield",
+     1
+    ],
+    [
+     "Arcane sigil",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Arcane spirit shield",
+     1
+    ]
+   ],
+   "req": "90 Prayer, 85 Smithing (or Abbot Langley: 1.5m, no levels)",
+   "note": ""
+  },
+  {
+   "name": "Spectral spirit shield",
+   "in": [
+    [
+     "Blessed spirit shield",
+     1
+    ],
+    [
+     "Spectral sigil",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Spectral spirit shield",
+     1
+    ]
+   ],
+   "req": "90 Prayer, 85 Smithing (or Abbot Langley: 1.5m, no levels)",
+   "note": ""
+  },
+  {
+   "name": "Elysian spirit shield",
+   "in": [
+    [
+     "Blessed spirit shield",
+     1
+    ],
+    [
+     "Elysian sigil",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Elysian spirit shield",
+     1
+    ]
+   ],
+   "req": "90 Prayer, 85 Smithing (or Abbot Langley: 1.5m, no levels)",
+   "note": ""
+  },
+  {
+   "name": "Godsword blade",
+   "in": [
+    [
+     "Godsword shard 1",
+     1
+    ],
+    [
+     "Godsword shard 2",
+     1
+    ],
+    [
+     "Godsword shard 3",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Godsword blade",
+     1
+    ]
+   ],
+   "req": "80 Smithing, hammer + anvil",
+   "note": ""
+  },
+  {
+   "name": "Armadyl godsword",
+   "in": [
+    [
+     "Godsword blade",
+     1
+    ],
+    [
+     "Armadyl hilt",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Armadyl godsword",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": "can be split again",
+   "rev": true
+  },
+  {
+   "name": "Bandos godsword",
+   "in": [
+    [
+     "Godsword blade",
+     1
+    ],
+    [
+     "Bandos hilt",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Bandos godsword",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": "can be split again",
+   "rev": true
+  },
+  {
+   "name": "Saradomin godsword",
+   "in": [
+    [
+     "Godsword blade",
+     1
+    ],
+    [
+     "Saradomin hilt",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Saradomin godsword",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": "can be split again",
+   "rev": true
+  },
+  {
+   "name": "Zamorak godsword",
+   "in": [
+    [
+     "Godsword blade",
+     1
+    ],
+    [
+     "Zamorak hilt",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Zamorak godsword",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": "can be split again",
+   "rev": true
+  },
+  {
+   "name": "Ancient godsword",
+   "in": [
+    [
+     "Godsword blade",
+     1
+    ],
+    [
+     "Ancient hilt",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Ancient godsword",
+     1
+    ]
+   ],
+   "req": "none",
+   "note": "can be split again",
+   "rev": true
+  },
+  {
+   "name": "Masori mask (f)",
+   "in": [
+    [
+     "Masori mask",
+     1
+    ],
+    [
+     "Armadylean plate",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Masori mask (f)",
+     1
+    ]
+   ],
+   "req": "90 Crafting",
+   "note": ""
+  },
+  {
+   "name": "Masori body (f)",
+   "in": [
+    [
+     "Masori body",
+     1
+    ],
+    [
+     "Armadylean plate",
+     4
+    ]
+   ],
+   "out": [
+    [
+     "Masori body (f)",
+     1
+    ]
+   ],
+   "req": "90 Crafting",
+   "note": ""
+  },
+  {
+   "name": "Masori chaps (f)",
+   "in": [
+    [
+     "Masori chaps",
+     1
+    ],
+    [
+     "Armadylean plate",
+     3
+    ]
+   ],
+   "out": [
+    [
+     "Masori chaps (f)",
+     1
+    ]
+   ],
+   "req": "90 Crafting",
+   "note": ""
+  },
+  {
+   "name": "Bandosian components (from chestplate)",
+   "in": [
+    [
+     "Bandos chestplate",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Bandosian components",
+     3
+    ]
+   ],
+   "req": "Ancient Forge (God Wars Dungeon), hammer",
+   "note": "breaks the chestplate down"
+  },
+  {
+   "name": "Bandosian components (from tassets)",
+   "in": [
+    [
+     "Bandos tassets",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Bandosian components",
+     2
+    ]
+   ],
+   "req": "Ancient Forge (God Wars Dungeon), hammer",
+   "note": "breaks the tassets down"
+  },
+  {
+   "name": "Torva full helm (repair)",
+   "in": [
+    [
+     "Torva full helm (damaged)",
+     1
+    ],
+    [
+     "Bandosian components",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Torva full helm",
+     1
+    ]
+   ],
+   "req": "90 Smithing",
+   "note": ""
+  },
+  {
+   "name": "Torva platebody (repair)",
+   "in": [
+    [
+     "Torva platebody (damaged)",
+     1
+    ],
+    [
+     "Bandosian components",
+     2
+    ]
+   ],
+   "out": [
+    [
+     "Torva platebody",
+     1
+    ]
+   ],
+   "req": "90 Smithing",
+   "note": ""
+  },
+  {
+   "name": "Torva platelegs (repair)",
+   "in": [
+    [
+     "Torva platelegs (damaged)",
+     1
+    ],
+    [
+     "Bandosian components",
+     2
+    ]
+   ],
+   "out": [
+    [
+     "Torva platelegs",
+     1
+    ]
+   ],
+   "req": "90 Smithing",
+   "note": ""
+  },
+  {
+   "name": "Uncut zenyte",
+   "in": [
+    [
+     "Zenyte shard",
+     1
+    ],
+    [
+     "Onyx",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Uncut zenyte",
+     1
+    ]
+   ],
+   "req": "none listed",
+   "note": ""
+  },
+  {
+   "name": "Zenyte (cut)",
+   "in": [
+    [
+     "Uncut zenyte",
+     1
+    ]
+   ],
+   "out": [
+    [
+     "Zenyte",
+     1
+    ]
+   ],
+   "req": "89 Crafting, chisel",
+   "note": ""
+  },
+  {
+   "name": "Amulet of torture (from shard)",
+   "in": [
+    [
+     "Zenyte shard",
+     1
+    ],
+    [
+     "Onyx",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Ball of wool",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Amulet of torture",
+     1
+    ]
+   ],
+   "req": "98 Crafting, 93 Magic (Lvl-7 Enchant), amulet mould + furnace",
+   "note": "shard + onyx -> uncut -> cut -> amulet (u) -> string -> enchant"
+  },
+  {
+   "name": "Necklace of anguish (from shard)",
+   "in": [
+    [
+     "Zenyte shard",
+     1
+    ],
+    [
+     "Onyx",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Necklace of anguish",
+     1
+    ]
+   ],
+   "req": "92 Crafting, 93 Magic (Lvl-7 Enchant), necklace mould + furnace",
+   "note": ""
+  },
+  {
+   "name": "Tormented bracelet (from shard)",
+   "in": [
+    [
+     "Zenyte shard",
+     1
+    ],
+    [
+     "Onyx",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Tormented bracelet",
+     1
+    ]
+   ],
+   "req": "95 Crafting, 93 Magic (Lvl-7 Enchant), bracelet mould + furnace",
+   "note": ""
+  },
+  {
+   "name": "Ring of suffering (from shard)",
+   "in": [
+    [
+     "Zenyte shard",
+     1
+    ],
+    [
+     "Onyx",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Ring of suffering",
+     1
+    ]
+   ],
+   "req": "89 Crafting, 93 Magic (Lvl-7 Enchant), ring mould + furnace",
+   "note": ""
+  },
+  {
+   "name": "Amulet of torture (from zenyte)",
+   "in": [
+    [
+     "Zenyte",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Ball of wool",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Amulet of torture",
+     1
+    ]
+   ],
+   "req": "98 Crafting, 93 Magic",
+   "note": ""
+  },
+  {
+   "name": "Necklace of anguish (from zenyte)",
+   "in": [
+    [
+     "Zenyte",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Necklace of anguish",
+     1
+    ]
+   ],
+   "req": "92 Crafting, 93 Magic",
+   "note": ""
+  },
+  {
+   "name": "Tormented bracelet (from zenyte)",
+   "in": [
+    [
+     "Zenyte",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Tormented bracelet",
+     1
+    ]
+   ],
+   "req": "95 Crafting, 93 Magic",
+   "note": ""
+  },
+  {
+   "name": "Ring of suffering (from zenyte)",
+   "in": [
+    [
+     "Zenyte",
+     1
+    ],
+    [
+     "Gold bar",
+     1
+    ],
+    [
+     "Cosmic rune",
+     1
+    ],
+    [
+     "Soul rune",
+     20
+    ],
+    [
+     "Blood rune",
+     20
+    ]
+   ],
+   "out": [
+    [
+     "Ring of suffering",
+     1
+    ]
+   ],
+   "req": "89 Crafting, 93 Magic",
+   "note": ""
+  }
+ ]
+}

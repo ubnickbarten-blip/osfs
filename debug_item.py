@@ -89,6 +89,17 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
 
 mapping = {m["id"]: m for m in get("mapping")}
 byname = {m["name"].lower(): m["id"] for m in mapping.values()}
+if len(sys.argv) > 1 and sys.argv[1] == "recipes":   # check every name in static/recipes.json against the Wiki mapping
+    mp = {m["name"].lower(): m for m in get(f"{W}mapping")}
+    R = json.load(open("static/recipes.json"))
+    names = {n for s in R["sets"] for n in [s["set"], *s["parts"]]} | {n for c in R["crafts"] for n, _ in c["in"] + c["out"]}
+    bad = sorted(n for n in names if n.lower() not in mp)
+    print("RECIPES", len(names), "names,", len(bad), "unknown:", bad)
+    for n in bad:
+        w = n.lower().split()[0]
+        print("  ", n, "-> similar:", [m["name"] for k, m in mp.items() if w in k][:8])
+    sys.exit(0)
+
 # ids or names; names with spaces as one argument separated by commas: "Masori chaps,Zaryte crossbow"
 args = [a.strip() for a in " ".join(sys.argv[1:]).split(",")] if "," in " ".join(sys.argv[1:]) else sys.argv[1:]
 for arg in args:
