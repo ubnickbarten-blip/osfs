@@ -1221,7 +1221,8 @@ function renderFlips(){
     const all = [];
     for(const md of ['typ','fast','wide']){ const c = flipCalc(r, r[md]); if(c) all.push({...c, mode:md}); }
     // the replay-tested setup (Max profit, same as Best plan): the only one that made money in the replay test
-    const rc = replayCand(r, 'max');
+    // (or the 24h range setup when that expects more: same choice as Best plan)
+    const rc0 = replayCand(r, 'max'), rg = rangeCand(r), rc = rc0 && rg ? (rg.typ > rc0.typ ? rg : rc0) : (rc0 || rg);
     if(rc){ const px = nowPx(r), lo = px.lo;
       all.push({mode:'replay', rp: rc.rp, src: rc.src, buy: rc.buy, sell: rc.sell, net: rc.net, roi: rc.roi, fills: rc.q, buyCap: rc.q, pd: rc.q * rc.net, cap: rc.capital,
         now: rc.now, peak: !!(px.hi && px.hi > rc.sell), bt: null, evGp: rc.rp.mean / 100 * rc.buy, pNow: rc.rp.fill, ff: 1,
