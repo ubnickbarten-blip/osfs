@@ -1166,7 +1166,10 @@ def range_grid(h, iid, limit=None, tol=None):
         # last 24h, and the HIGHEST price the insta-buys reached in >= 4 (Nightmare staff Dec 28: lows under 17.7m again
         # and again while the 25% band said 17.78m). All items Dec 4-19, sideways 24h, 10m+: +0.35% per try (fill 74%,
         # 61% in profit) vs +0.16% for the 25/75% bands (fill 87%, 81% in profit).
-        B, S = level_hit(L * (1 - TB), RANGE_EP, True), level_hit(H * (1 + TS), RANGE_EP, False)
+        # the levels themselves are prices that really showed up in the hourly data, NOT shifted by the fill tolerance:
+        # 'lowest hourly low x (1 - tolerance)' put a Zaryte crossbow bid at 301.7m, a price not seen in 6 days (Dec 28).
+        # (The tolerance only decides, in the replay, whether such a bid would have filled.)
+        B, S = level_hit(L, RANGE_EP, True), level_hit(H, RANGE_EP, False)
         if B is None or S is None:
             return None
         return (B, S) if S - tx(S) - B > 0 else None
@@ -1228,7 +1231,10 @@ def lines_grid(h, iid, limit=None, tol=None, W=72, k=3, flat=1.0, bw=24, sw=48, 
         ok = ~np.isnan(M)
         if ok.sum() < W * 0.6 or abs(np.polyfit(x[ok], np.log(M[ok]), 1)[0] * 24 * 100) >= flat:
             return None
-        B, S = level_hit(L * (1 - TB), k, True), level_hit(H * (1 + TS), k, False)
+        # the levels themselves are prices that really showed up in the hourly data, NOT shifted by the fill tolerance:
+        # 'lowest hourly low x (1 - tolerance)' put a Zaryte crossbow bid at 301.7m, a price not seen in 6 days (Dec 28).
+        # (The tolerance only decides, in the replay, whether such a bid would have filled.)
+        B, S = level_hit(L, k, True), level_hit(H, k, False)
         if B is None or S is None or S - tx(S) - B <= 0:
             return None
         return B, S
@@ -1591,7 +1597,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "range": _safe(range_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
         # lines (Dips & spikes): buy at the lowest price hit in >= 4 separate stretches of the last 3 days, sell at the
         # highest hit >= 4 times; sideways 3 days only. Out-of-sample Dec 4-19 (qualify on days 1-6, judge days 7-10):
-        # 106 items, real +1.94% per try (predicted 3.84%), 72% positive, fill 75% -> 50%; 10m+ items +0.88%, 73% positive.
+        # 148 items, real +1.69% per try (predicted 3.16%), 78% positive, fill 79% -> 66%; 10m+ items +0.67%, 80% positive.
         "lines": _safe(lines_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), W=72, k=4),
         "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
