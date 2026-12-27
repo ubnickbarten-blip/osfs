@@ -405,6 +405,14 @@ blowpipe, serpentine, toxic staff, DHL, DFS, Venator bow, Zaryte crossbow) with 
 patient (buy at insta-sell, sell at insta-buy minus tax per item) and instant; qty <= buy limit and 10% of the
 slowest leg's daily trades. Not replay-tested yet: these are live margins, not a predicted result.
 
+**Standing dip bids (Spikes & dumps, Dec 27):** the event detector only counts 'clean' moves >= the item's threshold
+(10% for Ancient brew(4): 2 dumps in 15 days, bid 2,359) while the item's hourly lows were 10-25% under its base on most
+days. `dip_grid`: a buy offer g% under the 48h base standing 24h (g 2-20%), selling at base -2..+1%, replayed with every
+hour of the last ~10 days as a start (RP_TOL fills, 25% of the volume at/below the bid, max one buy limit, RP_EXT_H
+holding); best pessimistic setup per item. Ancient brew(4): bid -6% (2,648), fills 71% of days, sold within 24h 95%.
+Out-of-sample (Dec 4-19, 303 items): fill 71% predicted / 70% real, gp/day real = 0.33x predicted (shown x 0.33), 88% of
+items positive.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

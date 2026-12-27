@@ -1098,6 +1098,85 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
+DIP_G = (2, 3, 4, 6, 8, 10, 13, 16, 20)      # standing bid: % under the 48h base
+DIP_S = (-2, -1, 0, 1)                        # its sell: % vs the 48h base (taxed)
+
+
+def dip_grid(h, iid, limit=None, span=None, cells_out=None):
+    """Standing dip bid (Spikes & dumps): a buy offer that sits g% under the 48h base for a day and sells back near
+    the base. Many items dip deep several times a week (Ancient brew(4): hourly lows 10-25% under its base on most
+    days) while the event detector only counted the few 'clean' >= 10% moves and bid at their median depth, which then
+    rarely filled. Replay over the last ~10 days, every hour as a start: the bid fills if an hour's average insta-sell
+    comes within RP_TOL of it within 24h (qty = a quarter of what traded at/below it, max one buy limit); the sell at
+    base x (1+s) goes if an hour's insta-buy reaches it within 24h, else stays listed RP_EXT_H more hours, else sold at
+    the mid minus tax. Score per setup = average gp per day the offer stands; pick the best pessimistic one."""
+    import numpy as np
+    if not h or len(h) < 48 + 24 + 24 + RP_EXT_H + 48:
+        return None
+    lim = limit or 8
+    n = len(h)
+    lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
+    hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
+    lv = np.array([x.get("lowPriceVolume") or 0 for x in h], float)
+    mids = [mid_of(x) for x in h]
+    mid = np.array([v or np.nan for v in mids], float)
+    base = np.full(n, np.nan)
+    for t in range(48, n):
+        w = [v for v in mids[t - 48:t] if v]
+        if len(w) >= 30:
+            base[t] = med(w)
+    last = n - 1 - 24 - 24 - RP_EXT_H
+    rng = range(max(48, last - RP_TRAIN), last + 1) if span is None else range(max(48, span[0]), min(last, span[1]) + 1)
+    T = [t for t in rng if not np.isnan(base[t])]
+    if len(T) < (96 if span is None else 48):
+        return None
+    T = np.array(T)
+    tax = (lambda p: np.where(p >= 50, np.minimum(p * 0.02, 5e6), 0.0)) if iid != 13190 else (lambda p: p * 0.0)
+    K = np.arange(1, 25)
+    LOW = lo[T[:, None] + K]                         # starts x the 24 hours the bid stands
+    LV = lv[T[:, None] + K]
+    bt = base[T]
+    J = np.arange(1, 25 + RP_EXT_H)
+    cells = []
+    for g in DIP_G:
+        B = bt * (1 - g / 100)
+        hit = np.nan_to_num(LOW, nan=np.inf) * (1 - RP_TOL) <= B[:, None]
+        filled = hit.any(1)
+        if not filled.any():
+            continue
+        fi = T + 1 + hit.argmax(1)
+        units = np.maximum(1.0, np.minimum(lim, (LV * hit).sum(1) * 0.25))
+        HWm = hi[np.minimum(fi[:, None] + J, n - 1)] * (1 + RP_TOL)
+        em = mid[np.minimum(fi + 24 + RP_EXT_H, n - 1)]
+        for sp in DIP_S:
+            if sp / 100 + 1 <= (1 - g / 100) / 0.98 + 0.002:
+                continue
+            S = bt * (1 + sp / 100)
+            ok = np.nan_to_num(HWm, nan=0) >= S[:, None]
+            done = ok.any(1)
+            in24 = ok[:, :24].any(1)
+            pnl = np.where(done, S - tax(S) - B, np.where(np.isnan(em), -B * 0.05, np.nan_to_num(em) - tax(np.nan_to_num(em)) - B))
+            r = np.where(filled, units * pnl, 0.0)
+            ne = len(T) / 24
+            mean = float(r.mean())
+            lcb = mean - 1.28 * float(r.std()) / max(1.0, ne) ** 0.5
+            nf = int(filled.sum())
+            cells.append({"g": g, "s": sp, "fill": round(nf / len(T), 3), "sold": round(float((in24 & filled).sum()) / nf, 3) if nf else 0,
+                          "day": round(mean), "lcb": round(lcb), "n": len(T)})
+    if cells_out is not None:
+        cells_out.extend(cells)
+    if not cells:
+        return None
+    best = max(cells, key=lambda c: c["lcb"])
+    bn = float(base[-1]) if not np.isnan(base[-1]) else None
+    if bn is None:
+        w = [v for v in mids[-48:] if v]
+        bn = med(w) if w else None
+    if not bn or best["lcb"] <= 0:
+        return {"edge": False, **best}
+    return {"edge": True, **best, "bid": int(bn * (1 - best["g"] / 100)), "list": int(bn * (1 + best["s"] / 100)), "base": int(bn)}
+
+
 def replay_grid(h, iid, limit=None, ext=None, span=None):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
@@ -1308,6 +1387,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
         "replay": _safe(replay_grid, h, iid, meta.get("limit") or 8),
+        "dipbid": _safe(dip_grid, h, iid, meta.get("limit") or 8),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,

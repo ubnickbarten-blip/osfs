@@ -331,7 +331,7 @@
   <section id="spikes">
     <div class="bar">
       <label>Search<input id="sq" placeholder="item name"></label>
-      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it)"><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
+      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it); standing bid = a buy offer under the base that fills on most days"><option value="dumpdip">Standing dip bids + dumps</option><option value="dip">Standing dip bids</option><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
@@ -1152,10 +1152,14 @@ const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = t
 // selling into spikes/highballs only came off about half the time (the stock then waits at the mid price).
 const EV_CAL = {dump: 0.52, lowball: 0.33, spike: 0.08, highball: 0.17};
 const EVK = {dump:'dump', spike:'spike', lowball:'lowballEv', highball:'highballEv'};   // scan keys ('lowball' = overnight lowball offers)
-const LOWK = k => k==='dump' || k==='lowball' || k==='anylow';
+const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid';
+// standing dip bids: the replay's gp/day x 0.33 = what the out-of-sample test really made (Dec 4-19: picked on the first
+// days, judged on the next: predicted 937k/day per item, real 305k; fill 71% predicted vs 70% real; 88% of items positive)
+const DIP_CAL = 0.33;
 const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 1.5x the normal hourly sells) — people panic-selling. Bid into it while it happens, sell back at base.'],
   lowball:['lb','lowball','Lowball: a slow dip at normal volume — a few sales well below the usual range. Leave a standing low bid and wait; sell back at base.'],
   spike:['a','spike','Spike: fast rise (<= 3h) on a volume burst (>= 1.5x the normal hourly buys). Hold stock bought at base and sell into it.'],
+  dipbid:['g','standing bid','Standing dip bid: a buy offer that sits under the 48h base for a day and sells back near the base. Replay-tested on this item\'s last ~10 days (every hour as a start); fills on the shown share of days.'],
   highball:['hb','highball','Highball: a slow peak at normal volume — a few buyers paying well above the usual range. Leave a standing high listing for stock bought at base.']};
 const kindCell = r => { const K = KINDS[r.kind] || ['m', r.kind, '']; return `<span class="${K[0]}" title="${esc(K[2])}">${K[1]}</span>`; };
 // qty per event: one buy-limit window (a move doesn't last 4 windows) and your share of that hour's volume
@@ -1546,8 +1550,18 @@ function renderSpikes(){
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
     if(stab && r.stability!=null && r.stability > stab) continue;
     if(stf!=='all' && r.state!==stf) continue;
+    const dp = r.dipbid;
+    if(dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dumpdip' || type==='low')){
+      const bid = ruleBuy(dp.bid), lst = ruleSell(dp.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
+      if(net > 0 && eroi >= roi){
+        const xd = Math.round(dp.day * DIP_CAL);
+        rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
+                   bid, lst, net, eroi, qty: r.limit || 8, est: (r.limit || 8)*net, xev: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: dp.sold});
+      }
+    }
     for(const kind of ['dump','lowball','spike','highball']){
-      if(type!=='all' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
+      if(type==='dip' || (type==='dumpdip' && kind!=='dump')) continue;
+      if(type!=='all' && type!=='dumpdip' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
          && !(type==='low' && LOWK(kind)) && !(type==='high' && !LOWK(kind))) continue;
       const e = r[EVK[kind]]; if(!e || !e.events || e.days < days) continue;
       const bid = ruleBuy(e.bid), lst = ruleSell(e.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
@@ -1578,14 +1592,14 @@ function spikeTable(el, rows){
     {k:'lst',h:'List',f:r=>`<b>${fmt(r.lst)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="g">${fmt(r.net)}</span>`},
     {k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
-    {k:'days',h:'Days (15)',t:'distinct days with an event in the window',f:r=>`${r.days} <span class="m">(${r.events}×)</span>`},
+    {k:'days',h:'Days (15)',t:'distinct days with an event in the window; standing bid: share of days the bid filled in the replay',f:r=>r.kind==='dipbid'?`${Math.round(r.days*100)}% <span class="m">of days</span>`:`${r.days} <span class="m">(${r.events}×)</span>`},
     {opt:1,k:'ratio',h:'Typical move',f:r=>pctf((r.ratio-1)*100)},
     {opt:1,k:'evol',h:'Vol/event hr',t:'typical volume on that side in the event hour (vs the normal hour)',f:r=>`${short(r.evol)}${r.enorm?` <span class="m">(${(r.evol/r.enorm).toFixed(1)}×)</span>`:''}`},
     {opt:1,k:'ehours',h:'Lasts',t:'how long a move typically lasts',f:r=>r.ehours==null?'–':r.ehours+'h'},
-    {k:'lastH',h:'Last',f:r=>r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
+    {k:'lastH',h:'Last',f:r=>r.lastH==null?'–':r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
     {k:'qty',h:'Qty',f:r=>fmt(r.qty)},
     {opt:1,k:'est',h:'If it works',t:'qty × profit/ea when the bid fills and the sell comes',f:r=>`<span class="g">${short(r.est)}</span>`},
-    {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
+    {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time. Standing bid: expected gp per DAY the offer stands (its replay x 0.33, what the out-of-sample test really made)',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
     {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
@@ -2740,6 +2754,7 @@ const FDEF = {};
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
   if(saved.froi === '1.5'){ delete saved.froi; localStorage.setItem(FKEY, JSON.stringify(saved)); }   // old default hid expensive items
   // Dec 19: Flips defaults to replay-tested items; a remembered older-backtest choice switches once
+  if(!localStorage.getItem('osfsStypeV3')){ delete saved.stype; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsStypeV3', '1'); }   // Dec 27: standing dip bids + dumps by default
   if(!localStorage.getItem('osfsStypeV2')){ delete saved.stype; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsStypeV2', '1'); }   // Dec 20: dumps by default
   if(!localStorage.getItem('osfsMaxV1')){ if(saved.plmode === 'balanced') delete saved.plmode; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsMaxV1', '1'); }   // Dec 24: Max profit by default
   if(!localStorage.getItem('osfsFbtV2')){ if(saved.fbt === 'ev' || saved.fbt === 'strong') delete saved.fbt; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsFbtV2', '1'); }
