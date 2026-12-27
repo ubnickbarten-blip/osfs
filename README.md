@@ -446,6 +446,12 @@ gave -1.15% per try (Fast) and -3.6% (range): no setup qualified, though tonight
 >= 4 separate stretches of the last 24h, sell = the highest the insta-buys reached >= 4 times (was the 25/75% bands).
 All items Dec 4-19, sideways 24h, 10m+: +0.35% per try, fill 74%, 61% in profit (25/75%: +0.16%, fill 87%, 81%).
 
+**Dips & spikes: Lines (Dec 28):** `lines_grid` - over the last 3 days (sideways, < 1%/day): buy line = lowest price the
+insta-sells reached in >= 4 separate stretches, sell line = highest the insta-buys reached >= 4 times; buy stands 24h,
+sell 48h, +RP_EXT_H listed. OOS Dec 4-19 (qualify on days 1-6, judge days 7-10): 106 items, real +1.94% per try
+(predicted 3.84% -> shown x 0.5), 72% positive, fill 75% -> 50% (shown x 0.67); 10m+ items +0.88%, 73% positive.
+W48/k3 +0.74%, W96/k4 +1.05% (fewer items). Default view of the tab: lines + standing + overnight; Recurring tab hidden.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

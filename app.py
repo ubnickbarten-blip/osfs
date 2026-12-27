@@ -1203,6 +1203,70 @@ def range_grid(h, iid, limit=None, tol=None):
     return out
 
 
+def lines_grid(h, iid, limit=None, tol=None, W=72, k=3, flat=1.0, bw=24, sw=48, span=None):
+    """Lines (Spikes & dumps): the lines you'd draw on a multi-day chart. Over the last W hours (sideways: slope under
+    `flat` %/day): buy line = the LOWEST price the insta-sells reached in >= k separate stretches (a recurring dip /
+    lowball level), sell line = the HIGHEST price the insta-buys reached in >= k separate stretches (a recurring spike).
+    A buy offer at the buy line stands `bw` hours, then the sell at the sell line `sw` hours, else listed RP_EXT_H more,
+    else mid minus tax. Replayed per item over the last ~10 days (every hour a start)."""
+    import numpy as np
+    TB, TS = tol or (RP_TOL, RP_TOL)
+    n = len(h)
+    if n < W + bw + sw + RP_EXT_H + 48:
+        return None
+    lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
+    hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
+    vol = np.array([(x.get("lowPriceVolume") or 0) + (x.get("highPriceVolume") or 0) for x in h], float)
+    mid = np.where(np.isnan(lo), hi, np.where(np.isnan(hi), lo, (lo + hi) / 2))
+    tx = (lambda p: min(p * 0.02, 5e6) if p >= 50 else 0.0) if iid != 13190 else (lambda p: 0.0)
+    x = np.arange(W)
+
+    def setup(t):
+        L, H, M = lo[t - W + 1:t + 1], hi[t - W + 1:t + 1], mid[t - W + 1:t + 1]
+        if np.isnan(L).sum() > W * 0.3 or np.isnan(H).sum() > W * 0.3 or np.median(vol[t - W + 1:t + 1]) < 2:
+            return None
+        ok = ~np.isnan(M)
+        if ok.sum() < W * 0.6 or abs(np.polyfit(x[ok], np.log(M[ok]), 1)[0] * 24 * 100) >= flat:
+            return None
+        B, S = level_hit(L * (1 - TB), k, True), level_hit(H * (1 + TS), k, False)
+        if B is None or S is None or S - tx(S) - B <= 0:
+            return None
+        return B, S
+
+    last = n - 1 - bw - sw - RP_EXT_H
+    rng = range(max(W, last - RP_TRAIN), last + 1) if span is None else range(max(W, span[0]), min(last, span[1]) + 1)
+    res, fills, solds = [], 0, 0
+    for t in rng:
+        st = setup(t)
+        if not st:
+            continue
+        B, S = st
+        fi = next((j for j in range(t + 1, t + 1 + bw) if not np.isnan(lo[j]) and lo[j] * (1 - TB) <= B), None)
+        if fi is None:
+            res.append(0.0)
+            continue
+        fills += 1
+        sk = next((j for j in range(fi + 1, fi + 1 + sw + RP_EXT_H) if not np.isnan(hi[j]) and hi[j] * (1 + TS) >= S), None)
+        if sk is not None:
+            solds += sk <= fi + sw
+            res.append((S - tx(S) - B) / B * 100)
+        else:
+            em = mid[min(n - 1, fi + sw + RP_EXT_H)]
+            res.append((em - tx(em) - B) / B * 100 if not np.isnan(em) else -5.0)
+    if len(res) < (24 if span is None else 12):
+        return None
+    r = np.array(res)
+    ne = len(res) / 24
+    out = {"n": len(res), "fill": round(fills / len(res), 3), "sold": round(solds / fills, 3) if fills else 0,
+           "mean": round(float(r.mean()), 3), "lcb": round(float(r.mean() - 1.28 * r.std() / max(1.0, ne) ** 0.5), 3)}
+    if span is None:
+        now = setup(n - 1)
+        out["now"] = bool(now)
+        if now:
+            out["bid"], out["list"] = int(now[0]), int(now[1])
+    return out
+
+
 def night_start_utc():
     """UTC hour of 23:00 in DISPLAY_TZ (Europe/Amsterdam: 22 in winter, 21 in summer)."""
     try:
@@ -1525,6 +1589,10 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         # during the next day within 15h (the evening peak). Out-of-sample Dec 4-19 (choose on 5 nights, judge the next 9):
         # 98 items, real 350k per night per item, 89% positive, fill 73% predicted / 67% real, sold 85%, real/pred 0.56.
         "range": _safe(range_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
+        # lines (Dips & spikes): buy at the lowest price hit in >= 4 separate stretches of the last 3 days, sell at the
+        # highest hit >= 4 times; sideways 3 days only. Out-of-sample Dec 4-19 (qualify on days 1-6, judge days 7-10):
+        # 106 items, real +1.94% per try (predicted 3.84%), 72% positive, fill 75% -> 50%; 10m+ items +0.88%, 73% positive.
+        "lines": _safe(lines_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), W=72, k=4),
         "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
