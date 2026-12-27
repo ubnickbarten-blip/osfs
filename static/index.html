@@ -480,7 +480,7 @@
       <label>Volume tiers: Low below (trades/24h)<input type="number" id="cvollo" value="1000" style="width:100px"></label>
       <label>High from (trades/24h)<input type="number" id="cvolhi" value="100000" style="width:110px"></label>
       <label>Positions: suggest a lower sell after (hours listed)<input type="number" id="crelist" value="4" step="0.5" min="0.5" style="width:90px"></label>
-      <label>Outbid the low by % (when the buy price is "at low")<input type="number" id="coutbid" value="0.1" step="0.05" min="0" style="width:90px"></label>
+      <label>Outbid the low by gp (when the buy price is "at low"; 0 = just +1 gp and the price rule)<input type="number" id="coutbid" value="0" step="1" min="0" style="width:110px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
     </div>
@@ -501,7 +501,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:50, windows:4, budget:0, rule:1, allcols:0, phone:'cards', outbid:0.1, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:50, windows:4, budget:0, rule:1, allcols:0, phone:'cards', outbidGp:0, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 // v2: the old default 10% badly underestimated fills (best bid near the low gets most trades: Bowfa 'buys 2' really bought 8)
 if(!S.budV2){ if(S.budget === 4e8) S.budget = 0; S.budV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 24: the old 400m default hid the most expensive items
 const bud = () => S.budget > 0 ? S.budget : Infinity;
@@ -1098,7 +1098,7 @@ function bidVsLow(r, raw, tb){
   const lo = nowPx(r).lo;
   if(!lo || raw < lo) return {raw, now:false};
   if(r.falling) return {raw: Math.round(lo * Math.min(1 + Math.min(r.drift||0, 0) / 100 * (tb ?? 0.5), 0.995)), now:false};
-  return {raw: lo + Math.max(1, Math.round(lo * (S.outbid||0) / 100)), now:true};
+  return {raw: lo + Math.max(1, S.outbidGp || 0), now:true};
 }
 // one offer = ONE buy limit (an overnight/day flip): min(limit, what the market fills in the offer's time, budget).
 // Fills/day already counts every 4h limit window; 30 fills/day on a limit of 8 is still 8 per offer, 5 is 5.
@@ -1259,7 +1259,7 @@ function renderFlips(){
     {k:'mode',h:'Mode',f:r=>r.tested ? `<span class="g" title="replay-tested (Max profit): ${esc(r.src)} · filled ${Math.round(r.rp.fill*100)}% within 12h · sold ${Math.round(r.rp.sold*100)}% within 24h · stuck risk ${Math.round((r.rp.pstuck||0)*100)}% at ${r.rp.stuck}% · expected ${r.rp.mean}% per try">replay ✓</span> <span class="m">${esc(r.src)}</span>` : r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbid}%, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbidGp||1} gp + the price rule, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
@@ -1299,7 +1299,9 @@ function replayCand(r, mode){
   // Balanced (default): best expected result with stuck risk <= 30% (live log Dec 19-23: 0.4-0.5 lost money). Safe: best safe result, must stay above zero.
   const md = mode || planMode(), rp = md === 'safe' ? (r0.edge ? r0 : null) : md === 'max' ? (r0.max || r0.bal) : r0.bal; if(!rp) return null;
   const lo = nowPx(r).lo; if(!lo) return null;
-  const buy = rp.g > 0 ? ruleBuy(Math.round(lo * (1 - rp.g / 100))) : ruleBuy(lo + Math.max(1, Math.round(lo * (S.outbid || 0) / 100)));
+  // 'at low' = the current low + 1 gp (or your own outbid in gp) + the price rule, never a percentage: 0.1% of a 2b
+  // Obligator put the bid 2m ABOVE the low (Dec 27)
+  const buy = rp.g > 0 ? ruleBuy(Math.round(lo * (1 - rp.g / 100))) : ruleBuy(lo + Math.max(1, S.outbidGp || 0));
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
   sell = ruleSell(Math.round(sell));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
@@ -2644,7 +2646,7 @@ function suggHtml(r){
   const bt = o => o.bt ? `<span title="backtest: bought ${o.bt.fill}/${o.bt.n} · sold ${o.bt.win}/${o.bt.fill} · avg ${o.bt.ev}% · worst ${o.bt.worst}%">${o.bt.win}/${o.bt.fill} sold · <span class="${cls(o.bt.ev)}">${o.bt.ev>0?'+':''}${o.bt.ev}%</span></span>` : '<span class="m">untested</span>';
   // fill chance from where the price is now (the backtest's own rate is an average over all starts)
   const fillPct = o => o.pNow != null ? Math.round(o.pNow * 100) : o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
-  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low">low +'+(S.outbid||0)+'%</span>' : '';
+  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low">low +'+(S.outbidGp||1)+' gp</span>' : '';
   const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
   const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling over 3–7 days: buys sit under the low' : ''}</span></div>` : '';
   let h = `<div class="sugg"><div class="sh">Suggestions now <span class="m">· same as Flips, live prices</span></div>${warn}`;
@@ -2777,8 +2779,8 @@ function drawChart(name, pts, hist, marks){
 }
 
 // ---------- settings
-function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbid; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
-$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbid = Math.max(0, parseFloat($('#coutbid').value)||0); S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbidGp || 0; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbidGp = Math.max(0, Math.round(parseFloat($('#coutbid').value)||0)); delete S.outbid; S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
   localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderLowball(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
