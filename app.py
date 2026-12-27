@@ -258,6 +258,7 @@ def range_bound(mids):
 # Inquisitor's great helm -4.3%: never touched in 30h); now 79/71/71 risen, 72/67/70 falling, 85/81/77 overall.
 B_FOLLOW, B_UP, B_DN = True, 1.0, 1.0
 B_NODOWN, B_FLOORALL = True, True
+B_FROM_NOW = False   # Fast/Day buys from the current price's own dip odds (see analyse)
 B_HOLD_OLD = True    # Hold (72h) keeps the old patient bids (see targets)
 A_UP, A_DN = 0.75, 1.25     # see targets(): how far sells follow the price of the last 6h above / below the 24h level
 
@@ -1380,7 +1381,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     elif low and low <= base_now * 0.92:
         state = "dumping"
 
-    return {
+    res = {
         "id": iid, "name": meta["name"], "members": meta.get("members", True),
         # the Wiki has no buy limit for some items (e.g. Bow of Faerdhinen (inactive)): assume 8 for expensive ones
         "limit": meta.get("limit") or 8,          # the Wiki has no buy limit for this item: assume 8 (shown as "8?")
@@ -1410,6 +1411,24 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "base": round(base_now), "state": state, "vs60": vs60, "lt": round(lt) if lt else None, "ltv": ltv, "risk": risk,
         "spike": ev["spike"], "dump": ev["dump"], "lowballEv": ev["lowball"], "highballEv": ev["highball"],
     }
+    if B_FROM_NOW and low:
+        # Fast / Day buy measured from the CURRENT insta-sell price: the drop below it that came within 24h in `reach` of
+        # the hours of the last ~15 days (after a rising 18h: only starts after a rise). The level-based buy is a dip vs
+        # the 24h median, which after a step up sits far under today's prices (Antidote++(4) Dec 27: Fast 8,876 = -4.5%
+        # under a 9,294 low while from the current price a -0.5% dip is what came on 90% of days).
+        up = res["d18"] is not None and res["d18"] > 0.5
+        dd = (res["dd24u"] if up and res["dd24u"] else res["dd24"])
+        for k, reach in (("fast", 0.90), ("typ", 0.70)):
+            b = res.get(k)
+            if not b or not dd:
+                continue
+            q = dd[max(0, min(18, round((1 - reach) * 20) - 1))]
+            nb = round(low * (1 - q / 100))
+            if nb > b["buy"]:
+                b["buy"], b["now"] = min(nb, low), nb >= low
+                b["net"] = b["sell"] - ge_tax(b["sell"], iid) - b["buy"]
+                b["roi"] = round(b["net"] / b["buy"] * 100, 2) if b["buy"] else None
+    return res
 
 
 # ----------------------------------------------------------------------------- scan job

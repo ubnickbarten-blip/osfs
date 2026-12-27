@@ -44,12 +44,48 @@ def pick(results, mode):
     return out[:TOP]
 
 
+def pick_view(results, view):
+    """Top of the other views, logged the same way so every view's buy/sell predictions get checked:
+    flips_fast / flips_day = the scan's Fast / Day bands (ranked by today's margin x qty), standing = standing dip bids."""
+    out = []
+    for r in results:
+        if r["id"] == 13190 or not r.get("low"):
+            continue
+        if view == "standing":
+            d = r.get("dipbid") or {}
+            if not d.get("edge") or not d.get("bid"):
+                continue
+            buy, sell, q, score = d["bid"], d["list"], int(r.get("limit") or 8), d.get("day") or 0
+            exp = (d.get("day") or 0) / (buy * q) * 100 if buy else 0
+            fill, sold = d.get("fill") or 0, d.get("sold") or 0
+        else:
+            b = r.get("fast" if view == "flips_fast" else "typ") or {}
+            if not b.get("buy") or not b.get("sell"):
+                continue
+            buy, sell = b["buy"], b["sell"]
+            q = int(max(1, min(r.get("limit") or 8, SHARE / 100 * min(b.get("vB") or 0, b.get("vS") or 0))))
+            bt = b.get("bt") or {}
+            exp = bt.get("ev") or 0
+            fill = (bt.get("fill") or 0) / bt["n"] if bt.get("n") else 0
+            sold = (bt.get("win") or 0) / bt["fill"] if bt.get("fill") else 0
+            score = (sell - tax(sell, r["id"]) - buy) * q
+        net = sell - tax(sell, r["id"]) - buy
+        if net <= 0:
+            continue
+        out.append({"id": r["id"], "name": r["name"], "low": r["low"], "high": r.get("high"), "buy": buy, "sell": sell, "q": q,
+                    "net": net, "exp": round(exp, 3), "fill": round(fill, 3), "sold": round(sold, 3), "score": round(score), "d1": r.get("d1"), "d18": r.get("d18"), "vs60": r.get("vs60"),
+                    "falling": bool(r.get("falling")), "level": r.get("level")})
+    out.sort(key=lambda x: -x["score"])
+    return out[:TOP]
+
+
 def main(path):
     s = json.load(open(path))
     R = s["results"]
     d1s = sorted(r["d1"] for r in R if r.get("d1") is not None and min(r.get("volHigh24") or 0, r.get("volLow24") or 0) >= 50 and (r.get("low") or 0) >= 1e5)
     line = {"t": s["scanned_at"], "market_d1": d1s[len(d1s) // 2] if len(d1s) > 30 else None,
-            "max": pick(R, "max"), "balanced": pick(R, "balanced"), "safe": pick(R, "safe")}
+            "max": pick(R, "max"), "balanced": pick(R, "balanced"), "safe": pick(R, "safe"),
+            "flips_fast": pick_view(R, "flips_fast"), "flips_day": pick_view(R, "flips_day"), "standing": pick_view(R, "standing")}
     print(json.dumps(line, separators=(",", ":")))
 
 
