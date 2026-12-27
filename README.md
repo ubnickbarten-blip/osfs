@@ -413,6 +413,12 @@ holding); best pessimistic setup per item. Ancient brew(4): bid -6% (2,648), fil
 Out-of-sample (Dec 4-19, 303 items): fill 71% predicted / 70% real, gp/day real = 0.33x predicted (shown x 0.33), 88% of
 items positive.
 
+**Buy side follows the price (Dec 27):** a 30h check of the top 10 per view showed Flips bids that never filled
+(Inquisitor's great helm -4.3% under the low, 0 of 235 5-minute lows reached it; Horn of Bran -2.2% after a +5% step).
+Buys used the 24h level (lagging a rise) and pushed lower for a downward trend. Now level x (6h median / level), no
+downward drift on buys (falling: just under the live low), recent floor for all items. Replay Dec 4-19: buys reached
+52/44/50% (risen) and 44/37/31% (falling) -> 79/71/71 and 72/67/70; overall 85/81/77 vs promised 90/70/60.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within
