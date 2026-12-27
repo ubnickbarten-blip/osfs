@@ -343,7 +343,7 @@
       <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
       <span class="count" id="scount"></span>
     </div>
-    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. <b>Exp/event</b> = the profit to expect per event: qty × profit/ea × what that kind really made in the replay test (dumps ~52%, lowballs ~33%; spikes only ~8%, so the default shows dumps only). "If it works" = qty × profit/ea.</div>
+    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. <b>Exp/event</b> = the profit to expect per event: qty × profit/ea × what that kind really made in the replay test (dumps ~52%, lowballs ~33%; spikes only ~8%, so dumps are shown, spikes not). "If it works" = qty × profit/ea. <b>Standing bid</b> = a buy offer under the 48h base left for a day, sold back near the base: replay-tested on the item's last ~10 days (every hour as a start); "Days" = share of days it filled, Exp/event = expected gp per day (replay × 0.33, what the out-of-sample test really made). Shown by default with the dumps.</div>
     <h3 class="sub">High volume <span class="m" id="shcount"></span></h3>
     <div class="wrap half"><table id="tspikesHi"></table></div>
     <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
@@ -1548,17 +1548,19 @@ function renderSpikes(){
     if(!trendOk(r, $('#strend').value)) continue;
     if(!memOk(r.members,mem)) continue;
     if(!volOk(Math.min(r.volHigh24, r.volLow24), $('#stier').value)) continue;
-    if(stab && r.stability!=null && r.stability > stab) continue;
     if(stf!=='all' && r.state!==stf) continue;
+    // standing dip bids are replay-tested on the item's own swings: the base-drift and min-ROI filters (made for the
+    // event setups) would throw out exactly the items that dip a lot (Ancient brew(4): drift 46%, ROI 4.3%, fills 71% of days)
     const dp = r.dipbid;
     if(dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dumpdip' || type==='low')){
       const bid = ruleBuy(dp.bid), lst = ruleSell(dp.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
-      if(net > 0 && eroi >= roi){
+      if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
         rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
                    bid, lst, net, eroi, qty: r.limit || 8, est: (r.limit || 8)*net, xev: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: dp.sold});
       }
     }
+    if(stab && r.stability!=null && r.stability > stab) continue;
     for(const kind of ['dump','lowball','spike','highball']){
       if(type==='dip' || (type==='dumpdip' && kind!=='dump')) continue;
       if(type!=='all' && type!=='dumpdip' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
