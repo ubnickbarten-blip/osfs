@@ -227,7 +227,9 @@
 </head>
 <body>
 <header>
-  <h1>OSFS <span class="m" style="font-size:12px;font-weight:400">OSRS GE Flip Scanner</span></h1>
+  <h1>OSFS <span class="m" style="font-size:12px;font-weight:400">OSRS GE Flip Scanner</span>
+    <span id="ver" class="m" title="site version (commit time, Amsterdam) — compare with what Claude says after an update" style="float:right;font-size:11px;font-weight:400;opacity:.7">__VER__</span>
+    <a id="vernew" href="#" style="display:none;float:right;font-size:11px;font-weight:600;margin-right:8px;color:var(--acc)" onclick="location.reload();return false">new version — tap to refresh</a></h1>
   <a class="btn sec hpos" id="hpos" href="#positions" title="your positions">📋 My positions <span id="hposn"></span></a>
   <div class="gsearch"><input id="gq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="🔍 Item… (e.g. zcb, inq mace)" title="Jump to an item's chart; the box empties after you pick one"></div>
   <span id="status">loading…</span>
@@ -716,6 +718,17 @@ function axisGp(v, ticks){
   const d = step ? Math.max(0, Math.min(4, Math.ceil(-Math.log10(step / u)))) : 2;
   return (v / u).toFixed(d) + sfx;
 }
+// ---------- version: the deploy stamps __VER__ (commit time) into the page and version.txt; a newer version.txt
+// than the open page shows a 'new version' link
+const PAGE_VER = ($('#ver') || {}).textContent || '';
+async function checkVersion(){
+  if(PAGE_VER.startsWith('__')) return;   // local / unstamped copy
+  try{ const r = await fetch('version.txt?' + Date.now(), {cache:'no-store'}); if(!r.ok) return;
+    const v = (await r.text()).trim(); if(v && v !== PAGE_VER) $('#vernew').style.display = ''; }catch(e){}
+}
+setTimeout(checkVersion, 5000); setInterval(() => { if(!document.hidden) checkVersion(); }, 120000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkVersion(); });
+
 // ---------- status / data
 async function loadStatus(){
   try{ const s = await API.status();

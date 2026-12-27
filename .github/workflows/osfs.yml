@@ -66,7 +66,9 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p site/static
-          cp static/index.html site/index.html
+          VER="v$(TZ=Europe/Amsterdam git log -1 --format=%cd --date=format-local:%y%m%d.%H%M)"
+          sed "s/__VER__/${VER}/" static/index.html > site/index.html
+          echo "$VER" > site/version.txt   # the page compares itself with this: 'new version — tap to refresh'
           cp static/recipes.json site/recipes.json   # Creation tab
           cp static/chart.umd.min.js site/static/
           cp -r bingo site/bingo          # bingomolen: losse pagina op /bingo/
