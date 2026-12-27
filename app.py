@@ -1100,9 +1100,9 @@ RP_EXT_H = 72        # a sell not done within 24h stays listed 3 more days at it
 RP_ACF = 24                                # hourly starts overlap a lot: ~24 of them make one independent try
 
 
-def _safe(fn, *a):
+def _safe(fn, *a, **kw):
     try:
-        return fn(*a)
+        return fn(*a, **kw)
     except Exception as e:   # an optional extra must never cost the item its whole analysis
         print(f"  {fn.__name__} failed: {e}", flush=True)
         return None
