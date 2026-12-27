@@ -426,6 +426,11 @@ but the current top 24 items over Dec 12-27: fill 86/85/77% -> 95/95/89%, result
 Hold keeps the old patient ones (`B_HOLD_OLD`). Sells: following a rise fully (A_UP 1.0) or lowering less after a dip
 (A_DN 0.75) helped on one data set and hurt on the other: unchanged.
 
+**Per-item fill tolerance (Dec 27):** the replay's single 0.6% 'real trades go beyond the hourly average' let a
+Twisted bow bid 0.5% under the low fill every hour (0.6% of 1.39b = 8m) while no trade came near it for 12h. Now per
+item from its 5-minute data (1 - kL / kH - 1, 0.1-1.5%): Twisted bow / Scythe 0.1-0.16% -> no qualifying setup any
+more, Obligator +0.67% -> +0.15% at the low; mid-priced items stay ~0.4-0.55% (the 61 real fills: median 0.55%).
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

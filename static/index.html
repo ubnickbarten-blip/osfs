@@ -707,6 +707,15 @@ function renderCreate(){
 ['#cq','#ctype','#cprof','#creq'].forEach(x => { const e = $(x); if(e) e.addEventListener('input', () => renderCreate()); });
 $('#crefresh') && $('#crefresh').addEventListener('click', loadCreate);
 
+// price axis: enough decimals that neighbouring ticks differ (1.385b / 1.390b, not 1.39b / 1.39b) so a bid like
+// 1,384,841,000 can be read off the chart
+function axisGp(v, ticks){
+  const step = ticks && ticks.length > 1 ? Math.abs(ticks[1].value - ticks[0].value) : 0, a = Math.abs(v);
+  const [u, sfx] = a >= 1e9 ? [1e9, 'b'] : a >= 1e6 ? [1e6, 'm'] : a >= 1e4 ? [1e3, 'k'] : [1, ''];
+  if(u === 1) return Math.round(v).toLocaleString();
+  const d = step ? Math.max(0, Math.min(4, Math.ceil(-Math.log10(step / u)))) : 2;
+  return (v / u).toFixed(d) + sfx;
+}
 // ---------- status / data
 async function loadStatus(){
   try{ const s = await API.status();
@@ -2736,7 +2745,7 @@ function drawChart(name, pts, hist, marks){
       scales:{
         x:{type:'linear', offset:false, min: pts.length?pts[0].t:undefined, max: pts.length?pts[pts.length-1].t:undefined,
            ticks:{color:'#8b93a3', callback:tick, maxTicksLimit:10}, grid:{color:'#2a2f38'}},
-        y:{position:'left', ticks:{color:'#8b93a3', callback:v=>short(v)}, grid:{color:'#2a2f38'}},
+        y:{position:'left', ticks:{color:'#8b93a3', callback:(v,i,t)=>axisGp(v,t)}, grid:{color:'#2a2f38'}},
         y1:{position:'right', ticks:{color:'#5aa0e0', callback:v=>short(v)}, grid:{display:false}, beginAtZero:true}
       }}
   });

@@ -1114,6 +1114,16 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
+def item_tol(M):
+    """How far real trades go beyond an hour's AVERAGE price, per item (from its 5-minute data: kL / kH = the usual
+    lowest / highest 5-minute average within an hour vs the hour's average). One 0.6% for every item let the replay
+    'fill' a Twisted bow bid 0.5% under the low every hour (0.6% of 1.39b = 8m) while no trade came near it for 12h
+    (its kL = 0.9988: 0.12%). Mid-priced items average ~0.4% / 0.55%, matching the 61 real fills (median 0.55%)."""
+    if not M or not M.get("kL") or not M.get("kH"):
+        return None
+    return (min(0.015, max(0.001, 1 - M["kL"])), min(0.015, max(0.001, M["kH"] - 1)))
+
+
 DIP_G = (2, 3, 4, 6, 8, 10, 13, 16, 20)      # standing bid: % under the 48h base
 DIP_S = (-2, -1, 0, 1)
 # base = median mid of the last 6 hours, not 48 (Antidote++(4) Dec 27: 48h base 8,822 while it traded at 9,300 -> a bid
@@ -1124,7 +1134,7 @@ DIP_BASE_H = 6
 DIP_MIN_SOLD = 0.5                        # its sell: % vs the 48h base (taxed)
 
 
-def dip_grid(h, iid, limit=None, span=None, cells_out=None):
+def dip_grid(h, iid, limit=None, span=None, cells_out=None, tol=None):
     """Standing dip bid (Spikes & dumps): a buy offer that sits g% under the 48h base for a day and sells back near
     the base. Many items dip deep several times a week (Ancient brew(4): hourly lows 10-25% under its base on most
     days) while the event detector only counted the few 'clean' >= 10% moves and bid at their median depth, which then
@@ -1133,6 +1143,7 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None):
     base x (1+s) goes if an hour's insta-buy reaches it within 24h, else stays listed RP_EXT_H more hours, else sold at
     the mid minus tax. Score per setup = average gp per day the offer stands; pick the best pessimistic one."""
     import numpy as np
+    TB, TS = tol or (RP_TOL, RP_TOL)
     if not h or len(h) < 48 + 24 + 24 + RP_EXT_H + 48:
         return None
     lim = limit or 8
@@ -1162,13 +1173,13 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None):
     cells = []
     for g in DIP_G:
         B = bt * (1 - g / 100)
-        hit = np.nan_to_num(LOW, nan=np.inf) * (1 - RP_TOL) <= B[:, None]
+        hit = np.nan_to_num(LOW, nan=np.inf) * (1 - TB) <= B[:, None]
         filled = hit.any(1)
         if not filled.any():
             continue
         fi = T + 1 + hit.argmax(1)
         units = np.maximum(1.0, np.minimum(lim, (LV * hit).sum(1) * 0.25))
-        HWm = hi[np.minimum(fi[:, None] + J, n - 1)] * (1 + RP_TOL)
+        HWm = hi[np.minimum(fi[:, None] + J, n - 1)] * (1 + TS)
         em = mid[np.minimum(fi + 24 + RP_EXT_H, n - 1)]
         for sp in DIP_S:
             if sp / 100 + 1 <= (1 - g / 100) / 0.98 + 0.002:
@@ -1198,7 +1209,7 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None):
     return {"edge": True, **best, "bid": int(bn * (1 - best["g"] / 100)), "list": int(bn * (1 + best["s"] / 100)), "base": int(bn)}
 
 
-def replay_grid(h, iid, limit=None, ext=None, span=None):
+def replay_grid(h, iid, limit=None, ext=None, span=None, tol=None):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
     within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
@@ -1211,6 +1222,7 @@ def replay_grid(h, iid, limit=None, ext=None, span=None):
     import numpy as np
     n = len(h)
     EXT = RP_EXT_H if ext is None else ext
+    TB, TS = tol or (RP_TOL, RP_TOL)
     if n < 96 + RP_BUY_H + RP_SELL_H + EXT + 20:     # up to 10 days of starts, at least 4
         return None
     lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
@@ -1221,8 +1233,8 @@ def replay_grid(h, iid, limit=None, ext=None, span=None):
     T = T[~np.isnan(lo[T])]
     if len(T) < 40:
         return None
-    LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * (1 - RP_TOL)          # starts x 12
-    HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * (1 + RP_TOL)   # all hours x 24
+    LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * (1 - TB)          # starts x 12
+    HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * (1 + TS)   # all hours x 24
     # units per hour; an hour whose average only came within 0.4% of the price counts half (part of it traded there)
     lv = np.array([x.get("lowPriceVolume") or 0 for x in h], float)
     hv = np.array([x.get("highPriceVolume") or 0 for x in h], float)
@@ -1230,7 +1242,7 @@ def replay_grid(h, iid, limit=None, ext=None, span=None):
     HQ = np.stack([hv[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1)
     end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H + EXT, n - 1)]
     # still listed after the 24h window: sold later at the same price if an hour's insta-buy reaches it within EXT hours
-    HW2 = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(RP_SELL_H + 1, RP_SELL_H + EXT + 1)], 1) * (1 + RP_TOL) if EXT else None
+    HW2 = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(RP_SELL_H + 1, RP_SELL_H + EXT + 1)], 1) * (1 + TS) if EXT else None
     # the item's normal 24h move: what a stuck sell typically costs on top of the tax when it hasn't happened yet
     r24 = mid[T + RP_SELL_H] / mid[T] - 1
     vol24 = float(np.nanstd(r24) * 100) if np.sum(~np.isnan(r24)) > 20 else 5.0
@@ -1241,7 +1253,7 @@ def replay_grid(h, iid, limit=None, ext=None, span=None):
         hit = LW <= B[:, None]
         ok = hit.any(1)
         f = T + 1 + hit.argmax(1)
-        ub = (LQ * hit * np.where(LW / (1 - RP_TOL) <= B[:, None], 1.0, 0.5)).sum(1)     # units traded at/below the bid
+        ub = (LQ * hit * np.where(LW / (1 - TB) <= B[:, None], 1.0, 0.5)).sum(1)     # units traded at/below the bid
         for m in RP_M:
             S = B * (1 + m / 100) / 0.98
             S = np.where(S * 0.02 > 5e6, B * (1 + m / 100) + 5e6, S)
@@ -1250,7 +1262,7 @@ def replay_grid(h, iid, limit=None, ext=None, span=None):
                 continue
             fi, Bk, Sk = f[ok], B[ok], S[ok]
             sh = HW[fi] >= Sk[:, None]
-            us = (HQ[fi] * sh * np.where(HW[fi] / (1 + RP_TOL) >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
+            us = (HQ[fi] * sh * np.where(HW[fi] / (1 + TS) >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
             qB = float(np.median(ub[ok]))
             qS = float(np.median(us[us > 0])) if (us > 0).any() else 0.0
             # how many to offer: the full amount (one buy limit / your share of the volume) or a part of it; whatever earns
@@ -1407,8 +1419,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "downs": downs, "drift": round(drift, 2), "falling": falling,
         "kL": round(M["kL"], 4) if M else None, "kH": round(M["kH"], 4) if M else None, "tr24": tr24,
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
-        "replay": _safe(replay_grid, h, iid, meta.get("limit") or 8),
-        "dipbid": _safe(dip_grid, h, iid, meta.get("limit") or 8),
+        "replay": _safe(replay_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
+        "dipbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
