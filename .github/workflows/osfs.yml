@@ -67,6 +67,7 @@ jobs:
         run: |
           mkdir -p site/static
           cp static/index.html site/index.html
+          cp static/recipes.json site/recipes.json   # Creation tab
           cp static/chart.umd.min.js site/static/
           cp -r bingo site/bingo          # bingomolen: losse pagina op /bingo/
           touch site/.nojekyll
