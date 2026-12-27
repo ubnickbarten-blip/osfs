@@ -242,6 +242,7 @@
   <a href="#lowball" data-tab="lowball">Lowball (overnight)</a>
   <a href="#spikes" data-tab="spikes">Spikes &amp; dumps</a>
   <a href="#recurring" data-tab="recurring">Recurring</a>
+  <a href="#create" data-tab="create">Creation</a>
   <a href="#lookup" data-tab="lookup">Item lookup</a>
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
@@ -428,6 +429,20 @@
   </section>
 
   <!-- LOOKUP -->
+  <section id="create">
+    <div class="bar">
+      <label>Search<input id="cq" placeholder="item or recipe"></label>
+      <label>Type<select id="ctype"><option value="all">All</option><option value="set">Item sets (combine / split)</option><option value="craft">Crafting / upgrades</option></select></label>
+      <label>Show<select id="cprof"><option value="1">Profitable (patient)</option><option value="2">Profitable even instant</option><option value="0">All</option></select></label>
+      <label>Skill requirements<select id="creq"><option value="all">Any</option><option value="none">None needed</option></select></label>
+      <button class="btn sec" id="crefresh" title="reload live prices">↻ Prices</button>
+      <span class="count" id="ccount"></span>
+    </div>
+    <div class="hint" id="chint">Buy the ingredients, make the product (or split a set), sell it. <b>Patient</b> = buy with offers at the current insta-sell price, sell at the current insta-buy price (after GE tax per item sold) — the usual flip way, takes time. <b>Instant</b> = buy at insta-buy, sell at insta-sell: what's left if you don't wait. <b>Qty</b> = at most the buy limit (unknown = 8) and at most 10% of the slowest ingredient's or product's daily trades. Item sets swap free at the GE clerk both ways. Requirements from the OSRS Wiki; check before you buy. Live prices, refreshed every 2 minutes; legs with a price older than 2 hours are marked.</div>
+    <table id="tcreate"></table>
+    <div class="hint" id="cmiss"></div>
+  </section>
+
   <section id="lookup">
     <div class="bar">
       <label>Item<input id="lq" data-isearch autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. inq mace, bgs, crab tele" style="width:280px"></label>
@@ -492,10 +507,10 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['plan','flips','active','lowball','positions','spikes','recurring','lookup','settings'];
+const TABS = ['plan','flips','active','lowball','positions','spikes','recurring','create','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
-const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'xev',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}};
+const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'xev',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}, create:{k:'ptot',d:-1}};
 const SORTDEF = JSON.parse(JSON.stringify(sortState));   // default sort per table, for 'Reset sort'
 
 // ---------- utils
@@ -610,6 +625,7 @@ async function route(){
   }
   if(r.tab === 'active') startActive(); else stopActive();
   if(r.tab === 'positions') startPositions(); else stopPositions();
+  if(r.tab === 'create') startCreate(); else stopCreate();
   $('#hpos').classList.toggle('on', r.tab === 'positions');   // the header button is the Positions tab
   setTitle();
 }
@@ -617,6 +633,79 @@ async function route(){
 document.querySelectorAll('nav a').forEach(a => a.addEventListener('click', e => {
   if(a.dataset.tab==='lookup' && currentItem && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.button===0){ e.preventDefault(); go(itemHref(currentItem)); }
 }));
+
+// ---------- Creation: item sets (combine / split) and crafts, from static/recipes.json, priced live
+let RECIPES = null, CRT = null, crTimer = null;
+async function loadCreate(){
+  try{
+    if(!RECIPES) RECIPES = await j('recipes.json?' + Math.floor(Date.now()/3.6e6));
+    const [lat, d24] = await Promise.all([j(WIKI+'latest'), cj(WIKI+'24h',300)]);
+    CRT = {L: lat.data, D: d24.data, t: Date.now()/1000};
+  }catch(e){ $('#ccount').textContent = 'prices unavailable: ' + e.message; }
+  renderCreate();
+}
+function startCreate(){ if(!CRT) loadCreate(); else renderCreate(); if(!crTimer) crTimer = setInterval(loadCreate, 120000); }
+function stopCreate(){ if(crTimer){ clearInterval(crTimer); crTimer = null; } }
+function crRows(){
+  const out = [], miss = [];
+  const id = n => NAME2ID[n.toLowerCase()];
+  const add = (key, type, what, name, ins, outs, req, note) => {
+    const I = ins.map(([n,q]) => [id(n), q, n]), O = outs.map(([n,q]) => [id(n), q, n]);
+    if([...I, ...O].some(x => !x[0])){ miss.push(name); return; }
+    const L = CRT.L, D = CRT.D, now = CRT.t; let ok = true, age = 0, vol = Infinity, lim = Infinity;
+    let bP = 0, bI = 0, sP = 0, sI = 0;
+    for(const [i, q] of I){ const l = L[i]; if(!l || !l.low || !l.high){ ok = false; break; }
+      bP += q * l.low; bI += q * l.high; age = Math.max(age, now - Math.min(l.lowTime || 0, l.highTime || 0));
+      const d = D[i] || {}; vol = Math.min(vol, ((d.lowPriceVolume || 0) + (d.highPriceVolume || 0)) / q);
+      const it = ID2ITEM[i]; lim = Math.min(lim, Math.floor(((it && it.limit) || 8) / q)); }
+    if(ok) for(const [o, q] of O){ const l = L[o]; if(!l || !l.low || !l.high){ ok = false; break; }
+      sP += q * (l.high - tax(l.high, o)); sI += q * (l.low - tax(l.low, o)); age = Math.max(age, now - Math.min(l.lowTime || 0, l.highTime || 0));
+      const d = D[o] || {}; vol = Math.min(vol, ((d.lowPriceVolume || 0) + (d.highPriceVolume || 0)) / q); }
+    if(!ok) return;
+    const pP = sP - bP, pI = sI - bI, qty = vol >= 1 ? Math.max(1, Math.min(lim, Math.floor(vol * 0.1))) : 0;
+    out.push({id: O[0][0], kind: key, type, what, name, I, O, req: req || 'none', note: note || '', bP, bI, sP, sI, pP, pI,
+      roi: bP ? pP / bP * 100 : null, qty, ptot: pP * qty, cap: bP * qty, vol: isFinite(vol) ? vol : 0, lim, age: age / 3600});
+  };
+  for(const st of RECIPES.sets){
+    add('c:'+st.set, 'set', 'Combine', st.set, st.parts.map(p => [p,1]), [[st.set,1]], 'none', 'GE clerk → Sets, free');
+    add('s:'+st.set, 'set', 'Split', st.set, [[st.set,1]], st.parts.map(p => [p,1]), 'none', 'GE clerk → Sets, free; sell the parts one by one');
+  }
+  for(const c of RECIPES.crafts){
+    add('m:'+c.name, 'craft', 'Make', c.name, c.in, c.out, c.req, c.note);
+    if(c.rev) add('r:'+c.name, 'craft', 'Dismantle', c.name, c.out, c.in, c.req, 'split it again');
+  }
+  return {out, miss};
+}
+function renderCreate(){
+  if(!RECIPES || !CRT || !ITEMS.length) return;
+  const {out, miss} = crRows(), q = $('#cq').value.trim().toLowerCase(), ty = $('#ctype').value, pf = $('#cprof').value, rq = $('#creq').value;
+  const rows = out.filter(r => (ty === 'all' || r.type === ty) && (pf === '0' || (pf === '1' ? r.pP > 0 : r.pI > 0)) &&
+    (rq === 'all' || /^none/i.test(r.req)) &&
+    (!q || r.name.toLowerCase().includes(q) || [...r.I, ...r.O].some(x => x[2].toLowerCase().includes(q))));
+  const lst = (A) => A.map(([i, q, n]) => `${q > 1 ? q + '× ' : ''}<a href="${itemHref(i)}">${esc(n)}</a>`).join(' + ');
+  const cols = [
+    {k:'name', h:'Recipe', f:r => `<b>${esc(r.name)}</b> <span class="m">${r.what}</span>`},
+    {k:'what', h:'What', t:'Combine / Split = GE item set; Make = craft; Dismantle = take it apart again', f:r => r.what},
+    {k:'ins', h:'Buy', wide:true, t:'what you buy', f:r => lst(r.I)},
+    {k:'outs', h:'Sell', wide:true, t:'what you sell (each piece taxed on its own)', f:r => lst(r.O)},
+    {k:'req', h:'Requirements', wide:true, f:r => esc(r.req) + (r.note ? ` <span class="m">· ${esc(r.note)}</span>` : '')},
+    {k:'bP', h:'Cost (patient)', t:'ingredients at the current insta-sell prices (your buy offers)', f:r => fmt(Math.round(r.bP))},
+    {k:'sP', h:'Revenue', t:'product(s) at the current insta-buy price, after GE tax', f:r => fmt(Math.round(r.sP))},
+    {k:'pP', h:'Profit/ea', t:'patient: revenue − cost', f:r => `<b class="${cls(r.pP)}">${fmt(Math.round(r.pP))}</b>`},
+    {k:'roi', h:'ROI', f:r => r.roi == null ? '–' : `<span class="${cls(r.roi)}">${r.roi.toFixed(1)}%</span>`},
+    {k:'pI', h:'Instant', t:'buy at insta-buy, sell at insta-sell (after tax): profit if you do not wait', f:r => `<span class="${cls(r.pI)}">${fmt(Math.round(r.pI))}</span>`},
+    {k:'qty', h:'Qty', t:'at most the buy limit (per 4h, unknown = 8) and 10% of the slowest leg\'s daily trades', f:r => `${r.qty} <span class="m">/ ${isFinite(r.lim) ? r.lim : '–'}</span>`},
+    {k:'ptot', h:'Profit total', t:'Qty × patient profit, if all offers fill', f:r => `<b class="${cls(r.ptot)}">${short(Math.round(r.ptot))}</b>`},
+    {k:'cap', h:'Capital', f:r => short(Math.round(r.cap))},
+    {k:'vol', h:'Vol/day', t:'daily trades of the slowest ingredient or product (per recipe)', f:r => r.vol >= 10 ? Math.round(r.vol).toLocaleString() : r.vol.toFixed(1)},
+    {k:'age', h:'Oldest price', t:'age of the oldest live price among all legs: an old price may no longer be real', f:r => r.age >= 2 ? `<span class="b">${r.age.toFixed(0)}h ⚠</span>` : `${Math.round(r.age * 60)}m`},
+  ];
+  table($('#tcreate'), cols, rows, 'create', renderCreate);
+  $('#ccount').textContent = `${rows.length} of ${out.length} · prices ${new Date(CRT.t * 1000).toLocaleTimeString()}`;
+  $('#cmiss').textContent = miss.length ? 'Not loaded (name not found in the item list): ' + miss.join(', ') : '';
+}
+['#cq','#ctype','#cprof','#creq'].forEach(x => { const e = $(x); if(e) e.addEventListener('input', () => renderCreate()); });
+$('#crefresh') && $('#crefresh').addEventListener('click', loadCreate);
 
 // ---------- status / data
 async function loadStatus(){
@@ -727,6 +816,7 @@ async function loadItems(){
   ITEMS.forEach(i => { NAME2ID[i.name.toLowerCase()] = i.id; ID2ITEM[i.id] = i; const o=document.createElement('option'); o.value=i.name; frag.appendChild(o); });
   $('#itemlist').innerHTML = ''; $('#itemlist').appendChild(frag);
   buildIndex();
+  if(typeof renderCreate === 'function' && CRT) renderCreate();
 }
 $('#btnReload').onclick = async () => { await loadStatus(); await loadData(); await loadEvents(); if(parseRoute().tab==='active') loadActive(); };
 $('#btnRescan').onclick = async () => { await j('api/rescan',{method:'POST'}); $('#status').textContent='scan started…';

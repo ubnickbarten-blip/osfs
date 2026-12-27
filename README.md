@@ -398,6 +398,13 @@ at the replay's 24h dump of about -3 to -4%). Now `RP_TOL` = 0.6% and `RP_EXT_H`
 price, then sold at the mid minus tax). Out-of-sample on Dec 4-19 (choose on the first 7 days, judge the next 7), items
 10-250m: 45 picked, predicted +0.20%, realized +0.23% per attempt, 76% positive (was 18 picked, realized -0.05%).
 
+**Creation tab:** `static/recipes.json` holds GE item sets (combine / split, free at the GE clerk) and crafts (boots,
+spirit shields, godswords + dismantling, Masori (f), Torva repair + Bandosian components, zenyte jewellery chains,
+blowpipe, serpentine, toxic staff, DHL, DFS, Venator bow, Zaryte crossbow) with requirements from the OSRS Wiki.
+`python debug_item.py recipes` (debug workflow) checks every name against the mapping. Priced live in the browser:
+patient (buy at insta-sell, sell at insta-buy minus tax per item) and instant; qty <= buy limit and 10% of the
+slowest leg's daily trades. Not replay-tested yet: these are live margins, not a predicted result.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within
