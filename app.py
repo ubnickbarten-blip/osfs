@@ -1114,6 +1114,70 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
+RANGE_W, RANGE_QB, RANGE_QS, RANGE_FLAT = 24, 0.25, 0.75, 0.5
+
+
+def range_grid(h, iid, limit=None, tol=None):
+    """Range now: when the last 24h went sideways (slope < 0.5%/day), bid at the 25% quantile of its hourly insta-sell
+    prices and sell at the 75% quantile of its insta-buy prices - reading the band off the chart (Bow of Faerdhinen
+    Dec 27: 69.62m / 71.6m all evening while the 10-day replay saw only the slide from 77m). Replayed per item over the
+    last ~10 days, sideways starts only: fill within 12h, sold within 24h, else listed RP_EXT_H more, else mid minus tax.
+    Test over all items Dec 4-19 (sideways 24h, 25/75%): fill 84%, sold within 24h 70%, 78% of tries in profit;
+    10-250m items +0.21% per try (76% in profit), 250m+ +0.21% (88%)."""
+    import numpy as np
+    TB, TS = tol or (RP_TOL, RP_TOL)
+    n = len(h)
+    if n < RANGE_W + 12 + 24 + RP_EXT_H + 60:
+        return None
+    lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
+    hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
+    vol = np.array([(x.get("lowPriceVolume") or 0) + (x.get("highPriceVolume") or 0) for x in h], float)
+    mid = np.where(np.isnan(lo), hi, np.where(np.isnan(hi), lo, (lo + hi) / 2))
+    tx = (lambda p: min(p * 0.02, 5e6) if p >= 50 else 0.0) if iid != 13190 else (lambda p: 0.0)
+    x = np.arange(RANGE_W)
+
+    def setup(t):
+        L, H, M = lo[t - RANGE_W + 1:t + 1], hi[t - RANGE_W + 1:t + 1], mid[t - RANGE_W + 1:t + 1]
+        if np.isnan(L).sum() > RANGE_W * 0.3 or np.isnan(H).sum() > RANGE_W * 0.3 or np.median(vol[t - RANGE_W + 1:t + 1]) < 2:
+            return None
+        ok = ~np.isnan(M)
+        if ok.sum() < RANGE_W * 0.6 or abs(np.polyfit(x[ok], np.log(M[ok]), 1)[0] * 24 * 100) >= RANGE_FLAT:
+            return None
+        B, S = float(np.nanquantile(L, RANGE_QB)), float(np.nanquantile(H, RANGE_QS))
+        return (B, S) if S - tx(S) - B > 0 else None
+
+    last = n - 1 - 12 - 24 - RP_EXT_H
+    res, fills, solds = [], 0, 0
+    for t in range(max(RANGE_W, last - RP_TRAIN), last + 1):
+        st = setup(t)
+        if not st:
+            continue
+        B, S = st
+        fi = next((k for k in range(t + 1, t + 13) if not np.isnan(lo[k]) and lo[k] * (1 - TB) <= B), None)
+        if fi is None:
+            res.append(0.0)
+            continue
+        fills += 1
+        sk = next((k for k in range(fi + 1, fi + 25 + RP_EXT_H) if not np.isnan(hi[k]) and hi[k] * (1 + TS) >= S), None)
+        if sk is not None:
+            solds += sk <= fi + 24
+            res.append((S - tx(S) - B) / B * 100)
+        else:
+            em = mid[min(n - 1, fi + 24 + RP_EXT_H)]
+            res.append((em - tx(em) - B) / B * 100 if not np.isnan(em) else -5.0)
+    if len(res) < 24:
+        return None
+    r = np.array(res)
+    ne = len(res) / 24
+    out = {"n": len(res), "fill": round(fills / len(res), 3), "sold": round(solds / fills, 3) if fills else 0,
+           "mean": round(float(r.mean()), 3), "lcb": round(float(r.mean() - 1.28 * r.std() / max(1.0, ne) ** 0.5), 3)}
+    now = setup(n - 1)
+    out["now"] = bool(now)
+    if now:
+        out["bid"], out["list"] = int(now[0]), int(now[1])
+    return out
+
+
 def night_start_utc():
     """UTC hour of 23:00 in DISPLAY_TZ (Europe/Amsterdam: 22 in winter, 21 in summer)."""
     try:
@@ -1435,6 +1499,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         # overnight cycle: the same standing bid, but put up at 23:00 (Amsterdam), filling overnight within 9h and sold
         # during the next day within 15h (the evening peak). Out-of-sample Dec 4-19 (choose on 5 nights, judge the next 9):
         # 98 items, real 350k per night per item, 89% positive, fill 73% predicted / 67% real, sold 85%, real/pred 0.56.
+        "range": _safe(range_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
         "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,

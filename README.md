@@ -435,6 +435,13 @@ more, Obligator +0.67% -> +0.15% at the low; mid-priced items stay ~0.4-0.55% (t
 sell window 15h (the next day's peak). OOS Dec 4-19 (choose on 5 nights, judge the next 9): 98 items, real 350k per night
 per item, 89% positive, fill 73% predicted / 67% real, sold 85%, real/pred 0.56 (shown x 0.56).
 
+**Range now (Best plan, Dec 27):** `range_grid` - when the last 24h went sideways (< 0.5%/day), bid at the 25%
+quantile of its hourly insta-sell prices and sell at the 75% quantile of insta-buy prices; replayed per item over its
+sideways stretches of the last ~10 days. All items Dec 4-19: fill 84%, sold within 24h 70%, 78% of tries in profit,
++0.21% per try for 10-250m and 250m+. Offered in Best plan next to the replay grid (the better expected per item).
+Bow of Faerdhinen Dec 27 (69.62m / 71.6m): Flips Fast had the same prices, but its own last 10 days (slide 77m -> 70m)
+gave -1.15% per try (Fast) and -3.6% (range): no setup qualified, though tonight's band worked.
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

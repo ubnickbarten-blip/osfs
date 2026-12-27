@@ -1321,8 +1321,20 @@ function replayCell(r){
 }
 const PLMODE = {max:'Max profit', balanced:'Balanced', safe:'Safe'};
 const planMode = () => ($('#plmode') || {}).value || 'max';
+// Range now: the last 24h went sideways -> bid at its 25% low band, sell at its 75% high band (read off the chart),
+// replayed per item over its sideways stretches of the last ~10 days (fill / sold within 24h / average result)
+function rangeCand(r){
+  const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.6 || (1 - g.sold) > 0.4) return null;
+  const kk = anchorK(r), buy = ruleBuy(Math.round(g.bid * kk)), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
+  const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
+  const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
+  return {pst: 1 - g.sold, src: 'Range 24h · low band → high band', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
+    exp: g.lcb / 100 * buy * q, typ: g.mean / 100 * buy * q, ifAll: q * net, fill: g.fill * 100, sold: g.sold * 100, rp: {g: 0, m: 0, mean: g.mean, lcb: g.lcb, fill: g.fill, sold: g.sold, pstuck: 1 - g.sold}, now: false};
+}
 function planCands(r, sess){
-  const out = [], c = replayCand(r); if(c) out.push(c);
+  const out = [], c = replayCand(r), rc = rangeCand(r);
+  // one setup per item: the better expected of the replay grid and the 24h range
+  if(c && rc) out.push((rc.typ > c.typ) ? rc : c); else if(c || rc) out.push(c || rc);
   if(sess === 'night') for(const o of lowballOpts(r)){   // not replay-tested yet: only ever shown under Next best
     const q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / o.buy, o.qty))); if(q < 1 || !(o.evGp > 0)) continue;
     out.push({src: `Lowball · ${LBDEPTH[o.depth] || o.depth}`, buy: o.buy, sell: o.sell, net: o.net, roi: o.net / o.buy * 100, q, capital: q * o.buy,
@@ -1399,7 +1411,7 @@ function renderPlan(){
     {k:'capital',h:'Capital',f:r=>short(r.capital)},
     {k:'fill',h:'Fill ≤12h',t:'replay: how much of this quantity filled within 12 hours on average over the last 10 days (hourly starts, your share of the units that traded at the bid)',f:r=>r.fill==null?'–':`<span class="${r.fill<30?'b':r.fill<60?'a':''}">${Math.round(r.fill)}%</span>`},
     {k:'sold',h:'Sold ≤24h',t:'replay: of the units bought, how many sold within the next 24 hours, by the volume traded at the sell price (the rest counted at the mid price after 24h)',f:r=>r.sold==null?'–':`<span class="${r.sold<60?'b':r.sold<80?'a':''}">${Math.round(r.sold)}%</span>`},
-    {k:'pst',h:'Stuck risk',t:'pessimistic chance the sell does NOT fill within 24h after the buy, and what that typically costs: you keep it listed up to 3 more days (sold then at your price if buyers get there), otherwise sold at the price after those days minus tax; pulled toward the tax + this item\'s normal 24h move. Ten days of hourly starts count as only ~10 independent tries, so a clean record still leaves real risk.',f:r=>r.rp&&r.rp.pstuck!=null?`<span class="${r.rp.pstuck>0.5?'b':r.rp.pstuck>0.3?'a':''}">${Math.round(r.rp.pstuck*100)}%</span> <span class="m">→ ${r.rp.stuck}%</span>`:'–'},
+    {k:'pst',h:'Stuck risk',t:'pessimistic chance the sell does NOT fill within 24h after the buy, and what that typically costs: you keep it listed up to 3 more days (sold then at your price if buyers get there), otherwise sold at the price after those days minus tax; pulled toward the tax + this item\'s normal 24h move. Ten days of hourly starts count as only ~10 independent tries, so a clean record still leaves real risk.',f:r=>r.rp&&r.rp.pstuck!=null?`<span class="${r.rp.pstuck>0.5?'b':r.rp.pstuck>0.3?'a':''}">${Math.round(r.rp.pstuck*100)}%</span> ${r.rp.stuck!=null?`<span class="m">→ ${r.rp.stuck}%</span>`:''}`:'–'},
     {k:'rpm',h:'Exp result',t:'expected result per attempt: fill chance × (sold chance × margin + stuck chance × stuck loss)',f:r=>r.rp?`<span class="${cls(r.rp.mean)}">${r.rp.mean>0?'+':''}${r.rp.mean}%</span>`:'<span class="m">–</span>'},
     {k:'typ',h:'Expected',t:'qty × the expected result per attempt. Max profit and Balanced pick and rank by this.',f:r=>r.typ==null?'–':(safeMode?`<span class="${cls(r.typ)}">${short(r.typ)}</span>`:`<b class="${cls(r.typ)}">${short(r.typ)}</b>`)},
     {k:'exp',h:'Safe floor',t:'qty × the result with the pessimistic stuck chance: roughly what a bad run costs. Safe mode only picks items where this stays above zero and ranks by it. In Max profit / Balanced it is often negative by design (they accept stuck risk up to 40% / 30% for more expected profit).',f:r=>r.exp==null?'<span class="m">–</span>':(safeMode?`<b class="${cls(r.exp)}">${short(r.exp)}</b>`:`<span class="${cls(r.exp)}">${short(r.exp)}</span>`)},
