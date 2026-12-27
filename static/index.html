@@ -1222,7 +1222,7 @@ function renderFlips(){
     for(const md of ['typ','fast','wide']){ const c = flipCalc(r, r[md]); if(c) all.push({...c, mode:md}); }
     // the replay-tested setup (Max profit, same as Best plan): the only one that made money in the replay test
     // (or the 24h range setup when that expects more: same choice as Best plan)
-    const rc0 = replayCand(r, 'max'), rg = rangeCand(r), rc = rc0 && rg ? (rg.typ > rc0.typ ? rg : rc0) : (rc0 || rg);
+    const crash = crashingNow(r), rc0 = crash ? null : replayCand(r, 'max'), rg = crash ? null : rangeCand(r), rc = rc0 && rg ? (rg.typ > rc0.typ ? rg : rc0) : (rc0 || rg);
     if(rc){ const px = nowPx(r), lo = px.lo;
       all.push({mode:'replay', rp: rc.rp, src: rc.src, buy: rc.buy, sell: rc.sell, net: rc.net, roi: rc.roi, fills: rc.q, buyCap: rc.q, pd: rc.q * rc.net, cap: rc.capital,
         now: rc.now, peak: !!(px.hi && px.hi > rc.sell), bt: null, evGp: rc.rp.mean / 100 * rc.buy, pNow: rc.rp.fill, ff: 1,
@@ -1326,9 +1326,19 @@ const planMode = () => ($('#plmode') || {}).value || 'max';
 // replayed per item over its sideways stretches of the last ~10 days (fill / sold within 24h / average result)
 // never bid above what sellers take right now: a computed buy over the live low becomes the low + 1 gp (your outbid)
 // (Scythe Dec 27: Range 24h band 1,009.9m while the low had dropped to 1,005.6m)
+// crashing right now: the live low is further under the low at scan time than this item drops within 12h on 3 of 4
+// occasions (its own history, dd12) -> no new buy setups until the next scan has seen it (Scythe Dec 27, crashing while
+// Range 24h still offered its old band)
+function crashingNow(r){
+  const lo = nowPx(r).lo; if(!lo || !r.low || lo >= r.low) return false;
+  const drop = (r.low - lo) / r.low * 100, thr = r.dd12 && r.dd12.length > 14 ? Math.max(0.5, r.dd12[14]) : 3;
+  return drop > thr;
+}
 const capLow = (r, raw) => { const lo = nowPx(r).lo; return lo ? Math.min(raw, lo + Math.max(1, S.outbidGp || 0)) : raw; };
 function rangeCand(r){
   const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.6 || (1 - g.sold) > 0.4) return null;
+  // the band broke: the live low is under the low band by more than half the band's width -> not a range any more
+  const lo0 = nowPx(r).lo; if(lo0 && lo0 < g.bid - (g.list - g.bid) / 2) return null;
   const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
@@ -1336,6 +1346,7 @@ function rangeCand(r){
     exp: g.lcb / 100 * buy * q, typ: g.mean / 100 * buy * q, ifAll: q * net, fill: g.fill * 100, sold: g.sold * 100, rp: {g: 0, m: 0, mean: g.mean, lcb: g.lcb, fill: g.fill, sold: g.sold, pstuck: 1 - g.sold}, now: false};
 }
 function planCands(r, sess){
+  if(crashingNow(r)) return [];
   const out = [], c = replayCand(r), rc = rangeCand(r);
   // one setup per item: the better expected of the replay grid and the 24h range
   if(c && rc) out.push((rc.typ > c.typ) ? rc : c); else if(c || rc) out.push(c || rc);
@@ -1594,8 +1605,9 @@ function renderSpikes(){
     if(stf!=='all' && r.state!==stf) continue;
     // standing dip bids are replay-tested on the item's own swings: the base-drift and min-ROI filters (made for the
     // event setups) would throw out exactly the items that dip a lot (Ancient brew(4): drift 46%, ROI 4.3%, fills 71% of days)
+    const crash = crashingNow(r);
     const nb = r.nightbid;
-    if(nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='low')){
+    if(!crash && nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk))), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(net > 0){
         const xd = Math.round(nb.day * NIGHT_CAL);
@@ -1604,7 +1616,7 @@ function renderSpikes(){
       }
     }
     const dp = r.dipbid;
-    if(dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='dumpdip' || type==='low')){
+    if(!crash && dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='dumpdip' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk))), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
