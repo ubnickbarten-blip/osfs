@@ -390,6 +390,14 @@ items, because the 2% tax is capped at 5m (a 1.4b Twisted bow pays 0.36%), and t
 Nearly all of it came from three items (Twisted bow, Obligator, Scythe) in 11 days, so it is thin evidence: re-check with the plan
 log, which now has `max` too. Rules were chosen on the same period.
 
+**Replay calibrated on real flips (Dec 27):** 49 real flips (Dec 15-26, mostly 10-250m items: Ghrazi rapier, Masori,
+Tormented synapse, rings) made +72m, 42 winners, while the replay rejected almost every mid-priced item. Two reasons:
+real fills were a median 0.55% under the hour's average insta-sell and sells 0.54% over its average insta-buy (the
+replay credited only 0.4%), and a sell that didn't go within 24h was kept listed (stuck flips ended near break-even, not
+at the replay's 24h dump of about -3 to -4%). Now `RP_TOL` = 0.6% and `RP_EXT_H` = 72 (listed 3 more days at the same
+price, then sold at the mid minus tax). Out-of-sample on Dec 4-19 (choose on the first 7 days, judge the next 7), items
+10-250m: 45 picked, predicted +0.20%, realized +0.23% per attempt, 76% positive (was 18 picked, realized -0.05%).
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

@@ -1079,6 +1079,8 @@ RP_PSTUCK = 0.30   # max stuck risk for Best plan picks (see replay_grid)
 RP_G = (0, 0.5, 1, 1.5, 2, 3, 4)          # bid this % under the insta-sell price at the start
 RP_M = (0.3, 0.6, 1.0, 1.5, 2.0, 3.0)      # sell at buy + this % AFTER tax
 RP_BUY_H, RP_SELL_H, RP_TRAIN = 12, 24, 240
+RP_TOL = 0.006       # real trades go this far beyond an hour's AVERAGE price (61 real fills Dec 15-26: median 0.55% each side)
+RP_EXT_H = 72        # a sell not done within 24h stays listed 3 more days at its price before it counts as dumped (how it's really played)
 RP_ACF = 24                                # hourly starts overlap a lot: ~24 of them make one independent try
 
 
@@ -1096,7 +1098,7 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
-def replay_grid(h, iid, limit=None):
+def replay_grid(h, iid, limit=None, ext=None, span=None):
     """What the Day/Night plan does, replayed on this item's last 5 days of hourly starts: bid g% under the insta-sell
     price, it must fill within 12h (an hour whose average insta-sell x 0.996 reached it), then sell at +m% after tax
     within 24h (average insta-buy x 1.004 reached it); otherwise it counts at the mid price minus tax after 24h.
@@ -1108,24 +1110,27 @@ def replay_grid(h, iid, limit=None):
     (buys at the low on pricey items, predicted +), this rule was the most robust of the ones tested."""
     import numpy as np
     n = len(h)
-    if n < 96 + RP_BUY_H + RP_SELL_H + 20:     # up to 10 days of starts, at least 4
+    EXT = RP_EXT_H if ext is None else ext
+    if n < 96 + RP_BUY_H + RP_SELL_H + EXT + 20:     # up to 10 days of starts, at least 4
         return None
     lo = np.array([x.get("avgLowPrice") or np.nan for x in h], float)
     hi = np.array([x.get("avgHighPrice") or np.nan for x in h], float)
     mid = np.where(np.isnan(lo), hi, np.where(np.isnan(hi), lo, (lo + hi) / 2))
-    last = n - 1 - RP_BUY_H - RP_SELL_H
-    T = np.arange(max(0, last - RP_TRAIN), last + 1)
+    last = n - 1 - RP_BUY_H - RP_SELL_H - EXT
+    T = np.arange(max(0, last - RP_TRAIN), last + 1) if span is None else np.arange(max(0, span[0]), min(last, span[1]) + 1)
     T = T[~np.isnan(lo[T])]
     if len(T) < 40:
         return None
-    LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * 0.996          # starts x 12
-    HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * 1.004   # all hours x 24
+    LW = np.stack([lo[T + k] for k in range(1, RP_BUY_H + 1)], 1) * (1 - RP_TOL)          # starts x 12
+    HW = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1) * (1 + RP_TOL)   # all hours x 24
     # units per hour; an hour whose average only came within 0.4% of the price counts half (part of it traded there)
     lv = np.array([x.get("lowPriceVolume") or 0 for x in h], float)
     hv = np.array([x.get("highPriceVolume") or 0 for x in h], float)
     LQ = np.stack([lv[T + k] for k in range(1, RP_BUY_H + 1)], 1)
     HQ = np.stack([hv[np.minimum(np.arange(n) + k, n - 1)] for k in range(1, RP_SELL_H + 1)], 1)
-    end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H, n - 1)]
+    end_mid = mid[np.minimum(np.arange(n) + RP_SELL_H + EXT, n - 1)]
+    # still listed after the 24h window: sold later at the same price if an hour's insta-buy reaches it within EXT hours
+    HW2 = np.stack([hi[np.minimum(np.arange(n) + k, n - 1)] for k in range(RP_SELL_H + 1, RP_SELL_H + EXT + 1)], 1) * (1 + RP_TOL) if EXT else None
     # the item's normal 24h move: what a stuck sell typically costs on top of the tax when it hasn't happened yet
     r24 = mid[T + RP_SELL_H] / mid[T] - 1
     vol24 = float(np.nanstd(r24) * 100) if np.sum(~np.isnan(r24)) > 20 else 5.0
@@ -1136,7 +1141,7 @@ def replay_grid(h, iid, limit=None):
         hit = LW <= B[:, None]
         ok = hit.any(1)
         f = T + 1 + hit.argmax(1)
-        ub = (LQ * hit * np.where(LW / 0.996 <= B[:, None], 1.0, 0.5)).sum(1)     # units traded at/below the bid
+        ub = (LQ * hit * np.where(LW / (1 - RP_TOL) <= B[:, None], 1.0, 0.5)).sum(1)     # units traded at/below the bid
         for m in RP_M:
             S = B * (1 + m / 100) / 0.98
             S = np.where(S * 0.02 > 5e6, B * (1 + m / 100) + 5e6, S)
@@ -1145,7 +1150,7 @@ def replay_grid(h, iid, limit=None):
                 continue
             fi, Bk, Sk = f[ok], B[ok], S[ok]
             sh = HW[fi] >= Sk[:, None]
-            us = (HQ[fi] * sh * np.where(HW[fi] / 1.004 >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
+            us = (HQ[fi] * sh * np.where(HW[fi] / (1 + RP_TOL) >= Sk[:, None], 1.0, 0.5)).sum(1)   # units traded at/above the sell
             qB = float(np.median(ub[ok]))
             qS = float(np.median(us[us > 0])) if (us > 0).any() else 0.0
             # how many to offer: the full amount (one buy limit / your share of the volume) or a part of it; whatever earns
@@ -1157,6 +1162,8 @@ def replay_grid(h, iid, limit=None):
             em = end_mid[fi]
             em = np.where(np.isnan(em), Bk, em)
             stuck = (em - tx(em) - Bk) / Bk * 100
+            if EXT:
+                stuck = np.where(np.nan_to_num(HW2[fi]) .__ge__(Sk[:, None]).any(1), win, stuck)
             for q in sorted(qs):
                 ff = np.minimum(1.0, RP_SHARE * ub[ok] / q)                                      # share of the offer that fills
                 sf = np.where(ff > 0, np.minimum(1.0, RP_SHARE * us / np.maximum(q * ff, 1e-9)), 0.0)   # of those: share that sells
