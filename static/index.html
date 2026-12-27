@@ -1302,7 +1302,7 @@ function replayCand(r, mode){
   const lo = nowPx(r).lo; if(!lo) return null;
   // 'at low' = the current low + 1 gp (or your own outbid in gp) + the price rule, never a percentage: 0.1% of a 2b
   // Obligator put the bid 2m ABOVE the low (Dec 27)
-  const buy = rp.g > 0 ? ruleBuy(Math.round(lo * (1 - rp.g / 100))) : ruleBuy(lo + Math.max(1, S.outbidGp || 0));
+  const buy = rp.g > 0 ? ruleBuy(capLow(r, Math.round(lo * (1 - rp.g / 100)))) : ruleBuy(lo + Math.max(1, S.outbidGp || 0));
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
   sell = ruleSell(Math.round(sell));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
@@ -1324,9 +1324,12 @@ const PLMODE = {max:'Max profit', balanced:'Balanced', safe:'Safe'};
 const planMode = () => ($('#plmode') || {}).value || 'max';
 // Range now: the last 24h went sideways -> bid at its 25% low band, sell at its 75% high band (read off the chart),
 // replayed per item over its sideways stretches of the last ~10 days (fill / sold within 24h / average result)
+// never bid above what sellers take right now: a computed buy over the live low becomes the low + 1 gp (your outbid)
+// (Scythe Dec 27: Range 24h band 1,009.9m while the low had dropped to 1,005.6m)
+const capLow = (r, raw) => { const lo = nowPx(r).lo; return lo ? Math.min(raw, lo + Math.max(1, S.outbidGp || 0)) : raw; };
 function rangeCand(r){
   const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.6 || (1 - g.sold) > 0.4) return null;
-  const kk = anchorK(r), buy = ruleBuy(Math.round(g.bid * kk)), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
+  const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
   return {pst: 1 - g.sold, src: 'Range 24h · low band → high band', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
@@ -1593,7 +1596,7 @@ function renderSpikes(){
     // event setups) would throw out exactly the items that dip a lot (Ancient brew(4): drift 46%, ROI 4.3%, fills 71% of days)
     const nb = r.nightbid;
     if(nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='low')){
-      const kk = anchorK(r), bid = ruleBuy(Math.round(nb.bid * kk)), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
+      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk))), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(net > 0){
         const xd = Math.round(nb.day * NIGHT_CAL);
         rows.push({...r, kind:'nightbid', ...withNow(r), trendv: trendVal(r), events:null, days:nb.fill, ratio:1 - nb.g/100, evol:null, enorm:null, ehours:9, lastH:null,
@@ -1602,7 +1605,7 @@ function renderSpikes(){
     }
     const dp = r.dipbid;
     if(dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='dumpdip' || type==='low')){
-      const kk = anchorK(r), bid = ruleBuy(Math.round(dp.bid * kk)), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
+      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk))), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
         rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
