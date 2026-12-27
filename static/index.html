@@ -939,19 +939,36 @@ function table(el, cols, rows, key, rerender){
   let cl = el.nextElementSibling && el.nextElementSibling.classList.contains('cardlist') ? el.nextElementSibling : null;
   if(!cl){ cl = document.createElement('div'); cl.className = 'cardlist'; el.after(cl); }
   const lim = CARDLIM[key] || 40;
-  // order fields so full-width rows never leave an empty half next to a single field
-  const kv = [], pend = []; let half = 0;
-  for(const c of cols.slice(1).filter(c=>c.h)){
-    if(c.wide){ if(half % 2) pend.push(c); else kv.push(c); }
-    else { kv.push(c); half++; if(half % 2 === 0 && pend.length) kv.push(...pend.splice(0)); }
+  // order fields so full-width rows never leave an empty half next to a single field, and price pairs always sit
+  // side by side on one line: Low now | High now, Buy at | Sell at (left | right)
+  const PAIRS = {lowNow:'highNow', buy:'sell', bid:'lst', bP:'sP'};
+  const fs = cols.slice(1).filter(c=>c.h), used = new Set(), units = [];
+  for(const c of fs){
+    if(used.has(c.k)) continue;
+    const pk = PAIRS[c.k], p = pk && fs.find(x => x.k === pk);
+    if(p && !c.wide && !p.wide){ units.push({pair:[c, p]}); used.add(c.k); used.add(pk); }
+    else if(!Object.values(PAIRS).includes(c.k) || !fs.some(x => PAIRS[x.k] === c.k)){ units.push(c.wide ? {full:c} : {one:c}); used.add(c.k); }
   }
-  kv.push(...pend);
+  const kv = []; let odd = false;
+  const FILL = {h:'', k:'_fill', f:()=>'', opt:true};
+  while(units.length){
+    let i = 0, u = units[0];
+    if(odd && (u.pair || u.full)){                      // right half free: fill it with the next single field, else leave it empty
+      const j = units.findIndex(x => x.one);
+      if(j >= 0){ kv.push(units.splice(j, 1)[0].one); odd = false; continue; }
+      kv.push(FILL); odd = false;
+    }
+    units.shift();
+    if(u.pair){ kv.push(...u.pair); }
+    else if(u.full){ kv.push(u.full); }
+    else { kv.push(u.one); odd = !odd; }
+  }
   const extra = cols.filter(c=>!c.h);
   cl.innerHTML = `<div class="csort"><select>${cols.filter(c=>c.h).map(c=>`<option value="${c.k}"${c.k===st.k?' selected':''}>Sort: ${txtOf(c.h)}</option>`).join('')}</select>
       <button class="btn sec" data-sd>${st.d>0?'▲ low → high':'▼ high → low'}</button><button class="btn sec" data-rs title="default sort">↺</button></div>` +
     (rows.length ? '' : '<div class="hint">Nothing matches the filters.</div>') +
     rows.slice(0, lim).map(r => `<div class="rc"><div class="rt">${cell(cols[0], r)}</div><div class="kv">` +
-      kv.map(c => `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}${c.wide?' full':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
+      kv.map(c => c.k === '_fill' ? '<div style="border-bottom:0"></div>' : `<div class="${c.opt?'':'hl'}${c.k===st.k?' hl':''}${c.wide?' full':''}"><span class="k">${c.h}</span><span class="v">${cell(c,r)}</span></div>`).join('') +
       `</div>${extra.map(c=>`<div class="rx">${c.f(r)}</div>`).join('')}</div>`).join('') +
     (rows.length > lim ? `<button class="btn sec" data-more style="width:100%;margin-bottom:10px">Show more (${rows.length-lim} more)</button>` : '');
   cl.querySelector('select').onchange = e => { sortState[key] = {k:e.target.value, d:-1}; rerender(); };
