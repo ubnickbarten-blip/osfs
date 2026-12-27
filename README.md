@@ -431,6 +431,10 @@ Twisted bow bid 0.5% under the low fill every hour (0.6% of 1.39b = 8m) while no
 item from its 5-minute data (1 - kL / kH - 1, 0.1-1.5%): Twisted bow / Scythe 0.1-0.16% -> no qualifying setup any
 more, Obligator +0.67% -> +0.15% at the low; mid-priced items stay ~0.4-0.55% (the 61 real fills: median 0.55%).
 
+**Overnight cycle (Spikes & dumps, Dec 27):** `dip_grid` with one start a day at 23:00 Amsterdam, buy window 9h,
+sell window 15h (the next day's peak). OOS Dec 4-19 (choose on 5 nights, judge the next 9): 98 items, real 350k per night
+per item, 89% positive, fill 73% predicted / 67% real, sold 85%, real/pred 0.56 (shown x 0.56).
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

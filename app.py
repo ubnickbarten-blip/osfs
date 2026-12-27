@@ -1114,6 +1114,17 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
+def night_start_utc():
+    """UTC hour of 23:00 in DISPLAY_TZ (Europe/Amsterdam: 22 in winter, 21 in summer)."""
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(os.environ.get("DISPLAY_TZ") or "Europe/Amsterdam")
+        loc = datetime.now(tz).replace(hour=23, minute=0, second=0, microsecond=0)
+        return (loc.utcoffset() and (23 - int(loc.utcoffset().total_seconds() // 3600)) % 24) or 22
+    except Exception:
+        return 22
+
+
 def item_tol(M):
     """How far real trades go beyond an hour's AVERAGE price, per item (from its 5-minute data: kL / kH = the usual
     lowest / highest 5-minute average within an hour vs the hour's average). One 0.6% for every item let the replay
@@ -1134,7 +1145,7 @@ DIP_BASE_H = 6
 DIP_MIN_SOLD = 0.5                        # its sell: % vs the 48h base (taxed)
 
 
-def dip_grid(h, iid, limit=None, span=None, cells_out=None, tol=None):
+def dip_grid(h, iid, limit=None, span=None, cells_out=None, tol=None, bw=24, sw=24, start_utc=None):
     """Standing dip bid (Spikes & dumps): a buy offer that sits g% under the 48h base for a day and sells back near
     the base. Many items dip deep several times a week (Ancient brew(4): hourly lows 10-25% under its base on most
     days) while the event detector only counted the few 'clean' >= 10% moves and bid at their median depth, which then
@@ -1158,18 +1169,18 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None, tol=None):
         w = [v for v in mids[t - DIP_BASE_H:t] if v]
         if len(w) >= DIP_BASE_H * 0.6:
             base[t] = med(w)
-    last = n - 1 - 24 - 24 - RP_EXT_H
+    last = n - 1 - bw - sw - RP_EXT_H
     rng = range(max(48, last - RP_TRAIN), last + 1) if span is None else range(max(48, span[0]), min(last, span[1]) + 1)
-    T = [t for t in rng if not np.isnan(base[t])]
-    if len(T) < (96 if span is None else 48):
+    T = [t for t in rng if not np.isnan(base[t]) and (start_utc is None or time.gmtime(h[t]["timestamp"]).tm_hour == start_utc)]
+    if len(T) < ((96 if span is None else 48) if start_utc is None else (8 if span is None else 4)):
         return None
     T = np.array(T)
     tax = (lambda p: np.where(p >= 50, np.minimum(p * 0.02, 5e6), 0.0)) if iid != 13190 else (lambda p: p * 0.0)
-    K = np.arange(1, 25)
+    K = np.arange(1, bw + 1)
     LOW = lo[T[:, None] + K]                         # starts x the 24 hours the bid stands
     LV = lv[T[:, None] + K]
     bt = base[T]
-    J = np.arange(1, 25 + RP_EXT_H)
+    J = np.arange(1, sw + 1 + RP_EXT_H)
     cells = []
     for g in DIP_G:
         B = bt * (1 - g / 100)
@@ -1180,17 +1191,17 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None, tol=None):
         fi = T + 1 + hit.argmax(1)
         units = np.maximum(1.0, np.minimum(lim, (LV * hit).sum(1) * 0.25))
         HWm = hi[np.minimum(fi[:, None] + J, n - 1)] * (1 + TS)
-        em = mid[np.minimum(fi + 24 + RP_EXT_H, n - 1)]
+        em = mid[np.minimum(fi + sw + RP_EXT_H, n - 1)]
         for sp in DIP_S:
             if sp / 100 + 1 <= (1 - g / 100) / 0.98 + 0.002:
                 continue
             S = bt * (1 + sp / 100)
             ok = np.nan_to_num(HWm, nan=0) >= S[:, None]
             done = ok.any(1)
-            in24 = ok[:, :24].any(1)
+            in24 = ok[:, :sw].any(1)
             pnl = np.where(done, S - tax(S) - B, np.where(np.isnan(em), -B * 0.05, np.nan_to_num(em) - tax(np.nan_to_num(em)) - B))
             r = np.where(filled, units * pnl, 0.0)
-            ne = len(T) / 24
+            ne = len(T) / 24 if start_utc is None else len(T) / 1.5   # overnight: one start a day, neighbouring days overlap a bit
             mean = float(r.mean())
             lcb = mean - 1.28 * float(r.std()) / max(1.0, ne) ** 0.5
             nf = int(filled.sum())
@@ -1421,6 +1432,10 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "dd12": drop_quantiles(h, 12, M["kL"] if M else 1.0), "dd24": drop_quantiles(h, 24, M["kL"] if M else 1.0),
         "replay": _safe(replay_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
         "dipbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M)),
+        # overnight cycle: the same standing bid, but put up at 23:00 (Amsterdam), filling overnight within 9h and sold
+        # during the next day within 15h (the evening peak). Out-of-sample Dec 4-19 (choose on 5 nights, judge the next 9):
+        # 98 items, real 350k per night per item, 89% positive, fill 73% predicted / 67% real, sold 85%, real/pred 0.56.
+        "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
         "buyHours": buy_h, "sellHours": sell_h,
