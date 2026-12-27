@@ -258,6 +258,7 @@ def range_bound(mids):
 # Inquisitor's great helm -4.3%: never touched in 30h); now 79/71/71 risen, 72/67/70 falling, 85/81/77 overall.
 B_FOLLOW, B_UP, B_DN = True, 1.0, 1.0
 B_NODOWN, B_FLOORALL = True, True
+B_HOLD_OLD = True    # Hold (72h) keeps the old patient bids (see targets)
 A_UP, A_DN = 0.75, 1.25     # see targets(): how far sells follow the price of the last 6h above / below the 24h level
 
 
@@ -290,10 +291,11 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
         elif rr < 0.99:
             lvl_s = level * rr ** A_DN
     lvl_b, db = level, drift
-    if B_FOLLOW and level and len(r6) >= 4:
+    new_b = not (B_HOLD_OLD and length > 24)
+    if new_b and B_FOLLOW and level and len(r6) >= 4:
         rr = med(r6) / level
         lvl_b = level * rr ** (B_UP if rr > 1 else B_DN)
-    if B_NODOWN:
+    if new_b and B_NODOWN:
         db = max(0.0, drift)
     lb, ls = lvl_b * (1 + db / 100 * (tb + 0.5)), lvl_s * (1 + ds / 100 * (ts + 0.5))   # level when it fills
     qb, qs = pct([w[1] for w in ws], reach), pct([w[0] for w in ws], 1 - reach)
@@ -314,7 +316,7 @@ def targets(h, mids, ws, level, length, reach, drift, abs_days=None, rb=None):
     # Fast/Day ~12-14h, Hold ~2 days; less reach = longer). Without a clear trend the drift is 0, so a market that
     # stepped up overnight kept getting yesterday's dip as its buy (Masori body: 54.8m bid, lows 55.3m+ for 13h).
     # Not for falling items (they bid under the live low, see band) and only with enough hours of real trading.
-    if drift >= 0 or B_FLOORALL:
+    if drift >= 0 or (B_FLOORALL and new_b):
         H = max(6, round(24 * tb * (1.9 - reach)))
         rl = [x["avgLowPrice"] for x in h[-H:] if x.get("avgLowPrice") and (x.get("lowPriceVolume") or 0) >= 2]
         if len(rl) >= H * 0.6:
@@ -448,7 +450,7 @@ def band(h, mids, cm, length, step, reach, item_id, level, live_low, M=None, dri
     if live_low and buy >= live_low:
         if falling:
             # falling: always UNDER the current low, by at least the slide expected until it fills (min 0.5%)
-            buy = round(live_low * (0.995 if B_NODOWN else min(1 + min(drift, 0) / 100 * tb, 0.995)))
+            buy = round(live_low * (0.995 if B_NODOWN and not (B_HOLD_OLD and length > 24) else min(1 + min(drift, 0) / 100 * tb, 0.995)))
         else:
             buy, now_fill = live_low, True    # at its dip already: bid at the low (the site adds the outbid margin)
     days = len(h) / 24

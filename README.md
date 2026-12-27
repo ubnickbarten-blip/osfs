@@ -417,7 +417,12 @@ items positive.
 (Inquisitor's great helm -4.3% under the low, 0 of 235 5-minute lows reached it; Horn of Bran -2.2% after a +5% step).
 Buys used the 24h level (lagging a rise) and pushed lower for a downward trend. Now level x (6h median / level), no
 downward drift on buys (falling: just under the live low), recent floor for all items. Replay Dec 4-19: buys reached
-52/44/50% (risen) and 44/37/31% (falling) -> 79/71/71 and 72/67/70; overall 85/81/77 vs promised 90/70/60.
+52/44/50% (risen) and 44/37/31% (falling) -> 79/71/71 and 72/67/70; overall 85/81/77 vs promised 90/70/60. Full-flip replay (buy, then sell or hold, then
+mid minus tax): 373 items Dec 4-19 fill 72/67/60% -> 88/83/79%, result per try +1.56/+1.89/+2.22% -> +1.64/+2.02/+2.38%;
+but the current top 24 items over Dec 12-27: fill 86/85/77% -> 95/95/89%, result per try +0.10/+0.20/+0.42% ->
++0.05/+0.11/+0.03% (the deep patient Hold bids on sliding items earned their keep). So Fast/Day use the new buys and
+Hold keeps the old patient ones (`B_HOLD_OLD`). Sells: following a rise fully (A_UP 1.0) or lowering less after a dip
+(A_DN 0.75) helped on one data set and hurt on the other: unchanged.
 
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
