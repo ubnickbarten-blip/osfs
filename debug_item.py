@@ -90,7 +90,7 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "spikes":
 mapping = {m["id"]: m for m in get("mapping")}
 byname = {m["name"].lower(): m["id"] for m in mapping.values()}
 if len(sys.argv) > 1 and sys.argv[1] == "recipes":   # check every name in static/recipes.json against the Wiki mapping
-    mp = {m["name"].lower(): m for m in get(f"{W}mapping")}
+    mp = {m["name"].lower(): m for m in mapping.values()}
     R = json.load(open("static/recipes.json"))
     names = {n for s in R["sets"] for n in [s["set"], *s["parts"]]} | {n for c in R["crafts"] for n, _ in c["in"] + c["out"]}
     bad = sorted(n for n in names if n.lower() not in mp)
