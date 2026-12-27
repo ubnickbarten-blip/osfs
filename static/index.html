@@ -114,6 +114,7 @@
   .rc .kv > div{display:flex;justify-content:space-between;align-items:baseline;gap:6px;border-bottom:1px solid var(--line);padding:4px 0;min-width:0}
   .rc .kv .k{color:var(--mut);font-size:11px;white-space:normal;line-height:1.2}
   .rc .kv .v{text-align:right;font-size:12px;white-space:nowrap}
+  .rc .kv .full .v{white-space:normal;overflow-wrap:anywhere;min-width:0}   /* full-width rows (What / When) wrap instead of running off the card */
   .rc .kv .v .m{font-size:10px}
   .rc .kv > div.hl .v{font-size:13px;font-weight:600}
   .rc .kv > div.full{grid-column:1/-1}
@@ -1311,7 +1312,7 @@ function replayCand(r, mode){
   const v = rp.qB != null ? Math.min(rp.qB, rp.qS) : Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 2;
   // the scan picks the quantity that earned most (at a 50% volume share); your own share scales it
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, rp.q != null ? rp.q * S.share / 50 : S.share / 100 * v))); if(q < 1) return null;
-  return {pst: rp.pstuck, src: rp.g ? `Bid −${rp.g}% · sell +${rp.m}%` : `Bid at low · sell +${rp.m}%`, buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
+  return {pst: rp.pstuck, src: rp.g ? `Bid −${rp.g}% · sell +${rp.m}%` : `Bid at low · sell +${rp.m}%`, when: 'now · buy ≤12h · sell ≤24h (or keep listed ≤3d)', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: rp.lcb / 100 * buy * q, typ: rp.mean / 100 * buy * q, ifAll: q * net, fill: rp.fill * 100, sold: rp.sold * 100, rp, now: rp.g === 0};
 }
 function replayCell(r){
@@ -1342,7 +1343,7 @@ function rangeCand(r){
   const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
-  return {pst: 1 - g.sold, src: 'Range 24h · repeated low → repeated high', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
+  return {pst: 1 - g.sold, src: 'Range 24h · repeated low → repeated high', when: 'now · buy ≤12h · sell ≤24h (or keep listed ≤3d)', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: g.lcb / 100 * buy * q, typ: g.mean / 100 * buy * q, ifAll: q * net, fill: g.fill * 100, sold: g.sold * 100, rp: {g: 0, m: 0, mean: g.mean, lcb: g.lcb, fill: g.fill, sold: g.sold, pstuck: 1 - g.sold}, now: false};
 }
 function planCands(r, sess){
@@ -1352,7 +1353,7 @@ function planCands(r, sess){
   if(c && rc) out.push((rc.typ > c.typ) ? rc : c); else if(c || rc) out.push(c || rc);
   if(sess === 'night') for(const o of lowballOpts(r)){   // not replay-tested yet: only ever shown under Next best
     const q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / o.buy, o.qty))); if(q < 1 || !(o.evGp > 0)) continue;
-    out.push({src: `Lowball · ${LBDEPTH[o.depth] || o.depth}`, buy: o.buy, sell: o.sell, net: o.net, roi: o.net / o.buy * 100, q, capital: q * o.buy,
+    out.push({src: `Lowball · ${LBDEPTH[o.depth] || o.depth}`, when: 'overnight · buy 8–12h · sell ≤2d', buy: o.buy, sell: o.sell, net: o.net, roi: o.net / o.buy * 100, q, capital: q * o.buy,
       exp: null, typ: q * o.evGp, ifAll: q * o.net, fill: o.fillPct, sold: null, untested: true}); }
   return out;
 }
@@ -1417,7 +1418,8 @@ function renderPlan(){
   const cols = [
     {k:'name',h:'Item',f:r=>nameCell(r) + (r.partial ? ' <span class="tag" title="fewer than a full limit: that is what your remaining gp buys">part</span>' : '')},
     {k:'trendv',h:'Trend',t:TRENDTIP,f:r=>trendCell(r)},
-    {k:'src',h:'What',t:'the setup that worked best for this item over the last 5 days: bid this far under the current insta-sell price, sell this much above your buy after tax. Lowball rows are not replay-tested (Next best only).',f:r=>`<span class="${r.untested?'lb':''}">${r.src}</span>${r.untested?' <span class="tag" title="not replay-tested yet">untested</span>':''}${r.chase?' <span class="tag" title="up more than 2% in a day (or a rally that turned): replay picks earned about nothing in that state, so it stays out of Put these up now">rally</span>':''}${r.farAbove?` <span class="tag" title="${Math.round(r.vs60)}% above its 60-day price: a fall back would cost far more than the margin">far above normal</span>`:''}`},
+    {k:'src',h:'What',wide:1,t:'the setup that worked best for this item over the last 5 days: bid this far under the current insta-sell price, sell this much above your buy after tax. Lowball rows are not replay-tested (Next best only).',f:r=>`<span class="${r.untested?'lb':''}">${r.src}</span>${r.untested?' <span class="tag" title="not replay-tested yet">untested</span>':''}${r.chase?' <span class="tag" title="up more than 2% in a day (or a rally that turned): replay picks earned about nothing in that state, so it stays out of Put these up now">rally</span>':''}${r.farAbove?` <span class="tag" title="${Math.round(r.vs60)}% above its 60-day price: a fall back would cost far more than the margin">far above normal</span>`:''}`},
+    {k:'when',h:'When',wide:1,t:'how long the offers take: the buy should fill within 12h (put it up now, check every few hours or leave it overnight), then the sell within 24h; if it has not sold by then keep it listed up to 3 more days (that is what the expected result assumes)',f:r=>r.when || '–'},
     ...nowCols,
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?' <span class="tag dumping" title="at the current low: fills soon">at low</span>':''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
