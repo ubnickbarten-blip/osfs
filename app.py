@@ -1115,7 +1115,13 @@ RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are
 
 
 DIP_G = (2, 3, 4, 6, 8, 10, 13, 16, 20)      # standing bid: % under the 48h base
-DIP_S = (-2, -1, 0, 1)                        # its sell: % vs the 48h base (taxed)
+DIP_S = (-2, -1, 0, 1)
+# base = median mid of the last 6 hours, not 48 (Antidote++(4) Dec 27: 48h base 8,822 while it traded at 9,300 -> a bid
+# of 7,940, -15% under the live low). Out-of-sample (Dec 4-19, 303 items, choose on 5 days, judge the next 9): real gp/day
+# per item 268k (48h base) -> 516k (6h base), 92% positive (was 88%), real/predicted 0.61 (was 0.30). And the chosen setup
+# must sell within 24h at least half the time (Antidote: the pick sold only 32% within 24h and lived off long holds).
+DIP_BASE_H = 6
+DIP_MIN_SOLD = 0.5                        # its sell: % vs the 48h base (taxed)
 
 
 def dip_grid(h, iid, limit=None, span=None, cells_out=None):
@@ -1138,8 +1144,8 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None):
     mid = np.array([v or np.nan for v in mids], float)
     base = np.full(n, np.nan)
     for t in range(48, n):
-        w = [v for v in mids[t - 48:t] if v]
-        if len(w) >= 30:
+        w = [v for v in mids[t - DIP_BASE_H:t] if v]
+        if len(w) >= DIP_BASE_H * 0.6:
             base[t] = med(w)
     last = n - 1 - 24 - 24 - RP_EXT_H
     rng = range(max(48, last - RP_TRAIN), last + 1) if span is None else range(max(48, span[0]), min(last, span[1]) + 1)
@@ -1183,11 +1189,10 @@ def dip_grid(h, iid, limit=None, span=None, cells_out=None):
         cells_out.extend(cells)
     if not cells:
         return None
-    best = max(cells, key=lambda c: c["lcb"])
-    bn = float(base[-1]) if not np.isnan(base[-1]) else None
-    if bn is None:
-        w = [v for v in mids[-48:] if v]
-        bn = med(w) if w else None
+    ok = [c for c in cells if c["sold"] >= DIP_MIN_SOLD] or cells
+    best = max(ok, key=lambda c: c["lcb"])
+    w = [v for v in mids[-DIP_BASE_H:] if v]
+    bn = med(w) if len(w) >= DIP_BASE_H * 0.6 else None
     if not bn or best["lcb"] <= 0:
         return {"edge": False, **best}
     return {"edge": True, **best, "bid": int(bn * (1 - best["g"] / 100)), "list": int(bn * (1 + best["s"] / 100)), "base": int(bn)}

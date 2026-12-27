@@ -343,7 +343,7 @@
       <label>High-volume threshold (trades/24h)<input type="number" id="svolth" value="1000" title="lower of insta-buy / insta-sell volume in 24h"></label>
       <span class="count" id="scount"></span>
     </div>
-    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. <b>Exp/event</b> = the profit to expect per event: qty × profit/ea × what that kind really made in the replay test (dumps ~52%, lowballs ~33%; spikes only ~8%, so dumps are shown, spikes not). "If it works" = qty × profit/ea. <b>Standing bid</b> = a buy offer under the 48h base left for a day, sold back near the base: replay-tested on the item's last ~10 days (every hour as a start); "Days" = share of days it filled, Exp/event = expected gp per day (replay × 0.33, what the out-of-sample test really made). Shown by default; <b>Exp/day</b> puts every row on the same footing (an event that comes 4 days in 15 earns about a quarter of its Exp/event per day).</div>
+    <div class="hint">A move only counts if the price returns to its 48h base within 12h (pumps and crashes are excluded); consecutive hours are one move. <b class="g">Dump</b>/<b class="a">spike</b> = fast (≤ 3h) on a volume burst (≥ 1.5× the normal hour): catch it while it happens. <b class="lb">Lowball</b>/<b class="hb">highball</b> = slow dip/peak at normal volume, just a few odd sales: a standing low bid / high listing catches it. Qty = your volume share of that hour (min 1), capped by ONE buy limit and your budget. <b>Exp/event</b> = the profit to expect per event: qty × profit/ea × what that kind really made in the replay test (dumps ~52%, lowballs ~33%; spikes only ~8%, so dumps are shown, spikes not). "If it works" = qty × profit/ea. <b>Standing bid</b> = a buy offer under the last 6 hours' price left for a day, sold back near it: replay-tested on the item's last ~10 days (every hour as a start); "Days" = share of days it filled, Exp/event = expected gp per day (replay × 0.6, what the out-of-sample test really made). Shown by default; <b>Exp/day</b> puts every row on the same footing (an event that comes 4 days in 15 earns about a quarter of its Exp/event per day).</div>
     <h3 class="sub">High volume <span class="m" id="shcount"></span></h3>
     <div class="wrap half"><table id="tspikesHi"></table></div>
     <h3 class="sub">Low volume <span class="m" id="slcount"></span></h3>
@@ -1153,13 +1153,13 @@ const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = t
 const EV_CAL = {dump: 0.52, lowball: 0.33, spike: 0.08, highball: 0.17};
 const EVK = {dump:'dump', spike:'spike', lowball:'lowballEv', highball:'highballEv'};   // scan keys ('lowball' = overnight lowball offers)
 const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid';
-// standing dip bids: the replay's gp/day x 0.33 = what the out-of-sample test really made (Dec 4-19: picked on the first
-// days, judged on the next: predicted 937k/day per item, real 305k; fill 71% predicted vs 70% real; 88% of items positive)
-const DIP_CAL = 0.33;
+// standing dip bids: the replay's gp/day x 0.6 = what the out-of-sample test really made (Dec 4-19, base = 6h median:
+// predicted 847k/day per item, real 516k; fill 73% predicted vs 73% real; sold within 24h 89%; 92% of items positive)
+const DIP_CAL = 0.6;
 const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 1.5x the normal hourly sells) — people panic-selling. Bid into it while it happens, sell back at base.'],
   lowball:['lb','lowball','Lowball: a slow dip at normal volume — a few sales well below the usual range. Leave a standing low bid and wait; sell back at base.'],
   spike:['a','spike','Spike: fast rise (<= 3h) on a volume burst (>= 1.5x the normal hourly buys). Hold stock bought at base and sell into it.'],
-  dipbid:['g','standing bid','Standing dip bid: a buy offer that sits under the 48h base for a day and sells back near the base. Replay-tested on this item\'s last ~10 days (every hour as a start); fills on the shown share of days.'],
+  dipbid:['g','standing bid','Standing dip bid: a buy offer that sits under the last 6 hours\' price for a day and sells back near it. Replay-tested on this item\'s last ~10 days (every hour as a start); fills on the shown share of days.'],
   highball:['hb','highball','Highball: a slow peak at normal volume — a few buyers paying well above the usual range. Leave a standing high listing for stock bought at base.']};
 const kindCell = r => { const K = KINDS[r.kind] || ['m', r.kind, '']; return `<span class="${K[0]}" title="${esc(K[2])}">${K[1]}</span>`; };
 // qty per event: one buy-limit window (a move doesn't last 4 windows) and your share of that hour's volume
@@ -1601,8 +1601,8 @@ function spikeTable(el, rows){
     {k:'lastH',h:'Last',f:r=>r.lastH==null?'–':r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
     {k:'qty',h:'Qty',f:r=>fmt(r.qty)},
     {opt:1,k:'est',h:'If it works',t:'qty × profit/ea when the bid fills and the sell comes',f:r=>`<span class="g">${short(r.est)}</span>`},
-    {k:'xday',h:'Exp/day',t:'expected gp per day, so every row compares fairly: standing bid = its replay x 0.33; dump/lowball/spike = Exp/event x the days with such an event in the last 15 / 15 (a dump that comes 4 days in 15 earns ~a quarter of its Exp/event per day)',f:r=>`<b class="${cls(r.xday)}">${short(Math.round(r.xday))}</b>`},
-    {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time. Standing bid: expected gp per DAY the offer stands (its replay x 0.33, what the out-of-sample test really made)',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
+    {k:'xday',h:'Exp/day',t:'expected gp per day, so every row compares fairly: standing bid = its replay x 0.6; dump/lowball/spike = Exp/event x the days with such an event in the last 15 / 15 (a dump that comes 4 days in 15 earns ~a quarter of its Exp/event per day)',f:r=>`<b class="${cls(r.xday)}">${short(Math.round(r.xday))}</b>`},
+    {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time. Standing bid: expected gp per DAY the offer stands (its replay x 0.6, what the out-of-sample test really made)',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
     {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
     {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},

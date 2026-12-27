@@ -411,7 +411,9 @@ days. `dip_grid`: a buy offer g% under the 48h base standing 24h (g 2-20%), sell
 hour of the last ~10 days as a start (RP_TOL fills, 25% of the volume at/below the bid, max one buy limit, RP_EXT_H
 holding); best pessimistic setup per item. Ancient brew(4): bid -6% (2,648), fills 71% of days, sold within 24h 95%.
 Out-of-sample (Dec 4-19, 303 items): fill 71% predicted / 70% real, gp/day real = 0.33x predicted (shown x 0.33), 88% of
-items positive.
+items positive. Dec 27: base = 6h median instead of 48h (Antidote++(4): bid 7,940 = -15% under a 9,294 low) and the
+pick must sell within 24h >= 50% of the time: OOS real gp/day per item 268k -> 516k, real/predicted 0.61 (shown x 0.6), 92%
+positive, fill 73/73%, sold within 24h 89%.
 
 **Buy side follows the price (Dec 27):** a 30h check of the top 10 per view showed Flips bids that never filled
 (Inquisitor's great helm -4.3% under the low, 0 of 235 5-minute lows reached it; Horn of Bran -2.2% after a +5% step).
