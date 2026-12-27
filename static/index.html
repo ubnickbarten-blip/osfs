@@ -1012,7 +1012,7 @@ function ladderSteps(r){
   const k = anchorK(r);
   const b = L.b.map(([pc, p, v]) => { const raw = bidVsLow(r, Math.round(p * k), 0.5).raw;
     const price = (r.falling && lo) ? Math.min(ruleBuy(raw), lo - 1) : ruleBuy(raw); return {pc, price, qty: qtyOf(Math.min(lim, S.share/100*v, bud() / price)), vol: v}; });
-  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.max(Math.round(p * Math.min(k, 1)), lo || 0)); /* a rise never lifts the sell; never under the live low */ return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
+  const sl = L.s.map(([pc, p, v]) => { const price = ruleSell(Math.max(Math.round(p * ((r.falling || (r.drift||0) < 0) ? Math.min(k, 1) : 1)), lo || 0)); /* a rise never lifts the sell, a dip lowers it only for falling items; never under the live low */ return {pc, price, qty: qtyOf(S.share/100*v), vol: v}; });
   // best combination: highest backtested expected profit per day (qty x average result per attempt);
   // without backtest data: highest profit per day if both sides fill
   const G = L.bt; let best = null;
@@ -1073,12 +1073,11 @@ const heldSet = () => heldIds();
 // (falling and the low dropped further, or rising and the low went up): factor = live low / scan low.
 // Falling: buy and sell move down. Rising: only the buy moves up (the sell is never lifted by a rally).
 function anchorK(r){
+  // between hourly scans the buy follows the live insta-sell price both ways (like the scan's own buys, which follow the
+  // last 6h since Dec 27), at most 3% either way per scan; sells only move down, and only for falling items
   const lo = nowPx(r).lo;
   if(!lo || !r.low) return 1;
-  const k = lo / r.low;
-  if((r.falling || (r.drift||0) < 0) && k < 1) return k;
-  if((r.drift||0) > 0 && !r.falling && k > 1) return Math.min(k, 1.03);
-  return 1;
+  return Math.max(0.97, Math.min(1.03, lo / r.low));
 }
 // Buy price vs the live low. Falling: always UNDER the low, by at least the slide expected until it fills
 // (min 0.5%), never at it. Otherwise, at its dip already: just above the low so you fill first.
@@ -1125,7 +1124,8 @@ function flipCalc(r, m){
   const k = anchorK(r);
   // a fall moves both down; a rise only lifts the BUY (else it never fills), never the sell: that would extrapolate
   // the rally (Oathplate helm: scan Fast sell 73.51m became 74.52m in Flips while Positions said 73.53m)
-  m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * Math.min(k, 1))};
+  const fallingR = r.falling || (r.drift||0) < 0;
+  m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * (fallingR ? Math.min(k, 1) : 1))};
   const lo = nowPx(r).lo;
   let {raw: rawBuy, now} = bidVsLow(r, m.buy, m.tb);
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
@@ -1562,7 +1562,7 @@ function renderSpikes(){
     // event setups) would throw out exactly the items that dip a lot (Ancient brew(4): drift 46%, ROI 4.3%, fills 71% of days)
     const dp = r.dipbid;
     if(dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dumpdip' || type==='low')){
-      const bid = ruleBuy(dp.bid), lst = ruleSell(dp.list), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
+      const kk = anchorK(r), bid = ruleBuy(Math.round(dp.bid * kk)), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
         rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
@@ -2816,8 +2816,10 @@ document.querySelectorAll('section .bar').forEach(bar => {
   (async () => { try{ if(SY.tok && parseRoute().tab !== 'positions') await syncNow(); }catch(e){}
     if(parseRoute().tab !== 'positions') refreshPosAnalysis(); })();
   setInterval(() => { if(!document.hidden && !posTimer) refreshPosAnalysis(); }, 5*60e3);
-  setInterval(async () => { if(document.hidden || !['flips','spikes','recurring'].includes(parseRoute().tab)) return;
-    await loadLive(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }, 60000);
+  // live prices every minute on every tab that shows offers: bids/sells/quantities are recomputed from them between the
+  // hourly scans (Best plan used the prices from when the page was opened: a Twisted bow bid stayed put all day)
+  setInterval(async () => { if(document.hidden || !['plan','flips','lowball','spikes','recurring'].includes(parseRoute().tab)) return;
+    await loadLive(); renderPlan(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }, 60000);
   window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
     document.body.classList.toggle('cardview', cardView()); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); renderPositions(); renderActive(); });
   // reload scan + event log only when a newer scan exists
