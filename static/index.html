@@ -1322,7 +1322,7 @@ function replayCell(r){
 }
 const PLMODE = {max:'Max profit', balanced:'Balanced', safe:'Safe'};
 const planMode = () => ($('#plmode') || {}).value || 'max';
-// Range now: the last 24h went sideways -> bid at its 25% low band, sell at its 75% high band (read off the chart),
+// Range now: the last 24h went sideways -> bid at the lowest price hit in >= 4 separate stretches, sell at the highest hit >= 4 times,
 // replayed per item over its sideways stretches of the last ~10 days (fill / sold within 24h / average result)
 // never bid above what sellers take right now: a computed buy over the live low becomes the low + 1 gp (your outbid)
 // (Scythe Dec 27: Range 24h band 1,009.9m while the low had dropped to 1,005.6m)
@@ -1342,7 +1342,7 @@ function rangeCand(r){
   const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
-  return {pst: 1 - g.sold, src: 'Range 24h · low band → high band', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
+  return {pst: 1 - g.sold, src: 'Range 24h · repeated low → repeated high', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: g.lcb / 100 * buy * q, typ: g.mean / 100 * buy * q, ifAll: q * net, fill: g.fill * 100, sold: g.sold * 100, rp: {g: 0, m: 0, mean: g.mean, lcb: g.lcb, fill: g.fill, sold: g.sold, pstuck: 1 - g.sold}, now: false};
 }
 function planCands(r, sess){

@@ -442,6 +442,10 @@ sideways stretches of the last ~10 days. All items Dec 4-19: fill 84%, sold with
 Bow of Faerdhinen Dec 27 (69.62m / 71.6m): Flips Fast had the same prices, but its own last 10 days (slide 77m -> 70m)
 gave -1.15% per try (Fast) and -3.6% (range): no setup qualified, though tonight's band worked.
 
+**Range 24h levels = what you'd read off the chart (Dec 28):** bid = the lowest price the hourly insta-sells reached in
+>= 4 separate stretches of the last 24h, sell = the highest the insta-buys reached >= 4 times (was the 25/75% bands).
+All items Dec 4-19, sideways 24h, 10m+: +0.35% per try, fill 74%, 61% in profit (25/75%: +0.16%, fill 87%, 81%).
+
 **Prediction log:** every hourly scan appends the Best plan's top 10 (Balanced and Safe: buy, sell, qty, predicted
 fill / sold / expected / safe result, score) to `plan_log.jsonl` on the `plan-log` branch (`plan_log.py`). Actions ->
 "OSFS check plan log" (`eval_log.py`) judges every pick whose 36h are over against what really happened (fill within

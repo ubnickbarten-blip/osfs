@@ -1114,7 +1114,22 @@ RP_BIG = 2.5e8                             # from here the 5m tax cap makes the 
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 
 
-RANGE_W, RANGE_QB, RANGE_QS, RANGE_FLAT = 24, 0.25, 0.75, 0.5
+RANGE_W, RANGE_QB, RANGE_QS, RANGE_FLAT, RANGE_EP = 24, 0.25, 0.75, 0.5, 4
+
+
+def level_hit(vals, k, low=True):
+    """Lowest (low=True) / highest price that the hourly series reached in >= k separate stretches (runs of hours)."""
+    import numpy as np
+    v = np.asarray(vals, float)
+    cands = np.unique(v[~np.isnan(v)])
+    if not len(cands):
+        return None
+    for c in (cands if low else cands[::-1]):
+        hit = (v <= c) if low else (v >= c)
+        hit = np.where(np.isnan(v), False, hit)
+        if int((hit & ~np.r_[False, hit[:-1]]).sum()) >= k:
+            return float(c)
+    return None
 
 
 def range_grid(h, iid, limit=None, tol=None):
@@ -1143,7 +1158,13 @@ def range_grid(h, iid, limit=None, tol=None):
         ok = ~np.isnan(M)
         if ok.sum() < RANGE_W * 0.6 or abs(np.polyfit(x[ok], np.log(M[ok]), 1)[0] * 24 * 100) >= RANGE_FLAT:
             return None
-        B, S = float(np.nanquantile(L, RANGE_QB)), float(np.nanquantile(H, RANGE_QS))
+        # the levels you'd read off the chart: the LOWEST price the insta-sells reached in >= 4 separate stretches of the
+        # last 24h, and the HIGHEST price the insta-buys reached in >= 4 (Nightmare staff Dec 28: lows under 17.7m again
+        # and again while the 25% band said 17.78m). All items Dec 4-19, sideways 24h, 10m+: +0.35% per try (fill 74%,
+        # 61% in profit) vs +0.16% for the 25/75% bands (fill 87%, 81% in profit).
+        B, S = level_hit(L * (1 - TB), RANGE_EP, True), level_hit(H * (1 + TS), RANGE_EP, False)
+        if B is None or S is None:
+            return None
         return (B, S) if S - tx(S) - B > 0 else None
 
     last = n - 1 - 12 - 24 - RP_EXT_H
