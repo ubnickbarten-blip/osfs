@@ -20,6 +20,46 @@ def compact(s):
                     f'{x.get("highPriceVolume") or 0},{x.get("lowPriceVolume") or 0}' for x in s)
 
 
+if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
+    # top 10 per view from the live scan, each with its last ~30h of 5-minute prices: is the recommended bid still
+    # reachable, and which way did the price go?
+    import statistics as _st
+    with urllib.request.urlopen(urllib.request.Request(SITE + "/data/scan.json", headers=UA), timeout=60) as f:
+        R = json.load(f)["results"]
+    def cell(r):
+        rp = r.get("replay") or {}
+        return rp.get("max") or rp.get("bal")
+    views = {}
+    best = [(c["mean"] / 100 * (r.get("low") or 0) * c.get("q", 1), r, c) for r in R for c in [cell(r)] if c and c.get("mean", 0) > 0 and c.get("pstuck", 1) <= 0.4 and c.get("fill", 0) >= 0.6]
+    views["best"] = [(r, round(r["low"] * (1 - c["g"] / 100)), f'g{c["g"]} m{c["m"]} q{c.get("q")}') for _, r, c in sorted(best, key=lambda x: -x[0])[:10]]
+    fl = [((r.get("fast") or {}).get("net", 0) * min(r.get("limit") or 8, 50), r) for r in R if (r.get("fast") or {}).get("buy")]
+    views["flips_fast"] = [(r, r["fast"]["buy"], f'sell {r["fast"].get("sell")}') for _, r in sorted(fl, key=lambda x: -x[0])[:10]]
+    dp = [((r.get("dipbid") or {}).get("day", 0), r) for r in R if (r.get("dipbid") or {}).get("edge")]
+    views["standing"] = [(r, r["dipbid"]["bid"], f'g{r["dipbid"]["g"]} fill{r["dipbid"]["fill"]}') for _, r in sorted(dp, key=lambda x: -x[0])[:10]]
+    lb = []
+    for r in R:
+        L = r.get("lowball") or {}
+        if isinstance(L, dict) and L.get("bid"):
+            lb.append((L.get("ev") or 0, r, L["bid"]))
+    views["lowball"] = [(r, b, "") for _, r, b in sorted(lb, key=lambda x: -x[0])[:10]]
+    for v, rows in views.items():
+        print(f"=== {v}")
+        for r, bid, info in rows:
+            try:
+                ts = get(f"timeseries?id={r['id']}&timestep=5m")["data"]
+            except Exception as e:
+                print("  ", r["name"], "no 5m", e); continue
+            lo = [x.get("avgLowPrice") for x in ts]; hi = [x.get("avgHighPrice") for x in ts]
+            l0 = _st.median([x for x in lo[:36] if x] or [0]); l1 = _st.median([x for x in lo[-12:] if x] or [0])
+            h0 = _st.median([x for x in hi[:36] if x] or [0]); h1 = _st.median([x for x in hi[-12:] if x] or [0])
+            l6 = [x for x in lo[-72:] if x]; l30 = [x for x in lo if x]
+            hit6 = sum(1 for x in l6 if x <= bid * 1.006); hit30 = sum(1 for x in l30 if x <= bid * 1.006)
+            # hourly lows of the 30h, for the shape
+            hrs = [_st.median([x for x in lo[k:k + 12] if x] or [0]) for k in range(0, len(lo), 12)]
+            print(f"  {r['name'][:26]:26} bid {bid:>12,} ({(bid / l1 - 1) * 100 if l1 else 0:+.1f}% vs low now {l1:,.0f}) | low 30h {l0:,.0f}->{l1:,.0f} ({(l1 / l0 - 1) * 100 if l0 else 0:+.1f}%) high {h0:,.0f}->{h1:,.0f} | 5m lows <= bid: 6h {hit6}/{len(l6)}, 30h {hit30}/{len(l30)} | tr24 {r.get('tr24')} tr3d {r.get('tr3d')} d1 {r.get('d1')} falling {r.get('falling')} lvl {r.get('level')} | {info}")
+            print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
+    sys.exit(0)
+
 if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     # items whose replay clears the bar in the published scan (what Best plan can pick from)
     with urllib.request.urlopen(urllib.request.Request(SITE + "/data/scan.json", headers=UA), timeout=60) as f:
