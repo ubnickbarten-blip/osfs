@@ -1109,7 +1109,11 @@ def _safe(fn, *a, **kw):
 
 
 RP_SHARE = 0.5                             # your share of the units traded at your price (site default)
-RP_PSTUCK_MAX = 0.40                       # Max profit mode: more stuck risk for more expected gp
+RP_PSTUCK_MAX = 0.60                       # Max profit mode: more stuck risk for more expected gp. Was 0.40; since a
+# sell that misses 24h stays listed 3 more days (RP_EXT_H) a 'stuck' flip mostly still sells. Out-of-sample Dec 4-19 (choose
+# on 7 days, judge the next 7): cap 0.40 -> 202 items, real +0.94% per try, 87% positive, 43m in total; cap 0.60 -> 242
+# items, +1.06%, 86% positive, 121m (10-250m items +0.23% -> +0.37%); 0.80 was worse (+0.57%, 74%). Nightmare staff Dec 28:
+# bid at the 17.64m low, sell 18.37m, +0.99% per try but 'stuck' 72% of 24h windows at only -0.6% -> left out at 0.40.
 RP_BIG = 2.5e8                             # from here the 5m tax cap makes the tax less than 2%: one unit per offer
 RP_QK = (0.25, 0.5, 0.75, 1)               # parts of the full quantity that are tried
 

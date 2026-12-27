@@ -252,7 +252,7 @@
   <!-- BEST PLAN: the best of Flips + Lowball combined, filled into your free GE slots -->
   <section id="plan">
     <div class="bar">
-      <label>Risk<select id="plmode" title="Max profit: highest expected gp with stuck risk up to 40%. Balanced: up to 30%. Safe: only setups whose pessimistic result stays above zero. Test on real data, rounds started Dec 12-22, no gp limit: Max profit +9.0m per round, 73% of rounds in profit, worst -19m, ~3.5b in use; Balanced +5.3m, 61%, worst -18m, ~1.4b. Almost all of it came from three items (Obligator, Twisted bow, Scythe), so treat it as a lead, not a promise."><option value="max">Max profit</option><option value="balanced">Balanced (less stuck risk)</option><option value="safe">Safe</option></select></label>
+      <label>Risk<select id="plmode" title="Max profit: highest expected gp with stuck risk up to 60% (unsold after 24h stays listed 3 more days; out-of-sample this made 3x the gp of a 40% cap). Balanced: up to 30%. Safe: only setups whose pessimistic result stays above zero. Test on real data, rounds started Dec 12-22, no gp limit: Max profit +9.0m per round, 73% of rounds in profit, worst -19m, ~3.5b in use; Balanced +5.3m, 61%, worst -18m, ~1.4b. Almost all of it came from three items (Obligator, Twisted bow, Scythe), so treat it as a lead, not a promise."><option value="max">Max profit</option><option value="balanced">Balanced (less stuck risk)</option><option value="safe">Safe</option></select></label>
       <label>Session<select id="plsess" title="Day: you check every few hours (Fast, Day and Ladder flips). Night: offers sit 8–12h untouched (Day/overnight flips and lowball offers)."><option value="day">Day — I check every few hours</option><option value="night">Night — 8–12h, no checking</option></select></label>
       <label>Free GE slots<input type="number" id="plslots" value="" min="1" max="8" style="width:70px" title="empty = 8 minus your positions that are listed (held ones don't count)"></label>
       <label>Total gp to use<input id="plgp" data-gp inputmode="decimal" value="" placeholder="no limit" style="width:120px" title="empty = no limit: the plan simply looks for the most profit. Fill in your cash to get the best plan that fits it."></label>
@@ -1336,7 +1336,7 @@ function crashingNow(r){
 }
 const capLow = (r, raw) => { const lo = nowPx(r).lo; return lo ? Math.min(raw, lo + Math.max(1, S.outbidGp || 0)) : raw; };
 function rangeCand(r){
-  const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.6 || (1 - g.sold) > 0.4) return null;
+  const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.5 || (1 - g.sold) > 0.6) return null;   // same caps as Max profit (stuck <= 60%); fill >= 50% (Nightmare staff: 50%, +0.78% per try)
   // the band broke: the live low is under the low band by more than half the band's width -> not a range any more
   const lo0 = nowPx(r).lo; if(lo0 && lo0 < g.bid - (g.list - g.bid) / 2) return null;
   const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
@@ -1429,7 +1429,7 @@ function renderPlan(){
     {k:'pst',h:'Stuck risk',t:'pessimistic chance the sell does NOT fill within 24h after the buy, and what that typically costs: you keep it listed up to 3 more days (sold then at your price if buyers get there), otherwise sold at the price after those days minus tax; pulled toward the tax + this item\'s normal 24h move. Ten days of hourly starts count as only ~10 independent tries, so a clean record still leaves real risk.',f:r=>r.rp&&r.rp.pstuck!=null?`<span class="${r.rp.pstuck>0.5?'b':r.rp.pstuck>0.3?'a':''}">${Math.round(r.rp.pstuck*100)}%</span> ${r.rp.stuck!=null?`<span class="m">→ ${r.rp.stuck}%</span>`:''}`:'–'},
     {k:'rpm',h:'Exp result',t:'expected result per attempt: fill chance × (sold chance × margin + stuck chance × stuck loss)',f:r=>r.rp?`<span class="${cls(r.rp.mean)}">${r.rp.mean>0?'+':''}${r.rp.mean}%</span>`:'<span class="m">–</span>'},
     {k:'typ',h:'Expected',t:'qty × the expected result per attempt. Max profit and Balanced pick and rank by this.',f:r=>r.typ==null?'–':(safeMode?`<span class="${cls(r.typ)}">${short(r.typ)}</span>`:`<b class="${cls(r.typ)}">${short(r.typ)}</b>`)},
-    {k:'exp',h:'Safe floor',t:'qty × the result with the pessimistic stuck chance: roughly what a bad run costs. Safe mode only picks items where this stays above zero and ranks by it. In Max profit / Balanced it is often negative by design (they accept stuck risk up to 40% / 30% for more expected profit).',f:r=>r.exp==null?'<span class="m">–</span>':(safeMode?`<b class="${cls(r.exp)}">${short(r.exp)}</b>`:`<span class="${cls(r.exp)}">${short(r.exp)}</span>`)},
+    {k:'exp',h:'Safe floor',t:'qty × the result with the pessimistic stuck chance: roughly what a bad run costs. Safe mode only picks items where this stays above zero and ranks by it. In Max profit / Balanced it is often negative by design (they accept stuck risk up to 60% / 30% for more expected profit).',f:r=>r.exp==null?'<span class="m">–</span>':(safeMode?`<b class="${cls(r.exp)}">${short(r.exp)}</b>`:`<span class="${cls(r.exp)}">${short(r.exp)}</span>`)},
     {k:'ifAll',h:'If all sells',f:r=>`<span class="g">${short(r.ifAll)}</span>`},
     {k:'vs60',h:'Risk',wide:1,f:riskCell},
   ];
