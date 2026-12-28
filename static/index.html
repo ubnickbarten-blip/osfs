@@ -319,7 +319,7 @@
       <label>Min price<input type="number" id="aminp" value="1000"></label>
       <label>Max price<input type="number" id="amaxp" value="0" title="0 = no max"></label>
       <label>Min margin (gp)<input type="number" id="amarg" value="1"></label>
-      <label>Min ROI %<input type="number" id="aroi" value="0.5" step="0.1"></label>
+      <label>Min ROI % (0 = off)<input type="number" id="aroi" value="0" step="0.1" title="off by default: a % minimum hid every expensive item (Twisted bow 1.6m margin = 0.12%); use Min margin (gp) instead"></label>
       <label>Max ROI %<input type="number" id="aroimax" value="15" step="1" title="hide manipulated / stale spreads"></label>
       <label>Min gp traded/1h<input id="avolgp" data-gp inputmode="decimal" value="1m" style="width:100px" title="(lower of insta-buy / insta-sell trades in the last hour) × price. Works for cheap bulk items and for Scythes alike"></label>
       <label>Max trade age (min, 0 = auto)<input type="number" id="aagex" value="0" title="both last insta-buy and insta-sell must be this fresh. Auto: 10 min under 10m, 30 min from 10m, 60 min from 100m (expensive items trade less often)"></label>
@@ -1536,7 +1536,7 @@ function renderActive(){
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
     rows.push({id:r.id, name:r.name, trendv: trendVal(DMAP.get(r.id)), members:!!r.mem, low:r.low, high:r.high, lowAge, highAge, buy, sell, net, roi:rr,
                v5:Math.min(r.lv5,r.hv5), lv5:r.lv5, hv5:r.hv5, v1, lv1:r.lv1, hv1:r.hv1, l1:r.l1, h1:r.h1,
-               d1: avgNet1!=null ? net-avgNet1 : null, limit:r.limit, qty, pot:potential, cap:qty*buy, v24:Math.min(r.lv24,r.hv24)});
+               d1: avgNet1!=null ? net-avgNet1 : null, m1: avgNet1, limit:r.limit, qty, pot:potential, cap:qty*buy, v24:Math.min(r.lv24,r.hv24)});
   }
   const ageS = Math.round(now - ACTIVE.t);
   $('#acount').innerHTML = `${rows.length} items · data ${ageS}s old`;
@@ -1548,7 +1548,8 @@ function renderActive(){
     {opt:1,k:'high',h:'Insta-buy',f:r=>`${fmt(r.high)} ${fr(r.highAge)}`},
     {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>`},
     {k:'sell',h:'Sell at',t:'the live insta-buy, but never above the last hour\'s average insta-buy (one high trade on a thin item is not a price you can count on); falling items minus ~2h of their slide',f:r=>`<b>${fmt(r.sell)}</b>`},
-    {k:'net',h:'Margin',t:'after GE tax',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
+    {k:'net',h:'Margin',t:'after GE tax',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>` + (r.m1 != null && r.m1 <= 0 ? ' <span class="tag" title="over the last hour the average insta-buy minus tax was below the average insta-sell: this margin is a moment, not the usual spread">moment</span>' : '')},
+    {k:'m1',h:'Margin 1h avg',t:'last hour: average insta-buy − tax − average insta-sell. Positive = the spread really held over the hour',f:r=>`<span class="${cls(r.m1)}">${r.m1==null?'–':fmt(Math.round(r.m1))}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2) + (r.roi > 20 ? ' <span class="tag" title="a margin this big is almost always a thin item with one odd trade: in the 5-minute replay test, flips showing 20%+ really made ~6% per try">thin</span>' : '')},
     {opt:1,k:'rplA',h:'Replay',t:'the replay-tested setup for this item (12h buy / 24h sell over the last 10 days) — not the same as a quick live flip, but ✗ means even patient flips did not hold up',f:r=>{const d=DMAP.get(r.id); return d?replayCell(d):'<span class="m">–</span>';}},
     {k:'d1',h:'Δ1h',t:'margin now minus last-hour average margin',f:r=>`<span class="${cls(r.d1)}">${r.d1==null?'–':fmt(r.d1)}</span>`},
@@ -2885,6 +2886,7 @@ const FSECS = ['plan','flips','active','lowball','spikes','recurring'];
 const FDEF = {};
 (function(){
   let saved = {}; try{ saved = JSON.parse(localStorage.getItem(FKEY)||'{}'); }catch(e){}
+  if(!localStorage.getItem('osfsAroiV2')){ delete saved.aroi; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsAroiV2', '1'); }   // Dec 28: no % minimum on Active
   if(saved.froi === '1.5'){ delete saved.froi; localStorage.setItem(FKEY, JSON.stringify(saved)); }   // old default hid expensive items
   // Dec 19: Flips defaults to replay-tested items; a remembered older-backtest choice switches once
   if(!localStorage.getItem('osfsStypeV7')){ delete saved.stype; localStorage.setItem(FKEY, JSON.stringify(saved)); localStorage.setItem('osfsStypeV7', '1'); }   // Dec 28: all lowball setups by default
