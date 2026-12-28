@@ -28,6 +28,7 @@
   #finder .chip.fav{border-style:dashed}
   #finder .chip .x{margin-left:6px;opacity:.6}
   #finder .fhint{flex-basis:100%;color:var(--mut);font-size:11px}
+  #finder .fcash{margin-left:auto;font-size:12px;color:var(--mut)} #finder .fcash input, #finder .fcash select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:4px 8px;font-size:12px}
   #finder .fsave input{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:4px 8px;font-size:12px;width:150px}
   .star{background:none;border:0;color:var(--mut);cursor:pointer;font-size:14px;padding:0 4px 0 0;line-height:1}
   .star.on{color:var(--acc)}
@@ -522,7 +523,11 @@ const $ = s => document.querySelector(s);
 const S = Object.assign({share:50, windows:4, budget:0, rule:0, allcols:0, phone:'cards', outbidGp:0, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 // v2: the old default 10% badly underestimated fills (best bid near the low gets most trades: Bowfa 'buys 2' really bought 8)
 if(!S.budV2){ if(S.budget === 4e8) S.budget = 0; S.budV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 24: the old 400m default hid the most expensive items
-const bud = () => S.budget > 0 ? S.budget : Infinity;
+// Cash stack (Dec 28): total or what's free right now. Total minus what sits in your open positions = free cash; every
+// quantity (one offer can't cost more than the free cash) and the plan's gp follow it. Empty = no limit.
+const heldCapital = () => (typeof POS !== 'undefined' && POS.pos ? POS.pos.filter(p => !p.del && !p.done).reduce((t, p) => t + left(p) * (p.buy || 0), 0) : 0);
+const cashFree = () => !(S.cash > 0) ? Infinity : S.cashMode === 'free' ? S.cash : Math.max(0, S.cash - heldCapital());
+const bud = () => Math.min(S.budget > 0 ? S.budget : Infinity, cashFree());
 if(!S.ruleV2){ S.rule = 0; S.ruleV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 28: the ,505 rule is no longer wanted
 // How far to outbid the low / undercut the high (Dec 28): +1 gp loses to every other flipper on a 100m+ item. The step
 // grows with the price in fixed gp tiers (1 per 1,000 gp of price, rounded down to 1/2/5 x 10^n: 32m -> 10k, 136m -> 100k,
@@ -682,9 +687,13 @@ function finderBar(t, favIdx){
   el.innerHTML = Object.entries(FINDER).map(([k, f]) => `<a class="chip ${k === t ? 'on' : ''}" href="#${k}" title="${esc(f.tip)}">${f.label}</a>`).join('') +
     F.map((f, i) => `<a class="chip fav ${t === 'fav' && i === favIdx ? 'on' : ''}" href="#fav/${i + 1}" title="your saved favorite (based on ${esc((FINDER[f.base] || {}).label || f.base)})">☆ ${esc(f.name)}<span class="x" data-delfav="${i}" title="remove this favorite">✕</span></a>`).join('') +
     (['create', 'positions'].includes((FINDER[base] || {}).sec) ? '' : `<span class="fsave"><a class="chip" href="#" id="favadd" title="save the current filters of this view as your own favorite">+ Save as favorite</a></span>`) +
+    `<span class="fcash" title="Your cash stack. Total: minus what sits in your open positions (My offers) = free cash. Free now: what you can spend right now. Every quantity and the plan follow it; empty = no limit.">💰 <input id="fcash" data-gp inputmode="decimal" placeholder="cash stack" value="${S.cash > 0 ? short(S.cash) : ''}" style="width:90px"> <select id="fcashm"><option value="total" ${S.cashMode !== 'free' ? 'selected' : ''}>total</option><option value="free" ${S.cashMode === 'free' ? 'selected' : ''}>free now</option></select>${S.cash > 0 ? ` <span class="m">= ${short(cashFree())} free${S.cashMode !== 'free' && heldCapital() > 0 ? ` (${short(heldCapital())} in positions)` : ''}</span>` : ''}</span>` +
     `<div class="fhint">${esc((FINDER[base] || {}).tip || '')}${(FINDER[base] || {}).sec === 'plan' ? ` · now: offers for <b>${sess}</b>` : ''} · ★ on an item pins it to the top of every list</div>`;
   el.querySelectorAll('[data-delfav]').forEach(x => x.onclick = e => { e.preventDefault(); e.stopPropagation();
     const L = favs(); L.splice(+x.dataset.delfav, 1); localStorage.setItem(FAVKEY, JSON.stringify(L)); if(t === 'fav') go('#fnext'); else finderBar(t, favIdx); });
+  const setCash = () => { S.cash = parseGp($('#fcash').value) || 0; S.cashMode = $('#fcashm').value; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){}
+    finderBar(t, favIdx); liveTickRender(); };
+  $('#fcash').onchange = setCash; $('#fcashm').onchange = setCash; $('#fcash').onkeydown = e => { if(e.key === 'Enter') $('#fcash').blur(); };
   const add = $('#favadd'); if(add) add.onclick = e => { e.preventDefault();
     const sp = add.parentElement; sp.innerHTML = '<input id="favname" placeholder="name, e.g. Big overnight" maxlength="30"> <a class="chip" href="#" id="favok">Save</a>';
     const inp = $('#favname'); inp.focus();
@@ -1524,7 +1533,7 @@ function renderPlan(){
   const sess = $('#plsess').value, mem = $('#plmem').value, held = heldIds(), hideHeld = $('#plheld').value === 'hide', rk = $('#plrisk').value;
   const listed = POS.pos.filter(p => !p.del && !p.done && p.list && !p.hold).length;
   const slots = Math.max(1, Math.min(8, num('#plslots') || (8 - listed)));
-  const gp = parseGp($('#plgp').value) || (S.budget > 0 ? slots * S.budget : Infinity), minExp = parseGp($('#plmin').value) || 0;
+  const gp = parseGp($('#plgp').value) || Math.min(S.budget > 0 ? slots * S.budget : Infinity, cashFree()), minExp = parseGp($('#plmin').value) || 0;
   const best = [];
   const minP = parseGp($('#plminp').value) || 0;
   for(const r of DATA){
@@ -1775,8 +1784,8 @@ function renderSpikes(){
     if(!crash && ln && ln.now && ln.bid && ln.mean > 0 && ln.fill >= 0.4 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
       const lo0 = nowPx(r).lo, kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(ln.bid * kk), ln.list)), lst = ruleSell(Math.max(ln.list, lo0 || 0));
       const net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
-      const q = Math.max(1, Math.floor(Math.min(r.limit || 8, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4)));
-      if(net > 0 && !(lo0 && lo0 < bid - (lst - bid) / 2)){   // band broken -> no line any more
+      const q = Math.min(Math.max(1, Math.floor(Math.min(r.limit || 8, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))), Math.floor(bud() / bid));
+      if(q >= 1 && net > 0 && !(lo0 && lo0 < bid - (lst - bid) / 2)){   // band broken -> no line any more
         const xt = Math.round(ln.mean / 100 * bid * q * LINES_CAL);   // expected gp per try (a try takes ~1-3 days)
         rows.push({...r, kind:'lines', ...withNow(r), trendv: trendVal(r), events:null, days:ln.fill * LINES_FILL, ratio:bid / (r.base || bid), evol:null, enorm:null, ehours:24, lastH:null,
                    bid, lst, net, eroi, qty: q, est: q*net, xev: xt, xday: Math.round(xt / 2), score: xt, v24: Math.min(r.volHigh24, r.volLow24), dsold: ln.sold});
@@ -1786,18 +1795,18 @@ function renderSpikes(){
     if(!crash && nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='combo' || type==='nightall' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk), nb.list * kk)), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(net > 0){
-        const xd = Math.round(nb.day * NIGHT_CAL);
-        rows.push({...r, kind:'nightbid', ...withNow(r), trendv: trendVal(r), events:null, days:nb.fill, ratio:1 - nb.g/100, evol:null, enorm:null, ehours:9, lastH:null,
-                   bid, lst, net, eroi, qty: r.limit || 8, est: (r.limit || 8)*net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: nb.sold});
+        const L8 = r.limit || 8, q = Math.min(L8, Math.floor(bud() / bid)), xd = Math.round(nb.day * NIGHT_CAL * q / L8);
+        if(q >= 1) rows.push({...r, kind:'nightbid', ...withNow(r), trendv: trendVal(r), events:null, days:nb.fill, ratio:1 - nb.g/100, evol:null, enorm:null, ehours:9, lastH:null,
+                   bid, lst, net, eroi, qty: q, est: q*net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: nb.sold});
       }
     }
     const dp = r.dipbid;
     if(!crash && dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='combo' || type==='standing' || type==='dumpdip' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk), dp.list * kk)), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
-        const xd = Math.round(dp.day * DIP_CAL);
-        rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
-                   bid, lst, net, eroi, qty: r.limit || 8, est: (r.limit || 8)*net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: dp.sold});
+        const L8 = r.limit || 8, q = Math.min(L8, Math.floor(bud() / bid)), xd = Math.round(dp.day * DIP_CAL * q / L8);
+        if(q >= 1) rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
+                   bid, lst, net, eroi, qty: q, est: q*net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: dp.sold});
       }
     }
     if(stab && r.stability!=null && r.stability > stab) continue;
