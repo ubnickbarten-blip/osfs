@@ -186,6 +186,7 @@ try:
         if it.get("id") in want:
             print(f"SITE {it.get('name')} " + json.dumps({k: (({kk: v for kk, v in it[k].items() if kk != 'cells'}) if isinstance(it.get(k), dict) else it.get(k))
                   for k in ("low", "high", "level", "volHigh24", "volLow24", "members", "falling", "d1", "tr24", "tr3d", "dd12", "dipbid", "nightbid", "lines", "range", "replay", "state", "stability")}))
+            print("SITEFULL " + json.dumps(it))
     print("SITE missing", [w for w in want if w not in {it.get('id') for it in items or []}])
 except Exception as e:
     print("SITE error", e)
