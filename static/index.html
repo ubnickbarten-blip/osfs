@@ -609,6 +609,17 @@ function parseRoute(){
 }
 function go(hash){ if(location.hash !== hash) location.hash = hash; else route(); }
 const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}`;
+// remember where you were per page: switching tabs or going back/forward returns to the same scroll position, and a
+// different chart range on the same item keeps the page where it is (no jumping)
+try{ history.scrollRestoration = 'manual'; }catch(e){}
+const SCROLL = {}; let SCROLL_KEY = null;
+const scrollKey = () => { const r = parseRoute(); return r.tab === 'lookup' ? 'lookup/' + (r.id || '') : r.tab; };
+window.addEventListener('scroll', () => { if(SCROLL_KEY) SCROLL[SCROLL_KEY] = window.scrollY; }, {passive:true});
+function restoreScroll(){
+  const k = scrollKey(), y = SCROLL[k] || 0; SCROLL_KEY = null;          // don't record while the page is being rebuilt
+  const put = () => window.scrollTo(0, Math.min(y, document.documentElement.scrollHeight));
+  requestAnimationFrame(put); setTimeout(put, 150); setTimeout(() => { put(); SCROLL_KEY = k; }, 600);   // again once async parts (chart, cards) are in
+}
 window.addEventListener('hashchange', route);
 window.addEventListener('hashchange', () => setTimeout(fitAll, 0));
 
@@ -623,6 +634,7 @@ function activateTab(t){
 async function route(){
   const r = parseRoute();
   activateTab(r.tab);
+  restoreScroll();
   if(r.tab === 'lookup'){
     if(r.id){
       if(r.step) $('#lstep').value = r.step;
@@ -2761,6 +2773,9 @@ function card(k,v,c=''){ return `<div class="card"><div class="k">${k}</div><div
 
 async function showItem(id){
   renderCview();
+  // keep the blocks at their current height while they reload, so the chart and the cards under it don't jump up and down
+  ['#lcards','#lsugg','#lstats'].forEach(q => { const e = $(q); if(e && e.offsetHeight) e.style.minHeight = e.offsetHeight + 'px'; });
+  setTimeout(() => ['#lcards','#lsugg','#lstats'].forEach(q => { const e = $(q); if(e) e.style.minHeight = ''; }), 1500);
   const step = $('#lstep').value, range = +$('#lrange').value;
   let info;
   try{ info = await API.item(id); }catch(e){ $('#lcards').innerHTML = card('Error', e.message); return; }
