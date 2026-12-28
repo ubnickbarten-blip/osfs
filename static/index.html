@@ -498,7 +498,7 @@
       <label>Volume tiers: Low below (trades/24h)<input type="number" id="cvollo" value="1000" style="width:100px"></label>
       <label>High from (trades/24h)<input type="number" id="cvolhi" value="100000" style="width:110px"></label>
       <label>Positions: suggest a lower sell after (hours listed)<input type="number" id="crelist" value="4" step="0.5" min="0.5" style="width:90px"></label>
-      <label>Outbid the low by gp (when the buy price is "at low"; 0 = just +1 gp and the price rule)<input type="number" id="coutbid" value="0" step="1" min="0" style="width:110px"></label>
+      <label>Outbid the low / undercut the high by gp (0 = auto: grows with the price, e.g. 32m → +10k, 136m → +100k, 1.4b → +1m, never more than 10% of the margin)<input type="number" id="coutbid" value="0" step="1" min="0" style="width:110px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
     </div>
@@ -519,10 +519,24 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:50, windows:4, budget:0, rule:1, allcols:0, phone:'cards', outbidGp:0, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:50, windows:4, budget:0, rule:0, allcols:0, phone:'cards', outbidGp:0, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 // v2: the old default 10% badly underestimated fills (best bid near the low gets most trades: Bowfa 'buys 2' really bought 8)
 if(!S.budV2){ if(S.budget === 4e8) S.budget = 0; S.budV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 24: the old 400m default hid the most expensive items
 const bud = () => S.budget > 0 ? S.budget : Infinity;
+if(!S.ruleV2){ S.rule = 0; S.ruleV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 28: the ,505 rule is no longer wanted
+// How far to outbid the low / undercut the high (Dec 28): +1 gp loses to every other flipper on a 100m+ item. The step
+// grows with the price in fixed gp tiers (1 per 1,000 gp of price, rounded down to 1/2/5 x 10^n: 32m -> 10k, 136m -> 100k,
+// 1.4b -> 1m) and never takes more than 10% of the margin per item (Tbow 1.6m margin -> 100k). Settings can fix it in gp.
+const niceFloor = x => { if(x < 1) return 1; const e = Math.pow(10, Math.floor(Math.log10(x))), m = x / e; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * e; };
+function stepGp(price, margin){
+  if(S.outbidGp > 0) return S.outbidGp;
+  if(!price || price < 1000) return 1;
+  let st = Math.pow(10, Math.floor(Math.log10(price)) - 3);
+  if(margin > 0) st = Math.min(st, niceFloor(margin * 0.1));
+  return Math.max(1, Math.round(st));
+}
+// the margin an item has right now (live insta-buy - tax - live insta-sell), for the step's cap
+const liveMargin = r => { const p = nowPx(r); return p.lo && p.hi ? p.hi - tax(p.hi, r.id) - p.lo : null; };
 if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
@@ -1216,11 +1230,11 @@ function anchorK(r){
 }
 // Buy price vs the live low. Falling: always UNDER the low, by at least the slide expected until it fills
 // (min 0.5%), never at it. Otherwise, at its dip already: just above the low so you fill first.
-function bidVsLow(r, raw, tb){
+function bidVsLow(r, raw, tb, sell){
   const lo = nowPx(r).lo;
   if(!lo || raw < lo) return {raw, now:false};
   if(r.falling) return {raw: Math.round(lo * Math.min(1 + Math.min(r.drift||0, 0) / 100 * (tb ?? 0.5), 0.995)), now:false};
-  return {raw: lo + Math.max(1, S.outbidGp || 0), now:true};
+  return {raw: lo + stepGp(lo, setupMargin(r, lo, sell)), now:true};
 }
 // one offer = ONE buy limit (an overnight/day flip): min(limit, what the market fills in the offer's time, budget).
 // Fills/day already counts every 4h limit window; 30 fills/day on a limit of 8 is still 8 per offer, 5 is 5.
@@ -1262,7 +1276,7 @@ function flipCalc(r, m){
   const fallingR = r.falling || (r.drift||0) < 0;
   m = k === 1 ? m : {...m, buy: Math.round(m.buy * k), sell: Math.round(m.sell * (fallingR ? Math.min(k, 1) : 1))};
   const lo = nowPx(r).lo;
-  let {raw: rawBuy, now} = bidVsLow(r, m.buy, m.tb);
+  let {raw: rawBuy, now} = bidVsLow(r, m.buy, m.tb, m.sell);
   // day/overnight: the sell is the usual daily peak for AFTER the buy filled on a dip, so it doesn't chase the
   // current high; if buyers pay more than that right now, the item is at a peak ("peak now" on the High column)
   const px = nowPx(r), peak = !!(px.hi && px.hi > m.sell);
@@ -1387,7 +1401,7 @@ function renderFlips(){
     {k:'mode',h:'Mode',f:r=>r.tested ? `<span class="g" title="replay-tested (Max profit): ${esc(r.src)} · filled ${Math.round(r.rp.fill*100)}% within 12h · sold ${Math.round(r.rp.sold*100)}% within 24h · stuck risk ${Math.round((r.rp.pstuck||0)*100)}% at ${r.rp.stuck}% · expected ${r.rp.mean}% per try">replay ✓</span> <span class="m">${esc(r.src)}</span>` : r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbidGp||1} gp + the price rule, Settings) so you fill before the other buyers sitting at the low">low +${S.outbidGp||1} gp</span>`:''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${fmt(stepGp(r.buy, r.net))} gp: the step grows with the price, at most 10% of the margin; Settings) so you fill before the other buyers sitting at the low">low +${fmt(Math.max(1, r.buy - (r.lowNow || r.buy)))} gp</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
@@ -1427,9 +1441,9 @@ function replayCand(r, mode){
   // Balanced (default): best expected result with stuck risk <= 30% (live log Dec 19-23: 0.4-0.5 lost money). Safe: best safe result, must stay above zero.
   const md = mode || planMode(), rp = md === 'safe' ? (r0.edge ? r0 : null) : md === 'max' ? (r0.max || r0.bal) : r0.bal; if(!rp) return null;
   const lo = nowPx(r).lo; if(!lo) return null;
-  // 'at low' = the current low + 1 gp (or your own outbid in gp) + the price rule, never a percentage: 0.1% of a 2b
-  // Obligator put the bid 2m ABOVE the low (Dec 27)
-  const buy = rp.g > 0 ? ruleBuy(capLow(r, Math.round(lo * (1 - rp.g / 100)))) : ruleBuy(lo + Math.max(1, S.outbidGp || 0));
+  // 'at low' = the current low + a gp step that grows with the price (stepGp, max 10% of the margin), never a
+  // percentage of the price: 0.1% of a 2b Obligator put the bid 2m ABOVE the low (Dec 27)
+  const buy = rp.g > 0 ? ruleBuy(capLow(r, Math.round(lo * (1 - rp.g / 100)))) : ruleBuy(lo + stepGp(lo, lo * rp.m / 100));   // rp.m = the setup's margin after tax
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
   sell = ruleSell(Math.round(sell));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
@@ -1461,12 +1475,14 @@ function crashingNow(r){
   const drop = (r.low - lo) / r.low * 100, thr = r.dd12 && r.dd12.length > 14 ? Math.max(0.5, r.dd12[14]) : 3;
   return drop > thr;
 }
-const capLow = (r, raw) => { const lo = nowPx(r).lo; return lo ? Math.min(raw, lo + Math.max(1, S.outbidGp || 0)) : raw; };
+// never above the live low + the step; the step's 10% cap uses this setup's own margin (its sell vs the low), else the live spread
+const setupMargin = (r, lo, sell) => sell && lo ? sell - tax(sell, r.id) - lo : liveMargin(r);
+const capLow = (r, raw, sell) => { const lo = nowPx(r).lo; return lo ? Math.min(raw, lo + stepGp(lo, setupMargin(r, lo, sell))) : raw; };
 function rangeCand(r){
   const g = r.range; if(!g || !g.now || !g.bid || !(g.mean > 0) || g.fill < 0.5 || (1 - g.sold) > 0.6) return null;   // same caps as Max profit (stuck <= 60%); fill >= 50% (Nightmare staff: 50%, +0.78% per try)
   // the band broke: the live low is under the low band by more than half the band's width -> not a range any more
   const lo0 = nowPx(r).lo; if(lo0 && lo0 < g.bid - (g.list - g.bid) / 2) return null;
-  const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk))), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
+  const kk = anchorK(r), buy = ruleBuy(capLow(r, Math.round(g.bid * kk), g.list)), sell = ruleSell(Math.max(g.list, nowPx(r).lo || 0));
   const net = sell - tax(sell, r.id) - buy; if(net <= 0) return null;
   const q = Math.floor(Math.min(r.limit || 8, bud() / buy, Math.max(1, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4))); if(q < 1) return null;
   return {pst: 1 - g.sold, src: 'Range 24h · repeated low → repeated high', when: 'now · buy ≤12h · sell ≤24h (or keep listed ≤3d)', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
@@ -1481,7 +1497,7 @@ function planCands(r, sess){
   // standing bid by day (92%). Their expected value already includes how often they fill, so no fill minimum for them.
   const sb = sess === 'night' ? r.nightbid : r.dipbid;
   if(sb && sb.edge && sb.bid){
-    const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(sb.bid * kk))), lst = ruleSell(Math.round(sb.list * kk)), net = lst - tax(lst, r.id) - bid;
+    const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(sb.bid * kk), sb.list * kk)), lst = ruleSell(Math.round(sb.list * kk)), net = lst - tax(lst, r.id) - bid;
     const cal = sess === 'night' ? NIGHT_CAL : DIP_CAL, q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / bid)));
     if(net > 0 && q >= 1){ const k = q / (r.limit || 8);
       out.push({src: sess === 'night' ? `Overnight bid −${sb.g}% under the base` : `Standing bid −${sb.g}% under the base`, when: sess === 'night' ? 'overnight · bid sits until morning · sell the next day' : 'standing · bid sits all day · sell when it bounces',
@@ -1623,7 +1639,8 @@ function renderActive(){
     // and for a falling item minus ~2h of its slide
     const sc = DMAP.get(r.id), dr = sc && (sc.falling || (sc.drift||0) < 0) ? Math.min(sc.drift || 0, 0) : 0;
     const hiReal = r.h1 && r.hv1 >= 1 ? Math.min(r.high, r.h1) : r.high;
-    const buy = ruleBuy(r.low + 1), sell = ruleSell(Math.round((hiReal - 1) * (1 + dr / 100 * 2 / 24)));
+    const st = stepGp(r.low, hiReal - tax(hiReal, r.id) - r.low);   // outbid / undercut by a step that grows with the price
+    const buy = ruleBuy(r.low + st), sell = ruleSell(Math.round((hiReal - st) * (1 + dr / 100 * 2 / 24)));
     const net = sell - tax(sell, r.id) - buy;
     if(net < marg) continue;
     const rr = net/buy*100;
@@ -1756,7 +1773,7 @@ function renderSpikes(){
     }
     const ln = r.lines;
     if(!crash && ln && ln.now && ln.bid && ln.mean > 0 && ln.fill >= 0.4 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
-      const lo0 = nowPx(r).lo, kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(ln.bid * kk))), lst = ruleSell(Math.max(ln.list, lo0 || 0));
+      const lo0 = nowPx(r).lo, kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(ln.bid * kk), ln.list)), lst = ruleSell(Math.max(ln.list, lo0 || 0));
       const net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       const q = Math.max(1, Math.floor(Math.min(r.limit || 8, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4)));
       if(net > 0 && !(lo0 && lo0 < bid - (lst - bid) / 2)){   // band broken -> no line any more
@@ -1767,7 +1784,7 @@ function renderSpikes(){
     }
     const nb = r.nightbid;
     if(!crash && nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='combo' || type==='nightall' || type==='low')){
-      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk))), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
+      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk), nb.list * kk)), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(net > 0){
         const xd = Math.round(nb.day * NIGHT_CAL);
         rows.push({...r, kind:'nightbid', ...withNow(r), trendv: trendVal(r), events:null, days:nb.fill, ratio:1 - nb.g/100, evol:null, enorm:null, ehours:9, lastH:null,
@@ -1776,7 +1793,7 @@ function renderSpikes(){
     }
     const dp = r.dipbid;
     if(!crash && dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='combo' || type==='standing' || type==='dumpdip' || type==='low')){
-      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk))), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
+      const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk), dp.list * kk)), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
         rows.push({...r, kind:'dipbid', ...withNow(r), trendv: trendVal(r), events:null, days:dp.fill, ratio:1 - dp.g/100, evol:null, enorm:null, ehours:24, lastH:null,
@@ -2170,7 +2187,8 @@ async function analysePos(item){
   // quick: the live insta-buy if it traded in the last 30 min, else the last hour of 5-minute prices
   const recent5 = M.slice(-12).map(x=>x.hi).filter(Boolean);
   const fresh = l.high && l.highTime && (now - l.highTime) < 1800;
-  let quick = fresh ? l.high - 1 : recent5.length ? Math.min(l.high || Infinity, median(recent5)) - 1 : (l.high ? l.high - 1 : null);
+  const ust = stepGp(l.high || l.low, l.high && l.low ? l.high - tax(l.high, item) - l.low : null);   // undercut step grows with the price
+  let quick = fresh ? l.high - ust : recent5.length ? Math.min(l.high || Infinity, median(recent5)) - ust : (l.high ? l.high - ust : null);
   // Day = a price reached within 24h on ~70% of days; Hold = reached within 72h ~60% of the time (same as Flips)
   const p24 = windowPeaks(H, mids, 24, 3), p72 = windowPeaks(H, mids, 72, 6);
   // (sell targets used to follow a fall to the level expected when they sell; the replay test showed that overshoots)
@@ -2836,7 +2854,7 @@ function suggHtml(r){
   const bt = o => o.bt ? `<span title="backtest: bought ${o.bt.fill}/${o.bt.n} · sold ${o.bt.win}/${o.bt.fill} · avg ${o.bt.ev}% · worst ${o.bt.worst}%">${o.bt.win}/${o.bt.fill} sold · <span class="${cls(o.bt.ev)}">${o.bt.ev>0?'+':''}${o.bt.ev}%</span></span>` : '<span class="m">untested</span>';
   // fill chance from where the price is now (the backtest's own rate is an average over all starts)
   const fillPct = o => o.pNow != null ? Math.round(o.pNow * 100) : o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
-  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low">low +'+(S.outbidGp||1)+' gp</span>' : '';
+  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low (the step grows with the price, at most 10% of the margin)">low +'+fmt(o.buy - (nowPx(r).lo || o.buy))+' gp</span>' : '';
   const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
   const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling over 3–7 days: buys sit under the low' : ''}</span></div>` : '';
   let h = `<div class="sugg"><div class="sh">Suggestions now <span class="m">· same as Flips, live prices</span></div>${warn}`;
