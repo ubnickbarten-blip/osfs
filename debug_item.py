@@ -166,6 +166,9 @@ for arg in args:
     L = r.get("ladder") or {}
     print("LADDER b " + json.dumps(L.get("b")) + " s " + json.dumps(L.get("s")))
     print("LOWBALL " + json.dumps(r.get("lowball")))
+    for k in ("replay", "range", "dipbid", "nightbid", "lines"):
+        x = r.get(k)
+        print(f"REPLAY {k} " + json.dumps({kk: v for kk, v in x.items() if kk != "cells"} if isinstance(x, dict) else x))
     print("EVENTS spike " + json.dumps(r.get("spike")) + " dump " + json.dumps(r.get("dump")) + " state " + json.dumps(r.get("state")))
     print("EVENTS highball " + json.dumps(r.get("highballEv")) + " lowball " + json.dumps(r.get("lowballEv")))
     print(f"RAW1H {iid} {compact(h)}")
