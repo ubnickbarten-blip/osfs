@@ -242,9 +242,9 @@
 <nav>
   <a href="#plan" data-tab="plan">★ Best plan</a>
   <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
-  <a href="#active" data-tab="active">Active flips (live)</a>
-  <a href="#lbhi" data-tab="lbhi" title="low bids that fill on a dip and sell back up: items with >= 1,000 trades/24h">Lowball · high volume</a>
   <a href="#lblo" data-tab="lblo" title="low bids that fill on a dip and sell back up: items with < 1,000 trades/24h">Lowball · low volume</a>
+  <a href="#lbhi" data-tab="lbhi" title="low bids that fill on a dip and sell back up: items with >= 1,000 trades/24h">Lowball · high volume</a>
+  <a href="#active" data-tab="active">Active flips (live)</a>
   <a href="#lowball" data-tab="lowball" style="display:none">Lowball (overnight)</a>
   <a href="#spikes" data-tab="spikes" style="display:none">Dips &amp; spikes</a>
   <a href="#recurring" data-tab="recurring" style="display:none" title="merged into Dips &amp; spikes (Lines); still reachable via #recurring">Recurring</a>
@@ -1301,7 +1301,7 @@ function renderFlips(){
     {k:'mode',h:'Mode',f:r=>r.tested ? `<span class="g" title="replay-tested (Max profit): ${esc(r.src)} · filled ${Math.round(r.rp.fill*100)}% within 12h · sold ${Math.round(r.rp.sold*100)}% within 24h · stuck risk ${Math.round((r.rp.pstuck||0)*100)}% at ${r.rp.stuck}% · expected ${r.rp.mean}% per try">replay ✓</span> <span class="m">${esc(r.src)}</span>` : r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbidGp||1} gp + the price rule, Settings) so you fill before the other buyers sitting at the low">low +${S.outbid}%</span>`:''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${S.outbidGp||1} gp + the price rule, Settings) so you fill before the other buyers sitting at the low">low +${S.outbidGp||1} gp</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
@@ -2780,6 +2780,8 @@ async function showItem(id){
   let info;
   try{ info = await API.item(id); }catch(e){ $('#lcards').innerHTML = card('Error', e.message); return; }
   const l = info.latest||{}, d = info.day24||{}, m = info.meta, sc = info.scan;
+  // the suggestions use the shared live prices: put this fresher fetch in, so the cards and the suggestions agree
+  if(l && (l.low || l.high)){ LIVE = LIVE || {}; const o = LIVE[String(id)]; if(!o || (l.lowTime||0) >= (o.lowTime||0) || (l.highTime||0) >= (o.highTime||0)) LIVE[String(id)] = {...(o||{}), ...l}; }
   $('#lq').value = m.name; setTitle();
   const now = Date.now()/1000;
   const net = (l.high && l.low) ? l.high - tax(l.high,id) - l.low : null;
@@ -2940,8 +2942,15 @@ document.querySelectorAll('section .bar').forEach(bar => {
   setInterval(() => { if(!document.hidden && !posTimer) refreshPosAnalysis(); }, 5*60e3);
   // live prices every minute on every tab that shows offers: bids/sells/quantities are recomputed from them between the
   // hourly scans (Best plan used the prices from when the page was opened: a Twisted bow bid stayed put all day)
-  setInterval(async () => { if(document.hidden || !['plan','flips','lowball','spikes','recurring'].includes(parseRoute().tab)) return;
-    await loadLive(); renderPlan(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); }, 60000);
+  // (the Lowball tabs and the item page were missing from this list: their prices stayed at whatever was live when you
+  //  opened them; on a phone the timer also pauses in the background, so refresh right away when the page comes back)
+  const liveTick = async () => { const t = parseRoute().tab;
+    if(document.hidden || !['plan','flips','lowball','spikes','recurring','lbhi','lblo','lookup'].includes(t)) return;
+    await loadLive();
+    if(t === 'lookup'){ const id = parseRoute().id; if(id && DMAP.get(id)) $('#lsugg').innerHTML = suggHtml(DMAP.get(id)); return; }   // no chart redraw: no jumping
+    renderPlan(); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); };
+  setInterval(liveTick, 60000);
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) liveTick(); });
   window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
     document.body.classList.toggle('cardview', cardView()); renderFlips(); renderLowball(); renderSpikes(); renderRecurring(); renderPositions(); renderActive(); });
   // reload scan + event log only when a newer scan exists
