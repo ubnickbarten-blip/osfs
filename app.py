@@ -1284,6 +1284,13 @@ def night_start_utc():
         return 22
 
 
+# buy limits the Wiki doesn't have, matched to similar items by limits_match.py (Dec 28): {id: [limit, how]}
+try:
+    LIMITS_EXTRA = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "limits_extra.json")))
+except Exception:
+    LIMITS_EXTRA = {}
+
+
 def item_tol(M):
     """How far real trades go beyond an hour's AVERAGE price, per item (from its 5-minute data: kL / kH = the usual
     lowest / highest 5-minute average within an hour vs the hour's average). One 0.6% for every item let the replay
@@ -1572,13 +1579,18 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     # look like 32 fills a day. Estimate instead: half of what trades on the thinner side per 4h window, at least 8,
     # at most 10,000 (Dec 28). Shown as "~990?" with the reason.
     vthin = min(d24.get("highPriceVolume") or 0, d24.get("lowPriceVolume") or 0)
-    lim_est = max(8, min(10000, round(0.5 * vthin / 6))) if not meta.get("limit") else None
+    lim_how = None
+    if not meta.get("limit") and str(iid) in LIMITS_EXTRA:   # matched to a similar item (limits_match.py)
+        lim_est, lim_how = LIMITS_EXTRA[str(iid)][0], "matched: " + LIMITS_EXTRA[str(iid)][1]
+    else:
+        lim_est = max(8, min(10000, round(0.5 * vthin / 6))) if not meta.get("limit") else None
+        if lim_est is not None: lim_how = "estimated from volume (half of the thinner side per 4h, min 8, max 10,000)"
     meta = {**meta, "limit": meta.get("limit") or lim_est}
     res = {
         "id": iid, "name": meta["name"], "members": meta.get("members", True),
         # the Wiki has no buy limit for some items (e.g. Bow of Faerdhinen (inactive)): assume 8 for expensive ones
         "limit": meta.get("limit") or 8,          # real limit, or the volume estimate above (shown as "990?")
-        "limitGuess": lim_est is not None, "highalch": meta.get("highalch"), "value": meta.get("value"),
+        "limitGuess": lim_est is not None, "limitHow": lim_how, "highalch": meta.get("highalch"), "value": meta.get("value"),
         "low": low, "high": high,
         "lowAge": round((now - live["lowTime"]) / 60) if live.get("lowTime") else None,
         "highAge": round((now - live["highTime"]) / 60) if live.get("highTime") else None,
