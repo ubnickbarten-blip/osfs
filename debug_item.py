@@ -2,7 +2,7 @@
 so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
 import json, sys, urllib.request
 import app
-if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active", "nolimit", "limits"):
+if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active", "nolimit", "limits", "guessflips"):
     sys.argv = [sys.argv[0]] + sys.argv[1].split()
 
 import os as _os
@@ -60,6 +60,32 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
             hrs = [_st.median([x for x in lo[k:k + 12] if x] or [0]) for k in range(0, len(lo), 12)]
             print(f"  {r['name'][:26]:26} bid {bid:>12,} ({(bid / l1 - 1) * 100 if l1 else 0:+.1f}% vs low now {l1:,.0f}) | low 30h {l0:,.0f}->{l1:,.0f} ({(l1 / l0 - 1) * 100 if l0 else 0:+.1f}%) high {h0:,.0f}->{h1:,.0f} | 5m lows <= bid: 6h {hit6}/{len(l6)}, 30h {hit30}/{len(l30)} | tr24 {r.get('tr24')} tr3d {r.get('tr3d')} d1 {r.get('d1')} falling {r.get('falling')} lvl {r.get('level')} | {info}")
             print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
+    sys.exit(0)
+
+if sys.argv[1:] and sys.argv[1].strip().lower() == "guessflips":
+    # items whose buy limit was matched/estimated: what the deployed scan expects from them per day
+    req = urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers={"User-Agent": "osfs-debug"})
+    S = json.load(urllib.request.urlopen(req, timeout=90)); R = S.get("results") or []
+    tax = lambda p: 0 if p < 50 else min(int(p * 0.02), 5_000_000)
+    out = []
+    for r in R:
+        if not r.get("limitGuess"): continue
+        vth = min(r.get("volHigh24") or 0, r.get("volLow24") or 0); lim = r.get("limit") or 8; best = []
+        nb, dp, ln, rp = r.get("nightbid") or {}, r.get("dipbid") or {}, r.get("lines") or {}, r.get("replay") or {}
+        if nb.get("edge") and nb.get("day"): best.append(("overnight bid", nb["day"] * 0.56, f"bid {nb.get('bid'):,} -> {nb.get('list'):,} fill {nb.get('fill', 0):.0%} sold {nb.get('sold', 0):.0%}"))
+        if dp.get("edge") and dp.get("day"): best.append(("standing bid", dp["day"] * 0.6, f"bid {dp.get('bid'):,} -> {dp.get('list'):,} fill {dp.get('fill', 0):.0%} sold {dp.get('sold', 0):.0%}"))
+        if ln.get("now") and ln.get("bid") and (ln.get("mean") or 0) > 0 and (ln.get("fill") or 0) >= 0.4:
+            q = max(1, min(lim, 0.5 * vth / 4)); best.append(("line", ln["mean"] / 100 * ln["bid"] * q * 0.53 / 2, f"bid {ln['bid']:,} -> {ln.get('list'):,} mean {ln['mean']:.2f}% fill {ln['fill']:.0%}"))
+        b = rp.get("bal")
+        if b and b.get("mean", 0) > 0: best.append(("flip (replay)", None, f"mean {b.get('mean'):.2f}%/try stuck {b.get('pstuck', 0):.0%} q {b.get('q')}"))
+        lo, hi = r.get("low"), r.get("high"); mg = (hi - tax(hi) - lo) if lo and hi else None
+        top = max([x for x in best if x[1]], key=lambda x: x[1], default=None)
+        out.append((top[1] if top else -1, r["name"], lim, r.get("limitHow"), vth, lo, mg, best))
+    out.sort(key=lambda x: -x[0])
+    print("GUESS items", len(out), "with a tested setup", sum(1 for x in out if x[0] > 0))
+    for x in out[:40]:
+        print(f"G {x[1]} | limit {x[2]} ({(x[3] or '')[:40]}) | vol {x[4]} | low {x[5]} margin {x[6]} | best/day {x[0]:,.0f}")
+        for k, v, t in x[7]: print(f"G     {k}: {'' if v is None else f'{v:,.0f}/day '}{t}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "limits":
