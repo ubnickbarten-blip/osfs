@@ -1325,7 +1325,7 @@ const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = t
 // selling into spikes/highballs only came off about half the time (the stock then waits at the mid price).
 const EV_CAL = {dump: 0.52, lowball: 0.33, spike: 0.08, highball: 0.17};
 const EVK = {dump:'dump', spike:'spike', lowball:'lowballEv', highball:'highballEv'};   // scan keys ('lowball' = overnight lowball offers)
-const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid' || k==='nightbid' || k==='lines' || k==='lboff';
+const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid' || k==='nightbid' || k==='lines' || k==='lboff' || k==='cycle';
 // standing dip bids: the replay's gp/day x 0.6 = what the out-of-sample test really made (Dec 4-19, base = 6h median:
 // predicted 847k/day per item, real 516k; fill 73% predicted vs 73% real; sold within 24h 89%; 92% of items positive)
 const DIP_CAL = 0.6;
@@ -1334,10 +1334,12 @@ const NIGHT_CAL = 0.56;
 // lines: out-of-sample (Dec 4-19, levels = prices really seen): real result per try 0.53x the replay (1.69% vs 3.16%),
 // fill 0.84x (79% -> 66%); 148 items, 78% positive; 10m+ items +0.67%, 80% positive
 const LINES_CAL = 0.53, LINES_FILL = 0.84;
+const CYCLE_CAL = 0.19;   // 5-min range: real / simulated profit out of sample (99 cheap liquid items, Dec 28)
 const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 1.5x the normal hourly sells) — people panic-selling. Bid into it while it happens, sell back at base.'],
   lowball:['lb','lowball','Lowball: a slow dip at normal volume — a few sales well below the usual range. Leave a standing low bid and wait; sell back at base.'],
   spike:['a','spike','Spike: fast rise (<= 3h) on a volume burst (>= 1.5x the normal hourly buys). Hold stock bought at base and sell into it.'],
   lboff:['lb','lowball','Overnight lowball offer: a bid under the current low that fills on the night\'s dip (within ~12h) and sells back at the usual peak; walk-forward tested on this item (fill rate = how often it filled).'],
+  cycle:['g','5-min range','5-minute range: a band the price swings through several times a day inside the hour (Blood rune 288 → 298), invisible in hourly averages. Bid at the band\'s low, sell at its high when it fills, bid again: a full buy limit per 4h window. Simulated on the last 24h of 5-minute data with checks every 2.5h and 30% of the volume; only bands that made money in both halves; cheap liquid items only. Out of sample this kept ~19% of the simulated profit, so Exp/day = 19% of it.'],
   lines:['g','lines','Lines: the lines you would draw on the 3-day chart. Buy line = the lowest price the insta-sells reached in 4+ separate stretches (a recurring dip), sell line = the highest price the insta-buys reached 4+ times (a recurring spike). Only when the 3 days went sideways. Buy offer stands 24h, sell 48h (keep listed up to 3 more days). Replay-tested on this item\'s last ~10 days.'],
   nightbid:['g','overnight','Overnight cycle: put the buy offer up at 23:00 under the last 6 hours\' price; it fills during the night (within 9h) and sells during the next day (within 15h, the evening peak). Replay-tested on this item\'s last ~10 nights; Days = share of nights it filled.'],
   dipbid:['g','standing bid','Standing dip bid: a buy offer that sits under the last 6 hours\' price for a day and sells back near it. Replay-tested on this item\'s last ~10 days (every hour as a start); fills on the shown share of days.'],
@@ -1789,6 +1791,16 @@ function renderSpikes(){
       if(lbo) rows.push({...r, kind:'lboff', ...withNow(r), trendv: trendVal(r), events:null, days:(lbo.fillPct||0)/100, ratio:lbo.buy/(r.base || lbo.buy), evol:null, enorm:null, ehours:12, lastH:null,
         bid: lbo.buy, lst: lbo.sell, net: lbo.net, eroi: lbo.roi, qty: lbo.qty, est: lbo.qty*lbo.net, xev: Math.round(lbo.xpn), xday: Math.round(lbo.xpn), score: lbo.xpn, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
     }
+    const cy = r.cycle;
+    if(!crash && cy && cy.day > 0 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
+      const lo0 = nowPx(r).lo, hi0 = nowPx(r).hi, bid = ruleBuy(capLow(r, cy.bid, cy.list)), lst = ruleSell(cy.list);
+      const net = lst - tax(lst, r.id) - bid, L = r.limit || 8, q = Math.min(L, Math.floor(bud() / bid));
+      if(q >= 1 && net > 0 && !(lo0 && lo0 > cy.list) && !(hi0 && hi0 < cy.bid)){   // price left the band -> not now
+        const xd = Math.round(cy.day * CYCLE_CAL * q / L);
+        rows.push({...r, kind:'cycle', ...withNow(r), trendv: trendVal(r), events:null, days: cy.cycles_day, ratio: bid / (r.base || bid), evol:null, enorm:null, ehours: 2.5, lastH:null,
+                   bid, lst, net, eroi: net / bid * 100, qty: q, est: q * net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
+      }
+    }
     const ln = r.lines;
     if(!crash && ln && ln.now && ln.bid && ln.mean > 0 && ln.fill >= 0.4 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
       const lo0 = nowPx(r).lo, kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(ln.bid * kk), ln.list)), lst = ruleSell(Math.max(ln.list, lo0 || 0));
@@ -1855,7 +1867,7 @@ function spikeTable(el, rows){
     {k:'lst',h:'List',f:r=>`<b>${fmt(r.lst)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="g">${fmt(r.net)}</span>`},
     {k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
-    {k:'days',h:'Days (15)',t:'distinct days with an event in the window; standing bid: share of days the bid filled in the replay',f:r=>r.kind==='dipbid'||r.kind==='nightbid'||r.kind==='lines'||r.kind==='lboff'?`${Math.round(r.days*100)}% <span class="m">${r.kind==='nightbid'?'of nights':r.kind==='lines'?'fill':'of days'}</span>`:`${r.days} <span class="m">(${r.events}×)</span>`},
+    {k:'days',h:'Days (15)',t:'distinct days with an event in the window; standing bid: share of days the bid filled in the replay',f:r=>r.kind==='cycle'?`${r.days} <span class="m">cycles/day</span>`:r.kind==='dipbid'||r.kind==='nightbid'||r.kind==='lines'||r.kind==='lboff'?`${Math.round(r.days*100)}% <span class="m">${r.kind==='nightbid'?'of nights':r.kind==='lines'?'fill':'of days'}</span>`:`${r.days} <span class="m">(${r.events}×)</span>`},
     {opt:1,k:'ratio',h:'Typical move',f:r=>pctf((r.ratio-1)*100)},
     {opt:1,k:'evol',h:'Vol/event hr',t:'typical volume on that side in the event hour (vs the normal hour)',f:r=>`${short(r.evol)}${r.enorm?` <span class="m">(${(r.evol/r.enorm).toFixed(1)}×)</span>`:''}`},
     {opt:1,k:'ehours',h:'Lasts',t:'how long a move typically lasts',f:r=>r.ehours==null?'–':r.ehours+'h'},

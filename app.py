@@ -5,6 +5,7 @@ Data: OSRS Wiki real-time prices API (prices.runescape.wiki) + Weird Gloop GE hi
 Run:  uvicorn app:app --host 0.0.0.0 --port 8080
 """
 import asyncio
+import cycle
 import json
 import math
 import os
@@ -1617,6 +1618,8 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         # highest hit >= 4 times; sideways 3 days only. Out-of-sample Dec 4-19 (qualify on days 1-6, judge days 7-10):
         # 148 items, real +1.69% per try (predicted 3.16%), 78% positive, fill 79% -> 66%; 10m+ items +0.67%, 80% positive.
         "lines": _safe(lines_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), W=72, k=4),
+        # intraday range on the 5-minute data (Blood rune 288 -> 298 several times a day, invisible in hourly averages)
+        "cycle": _safe(cycle.cycle_now, m5, meta.get("limit") or 8, iid) if m5 else None,
         "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,
