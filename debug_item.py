@@ -2,7 +2,7 @@
 so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
 import json, sys, urllib.request
 import app
-if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active"):
+if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active", "nolimit"):
     sys.argv = [sys.argv[0]] + sys.argv[1].split()
 
 import os as _os
@@ -60,6 +60,21 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
             hrs = [_st.median([x for x in lo[k:k + 12] if x] or [0]) for k in range(0, len(lo), 12)]
             print(f"  {r['name'][:26]:26} bid {bid:>12,} ({(bid / l1 - 1) * 100 if l1 else 0:+.1f}% vs low now {l1:,.0f}) | low 30h {l0:,.0f}->{l1:,.0f} ({(l1 / l0 - 1) * 100 if l0 else 0:+.1f}%) high {h0:,.0f}->{h1:,.0f} | 5m lows <= bid: 6h {hit6}/{len(l6)}, 30h {hit30}/{len(l30)} | tr24 {r.get('tr24')} tr3d {r.get('tr3d')} d1 {r.get('d1')} falling {r.get('falling')} lvl {r.get('level')} | {info}")
             print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
+    sys.exit(0)
+
+if sys.argv[1:] and sys.argv[1].strip().lower() == "nolimit":
+    # tradeable items the Wiki mapping has no buy limit for, with 24h volume and price
+    D = get("24h")["data"]
+    rows = []
+    for m in get("mapping"):
+        if m.get("limit"): continue
+        d = D.get(str(m["id"])) or {}
+        v = (d.get("highPriceVolume") or 0) + (d.get("lowPriceVolume") or 0)
+        rows.append((v, m["id"], m["name"], d.get("avgHighPrice") or d.get("avgLowPrice") or 0, m.get("members")))
+    rows.sort(key=lambda x: -x[0])
+    print(f"NOLIMIT total {len(rows)}, traded in 24h {sum(1 for r in rows if r[0])}")
+    for v, iid, n, p, mem in rows:
+        if v: print(f"NL {iid}|{n}|{v}|{p}|{'m' if mem else 'f2p'}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "active":
