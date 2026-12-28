@@ -60,6 +60,53 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
             print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
     sys.exit(0)
 
+if sys.argv[1:] and sys.argv[1].strip().lower() == "spread":
+    # osrs.cloud-style live margin list (buy = latest insta-sell, sell = latest insta-buy, ranked by margin x 24h vol)
+    # and a 5-minute replay of exactly that flip over the last ~30h: list the buy at the 5m low (+1), fill if a later
+    # 5m low (within 2h) trades at/below it, then list the sell at that moment's 5m high (-1), fill if a later 5m high
+    # (within 12h) reaches it, else dump at the low 12h later. Same with the site's Active sell (capped at the 1h avg high).
+    mp = {m["id"]: m for m in get("mapping")}
+    L, H1, D = get("latest")["data"], get("1h")["data"], get("24h")["data"]
+    rows = []
+    for k, l in L.items():
+        iid = int(k); m = mp.get(iid); d = D.get(k) or {}
+        if not m or not l.get("low") or not l.get("high") or iid == 13190: continue
+        net = l["high"] - app.ge_tax(l["high"], iid) - l["low"]
+        vol = (d.get("highPriceVolume") or 0) + (d.get("lowPriceVolume") or 0)
+        if net <= 0 or l["low"] < 1e6: continue
+        rows.append((net * vol, iid, m["name"], l, net, vol, m.get("limit")))
+    rows.sort(key=lambda x: -x[0])
+    for score, iid, name, l, net, vol, lim in rows[:int(sys.argv[2]) if len(sys.argv) > 2 else 20]:
+        s5 = get(f"timeseries?id={iid}&timestep=5m")["data"]
+        lo = [x.get("avgLowPrice") for x in s5]; hi = [x.get("avgHighPrice") for x in s5]
+        h1 = (H1.get(str(iid)) or {}).get("avgHighPrice")
+        def run(capped):
+            res = []
+            for t in range(len(s5) - 24 - 144):
+                if not lo[t] or not hi[t]: continue
+                buy = lo[t] + 1
+                f = next((u for u in range(t + 1, t + 25) if lo[u] and lo[u] <= buy), None)
+                if f is None: res.append(None); continue
+                sell = hi[t] - 1
+                if capped:
+                    w = [v for v in hi[max(0, t - 11):t + 1] if v]; sell = min(sell, sum(w) / len(w)) if w else sell
+                g = next((u for u in range(f + 1, f + 145) if hi[u] and hi[u] >= sell), None)
+                if g is None:
+                    end = next((lo[u] for u in range(min(f + 144, len(s5) - 1), f, -1) if lo[u]), buy); px = end
+                else: px = sell
+                res.append((px - app.ge_tax(px, iid) - buy, g is not None, (sell - app.ge_tax(sell, iid) - buy)))
+            n = len(res); fl = [r for r in res if r]
+            if not n: return "n0"
+            sold = sum(1 for r in fl if r[1])
+            return (f"tries {n} buy-fill {len(fl) / n * 100:.0f}% sold {sold / max(1, len(fl)) * 100:.0f}% "
+                    f"shown {sum(r[2] for r in fl) / max(1, len(fl)) / 1e3:,.0f}k real/fill {sum(r[0] for r in fl) / max(1, len(fl)) / 1e3:,.0f}k "
+                    f"real/try {sum(r[0] for r in fl) / n / 1e3:,.0f}k")
+        age = lambda ts: round((__import__("time").time() - ts) / 60) if ts else None
+        print(f"=== {name[:26]:26} buy {l['low']:>13,} ({age(l.get('lowTime'))}m) sell {l['high']:>13,} ({age(l.get('highTime'))}m) margin {net:>11,} vol {vol:>5} lim {lim} | h1avg {h1}")
+        print("   raw   :", run(False))
+        print("   capped:", run(True))
+    sys.exit(0)
+
 if sys.argv[1:] and sys.argv[1].strip().lower() == "plan":
     # items whose replay clears the bar in the published scan (what Best plan can pick from)
     with urllib.request.urlopen(urllib.request.Request(SITE + "/data/scan.json", headers=UA), timeout=60) as f:
