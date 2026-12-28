@@ -13,6 +13,7 @@ dose = re.compile(r"\s*\(\d\)$")
 def base(n):
     n = n.lower().strip()
     cands = [n]
+    cands.append("raw " + n)   # cooked fish -> its raw version (Bluefin -> Raw bluefin 15,000)
     for pre in ("seeking ", "extended ", "super ", "raw ", "grimy ", "ensouled ", "divine super ", "divine ", "blighted ", "uncut "):
         if n.startswith(pre): cands.append(n[len(pre):])
     for suf in (" (unf)", " (tablet)", " (item)", " (full)", " (empty)", " seed", " sapling"):
@@ -46,10 +47,16 @@ for m in M:
         if len(L) >= 3:
             lim, k = collections.Counter(L).most_common(1)[0]
             if k / len(L) >= 0.6: hit = (lim, f"most '{w[-1]}' items at a similar price ({k}/{len(L)})")
+    if not hit and p < 1e6:   # same category word at any price, if 70%+ agree (logs, ore, bones...)
+        w = dose.sub("", n.lower()).split(); L = [lim for lim, q in (by_last.get(w[-1]) or [])] if w else []
+        if len(L) >= 4:
+            lim, k = collections.Counter(L).most_common(1)[0]
+            if k / len(L) >= 0.7: hit = (lim, f"most '{w[-1]}' items ({k}/{len(L)})")
     if not hit and p >= 5e6:   # expensive gear: almost always 8
         hit = (8, "expensive item (5m+): 8 like most gear")
     if hit: res[m["id"]] = [hit[0], hit[1], n, vol]
     else: left.append((vol, m["id"], n))
 print("MATCHED", len(res), "LEFT", len(left))
+print("JSON " + json.dumps({str(k): [v[0], v[1]] for k, v in res.items()}, separators=(",", ":")))
 for iid, (lim, how, n, vol) in sorted(res.items(), key=lambda x: -x[1][3]): print(f"M {iid}|{n}|{lim}|{how}|{vol}")
 for vol, iid, n in sorted(left, reverse=True): print(f"L {iid}|{n}|{vol}")
