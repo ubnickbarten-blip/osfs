@@ -22,10 +22,12 @@ def base(n):
     for c in cands:
         out += [c, dose.sub("", c)] + [dose.sub("", c) + f"({k})" for k in (4, 3, 2, 1)]
     return [c for c in dict.fromkeys(out) if c != n]
-by_last = collections.defaultdict(list)
+px = lambda iid: (lambda d: d.get("avgHighPrice") or d.get("avgLowPrice") or 0)(D.get(str(iid)) or {})
+PX = {m["name"].lower(): px(m["id"]) for m in M}
+by_last = collections.defaultdict(list)   # last word -> [(limit, price)]
 for nm, lim in known.items():
     w = dose.sub("", nm).split()
-    if w: by_last[w[-1]].append(lim)
+    if w: by_last[w[-1]].append((lim, PX.get(nm, 0)))
 res, left = {}, []
 for m in M:
     if m.get("limit"): continue
@@ -35,11 +37,17 @@ for m in M:
     n = m["name"]; hit = None
     for c in base(n):
         if c in known: hit = (known[c], f"like {c}"); break
-    if not hit:
-        w = dose.sub("", n.lower()).split(); L = by_last.get(w[-1]) if w else None
-        if L and len(L) >= 3:
+    p = px(m["id"])
+    if not hit and "teleport" in n.lower() and p < 1e6:   # tablets and teleport scrolls
+        hit = (10000, "teleport tablet/scroll")
+    if not hit:   # same category word AND a similar price (x0.1..x10), most of them agree
+        w = dose.sub("", n.lower()).split()
+        L = [lim for lim, q in (by_last.get(w[-1]) or []) if p and q and p / 10 <= q <= p * 10] if w else []
+        if len(L) >= 3:
             lim, k = collections.Counter(L).most_common(1)[0]
-            if k / len(L) >= 0.6: hit = (lim, f"most '{w[-1]}' items ({k}/{len(L)})")
+            if k / len(L) >= 0.6: hit = (lim, f"most '{w[-1]}' items at a similar price ({k}/{len(L)})")
+    if not hit and p >= 5e6:   # expensive gear: almost always 8
+        hit = (8, "expensive item (5m+): 8 like most gear")
     if hit: res[m["id"]] = [hit[0], hit[1], n, vol]
     else: left.append((vol, m["id"], n))
 print("MATCHED", len(res), "LEFT", len(left))
