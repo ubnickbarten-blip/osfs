@@ -2,7 +2,7 @@
 so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
 import json, sys, urllib.request
 import app
-if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes"):
+if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active"):
     sys.argv = [sys.argv[0]] + sys.argv[1].split()
 
 import os as _os
@@ -60,6 +60,43 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
             hrs = [_st.median([x for x in lo[k:k + 12] if x] or [0]) for k in range(0, len(lo), 12)]
             print(f"  {r['name'][:26]:26} bid {bid:>12,} ({(bid / l1 - 1) * 100 if l1 else 0:+.1f}% vs low now {l1:,.0f}) | low 30h {l0:,.0f}->{l1:,.0f} ({(l1 / l0 - 1) * 100 if l0 else 0:+.1f}%) high {h0:,.0f}->{h1:,.0f} | 5m lows <= bid: 6h {hit6}/{len(l6)}, 30h {hit30}/{len(l30)} | tr24 {r.get('tr24')} tr3d {r.get('tr3d')} d1 {r.get('d1')} falling {r.get('falling')} lvl {r.get('level')} | {info}")
             print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
+    sys.exit(0)
+
+if sys.argv[1:] and sys.argv[1].strip().lower() == "active":
+    # the site's Active flips tab with its default filters, plus why the big osrs.cloud items drop out
+    import time as _t
+    mp = {m["id"]: m for m in get("mapping")}
+    L, H1, D = get("latest")["data"], get("1h")["data"], get("24h")["data"]
+    now = _t.time(); rb = lambda p: p + 5505 if p % 100000 == 0 else p + 505 if p % 1000 == 0 else p
+    rs = lambda p: p - 5505 if p % 100000 == 0 else p - 505 if p % 1000 == 0 else p
+    rows, why = [], {}
+    for k, l in L.items():
+        iid = int(k); m = mp.get(iid); a1 = H1.get(k) or {}; d = D.get(k) or {}
+        if not m or not l.get("low") or not l.get("high") or iid == 13190 or (not a1 and not d): continue
+        def no(r): why[m["name"]] = r
+        if l["low"] < 1000: continue
+        la, ha = (now - (l.get("lowTime") or 0)) / 60, (now - (l.get("highTime") or 0)) / 60
+        age = 60 if l["low"] >= 1e8 else 30 if l["low"] >= 1e7 else 10
+        v1 = min(a1.get("lowPriceVolume") or 0, a1.get("highPriceVolume") or 0)
+        hiReal = min(l["high"], a1["avgHighPrice"]) if a1.get("avgHighPrice") and (a1.get("highPriceVolume") or 0) >= 1 else l["high"]
+        buy, sell = rb(l["low"] + 1), rs(hiReal - 1); net = sell - app.ge_tax(sell, iid) - buy; roi = net / buy * 100
+        rawnet = l["high"] - app.ge_tax(l["high"], iid) - l["low"]
+        tag = f"raw margin {rawnet:,} | capped sell {sell:,} (1h avg high {a1.get('avgHighPrice')}) margin {net:,} roi {roi:.2f}% | ages {la:.0f}/{ha:.0f}m (max {age}) | v1 {v1}"
+        if la > age or ha > age: no("too old: " + tag); continue
+        if v1 < 1 or v1 * l["low"] < 1e6: no("volume: " + tag); continue
+        if net < 1: no("margin<=0 after cap: " + tag); continue
+        if roi < 0.5 or roi > 15: no("roi filter: " + tag); continue
+        qty = max(1, round(min(m.get("limit") or 8, 0.5 * 4 * v1))) if min(m.get("limit") or 8, 2 * v1) >= 0.5 else 0
+        rows.append((qty * net, m["name"], buy, sell, net, roi, qty, v1, rawnet, l["high"], a1.get("avgHighPrice")))
+    rows.sort(key=lambda x: -x[0])
+    print("=== ACTIVE top 20 (default filters, sorted by potential/4h)")
+    for r in rows[:20]:
+        print(f"  {r[1][:28]:28} buy {r[2]:>13,} sell {r[3]:>13,} margin {r[4]:>10,} roi {r[5]:5.2f}% qty {r[6]:>5} pot {r[0]/1e3:>9,.0f}k v1 {r[7]:>6} | raw margin {r[8]:,} live high {r[9]:,} 1h avg high {r[10]}")
+    print("=== by margin")
+    for r in sorted(rows, key=lambda x: -x[4])[:10]:
+        print(f"  {r[1][:28]:28} margin {r[4]:>10,} roi {r[5]:5.2f}% qty {r[6]} pot {r[0]/1e3:,.0f}k")
+    for n in ("Horn of Bran", "Obligator (uncharged)", "Scythe of Vitur (uncharged)", "Tormented synapse", "Twisted bow", "Arcane sigil", "Necklace of rupture", "Elysian spirit shield", "Ultor ring", "Dragon hunter lance", "Voidwaker", "Soulreaper axe"):
+        print(f"  WHY {n}: {why.get(n, 'shown')}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "spread":
