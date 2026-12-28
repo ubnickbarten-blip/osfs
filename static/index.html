@@ -20,7 +20,17 @@
   nav a.on{color:var(--txt);border-color:var(--acc)}
   main{padding:12px 16px}
   section{display:none}section.on{display:block}
-  #spikes[data-vol="hi"] .spklo, #spikes[data-vol="lo"] .spkhi{display:none}
+  #spikes[data-vol="hi"] .spklo, #spikes[data-vol="lo"] .spkhi, #spikes[data-vol="all"] .spklo{display:none}
+  #finder{display:none;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 16px;background:var(--panel);border-top:1px solid var(--line)}
+  #finder.on{display:flex}
+  #finder .chip{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:16px;padding:5px 12px;font-size:12px;text-decoration:none;white-space:nowrap;cursor:pointer}
+  #finder .chip.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+  #finder .chip.fav{border-style:dashed}
+  #finder .chip .x{margin-left:6px;opacity:.6}
+  #finder .fhint{flex-basis:100%;color:var(--mut);font-size:11px}
+  #finder .fsave input{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:12px;padding:4px 8px;font-size:12px;width:150px}
+  .star{background:none;border:0;color:var(--mut);cursor:pointer;font-size:14px;padding:0 4px 0 0;line-height:1}
+  .star.on{color:var(--acc)}
   .bar{display:flex;flex-wrap:wrap;gap:16px 10px;align-items:end;background:var(--panel);padding:10px 10px 14px;border-radius:6px;margin-bottom:10px}
   .bar label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px;position:relative}
   /* the "= 1,000,000" preview floats under the field in filter bars, so it never shifts a field out of line */
@@ -240,18 +250,20 @@
 </header>
 <div id="mktwarn" class="mwarn" style="display:none;margin:6px 16px"></div>
 <nav>
-  <a href="#plan" data-tab="plan">★ Best plan</a>
-  <a href="#flips" data-tab="flips">Flips (overnight / day)</a>
-  <a href="#lblo" data-tab="lblo" title="low bids that fill on a dip and sell back up: items with < 1,000 trades/24h">Lowball · low volume</a>
-  <a href="#lbhi" data-tab="lbhi" title="low bids that fill on a dip and sell back up: items with >= 1,000 trades/24h">Lowball · high volume</a>
-  <a href="#active" data-tab="active">Active flips (live)</a>
+  <a href="#fnext" data-tab="finder" id="navfinder">Flip finder</a>
+  <a href="#plan" data-tab="plan" style="display:none">★ Best plan</a>
+  <a href="#flips" data-tab="flips" style="display:none">Flips (overnight / day)</a>
+  <a href="#lblo" data-tab="lblo" style="display:none" title="low bids that fill on a dip and sell back up: items with < 1,000 trades/24h">Lowball · low volume</a>
+  <a href="#lbhi" data-tab="lbhi" style="display:none" title="low bids that fill on a dip and sell back up: items with >= 1,000 trades/24h">Lowball · high volume</a>
+  <a href="#active" data-tab="active" style="display:none">Active flips (live)</a>
   <a href="#lowball" data-tab="lowball" style="display:none">Lowball (overnight)</a>
   <a href="#spikes" data-tab="spikes" style="display:none">Dips &amp; spikes</a>
   <a href="#recurring" data-tab="recurring" style="display:none" title="merged into Dips &amp; spikes (Lines); still reachable via #recurring">Recurring</a>
-  <a href="#create" data-tab="create">Creation</a>
+  <a href="#create" data-tab="create" style="display:none">Creation</a>
   <a href="#lookup" data-tab="lookup">Item lookup</a>
   <a href="#settings" data-tab="settings">Settings</a>
 </nav>
+<div id="finder"></div>
 <main>
   <!-- BEST PLAN: the best of Flips + Lowball combined, filled into your free GE slots -->
   <section id="plan">
@@ -263,6 +275,7 @@
       <label>Min profit / slot<input id="plmin" data-gp inputmode="decimal" value="250k" style="width:90px" title="expected gp an offer must make to be worth a slot; smaller ones go to Next best (not used in Safe)"></label>
       <label>Min fill ≤12h %<input type="number" id="plfill" value="60" min="0" max="100" step="5" style="width:70px" title="buys less likely than this to fill within 12h from the current price go to 'Next best' instead"></label>
       <label>Trend<select id="pltrend" title="green = rising, yellow = flat, red = falling"><option value="all">All</option><option value="notfalling">Not falling</option><option value="rising">Rising</option><option value="flat">Flat</option><option value="falling">Falling</option></select></label>
+      <label>Min buy price<input id="plminp" data-gp inputmode="decimal" value="" placeholder="any" style="width:90px" title="only items whose buy is at least this (Big tickets: 50m)"></label>
       <label>Members<select id="plmem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Items I hold<select id="plheld"><option value="hide">Hide</option><option value="show">Show</option></select></label>
       <label>Risk tags<select id="plrisk"><option value="all">Allow</option><option value="hide">Hide items with a risk tag</option></select></label>
@@ -319,6 +332,7 @@
       <label>Min price<input type="number" id="aminp" value="1000"></label>
       <label>Max price<input type="number" id="amaxp" value="0" title="0 = no max"></label>
       <label>Min margin (gp)<input type="number" id="amarg" value="1"></label>
+      <label>Spread held 1h<select id="ahold" title="Only: hide margins that did not hold over the last hour (average insta-buy − tax below the average insta-sell)"><option value="any">Any</option><option value="only">Only spreads that held</option></select></label>
       <label>Min ROI % (0 = off)<input type="number" id="aroi" value="0" step="0.1" title="off by default: a % minimum hid every expensive item (Twisted bow 1.6m margin = 0.12%); use Min margin (gp) instead"></label>
       <label>Max ROI %<input type="number" id="aroimax" value="15" step="1" title="hide manipulated / stale spreads"></label>
       <label>Min gp traded/1h<input id="avolgp" data-gp inputmode="decimal" value="1m" style="width:100px" title="(lower of insta-buy / insta-sell trades in the last hour) × price. Works for cheap bulk items and for Scythes alike"></label>
@@ -337,7 +351,7 @@
   <section id="spikes">
     <div class="bar">
       <label>Search<input id="sq" placeholder="item name"></label>
-      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it); standing bid = a buy offer under the base that fills on most days"><option value="combo">All lowball setups (lines, standing, overnight, offers)</option><option value="lboff">Overnight lowball offers</option><option value="lines">Lines (3-day dip line → spike line)</option><option value="dipnight">Standing + overnight bids</option><option value="dip">Standing dip bids</option><option value="night">Overnight cycle</option><option value="dumpdip">Standing dip bids + dumps</option><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
+      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it); standing bid = a buy offer under the base that fills on most days"><option value="combo">All lowball setups (lines, standing, overnight, offers)</option><option value="lboff">Overnight lowball offers</option><option value="nightall">Overnight: bids + lowball offers</option><option value="standing">Standing bids + lines</option><option value="lines">Lines (3-day dip line → spike line)</option><option value="dipnight">Standing + overnight bids</option><option value="dip">Standing dip bids</option><option value="night">Overnight cycle</option><option value="dumpdip">Standing dip bids + dumps</option><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
@@ -513,7 +527,7 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
+const TABS = ['fnext','fonline','fnight','fstand','fbig','fwide','fsets','foffers','fav','plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
 const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'xday',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}, create:{k:'ptot',d:-1}};
@@ -605,7 +619,7 @@ function setTitle(){
 // #flips | #active | #spikes | #recurring | #settings | #lookup/<id>/<step>/<range>
 function parseRoute(){
   const [tab, id, step, range] = location.hash.replace(/^#/,'').split('/');
-  return {tab: TABS.includes(tab) ? tab : 'plan', id: +id || null, step: step || null, range: range || null};
+  return {tab: TABS.includes(tab) ? tab : 'fnext', id: +id || null, step: step || null, range: range || null};
 }
 function go(hash){ if(location.hash !== hash) location.hash = hash; else route(); }
 const itemHref = id => `#lookup/${id}/${$('#lstep').value}/${$('#lrange').value}`;
@@ -623,17 +637,79 @@ function restoreScroll(){
 window.addEventListener('hashchange', route);
 window.addEventListener('hashchange', () => setTimeout(fitAll, 0));
 
-function activateTab(t){
-  document.querySelectorAll('nav a').forEach(a=>{ a.classList.toggle('on', a.dataset.tab===t);
+// ---------- Flip finder: one tab, favorites on top. Each favorite = one of the views below with its filters set for a
+// flipping style (Dec 28: replaces the separate Best plan / Flips / Lowball / Active tabs; those stay reachable by link)
+const nightNow = () => { const h = new Date().getHours(); return h >= 21 || h < 6; };   // after ~21:00 offers sit until morning
+const setF = (id, v) => { const e = $(id); if(e) e.value = v; };
+const FINDER = {
+  fnext:  {label:'★ Next check', sec:'plan', tip:'the best offers to put up before you next look at the GE: daytime = the next 2–3h, after 21:00 = overnight (8h)',
+           apply(){ setF('#plsess', nightNow() ? 'night' : 'day'); setF('#plminp', ''); }},
+  fonline:{label:'Online now', sec:'active', tip:'live margins to flip while you are online; only spreads that held over the last hour',
+           apply(){ setF('#aroi', 0); setF('#ahold', 'only'); setF('#aminp', 1000); setF('#atier', 'all'); sortState.active = {k:'pot', d:-1}; }},
+  fnight: {label:'Overnight lowball', sec:'spikes', vol:'all', tip:'bids under the low that fill on a night-time dip, sell back up the next day (overnight bids + lowball offers, all volumes)',
+           apply(){ setF('#stype', 'nightall'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
+  fstand: {label:'Standing dip bids', sec:'spikes', vol:'all', tip:'bids that sit all day and catch dips that keep coming back (standing bids + lines; ~90% of items profitable in the test)',
+           apply(){ setF('#stype', 'standing'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
+  fbig:   {label:'Big tickets', sec:'plan', tip:'items of 50m+ only: one or two slots that make real money',
+           apply(){ setF('#plsess', nightNow() ? 'night' : 'day'); setF('#plminp', '50m'); }},
+  fwide:  {label:'Wide spread / bulk', sec:'active', tip:'wide spreads that held over the last hour, any price incl. cheap bulk items (teleport tablets etc.)',
+           apply(){ setF('#aroi', 3); setF('#ahold', 'only'); setF('#aminp', 1); setF('#atier', 'all'); sortState.active = {k:'pot', d:-1}; }},
+  fsets:  {label:'Sets & crafts', sec:'create', tip:'combine / split item sets and crafts, priced live'},
+  foffers:{label:'My offers', sec:'positions', tip:'what you hold or have listed, with swing / break-even / highball sells'},
+};
+const FAVKEY = 'osfsFavs';
+const favs = () => { try{ return JSON.parse(localStorage.getItem(FAVKEY) || '[]'); }catch(e){ return []; } };
+let FIN_LAST = null;
+function finderBar(t, favIdx){
+  const el = $('#finder'); if(!el) return;
+  const inF = !!FINDER[t] || t === 'fav'; el.classList.toggle('on', inF); if(!inF) return;
+  const F = favs();
+  const base = t === 'fav' ? (F[favIdx] || {}).base : t, sess = nightNow() ? 'overnight (8h until morning)' : 'the next 2–3h';
+  el.innerHTML = Object.entries(FINDER).map(([k, f]) => `<a class="chip ${k === t ? 'on' : ''}" href="#${k}" title="${esc(f.tip)}">${f.label}</a>`).join('') +
+    F.map((f, i) => `<a class="chip fav ${t === 'fav' && i === favIdx ? 'on' : ''}" href="#fav/${i + 1}" title="your saved favorite (based on ${esc((FINDER[f.base] || {}).label || f.base)})">☆ ${esc(f.name)}<span class="x" data-delfav="${i}" title="remove this favorite">✕</span></a>`).join('') +
+    (['create', 'positions'].includes((FINDER[base] || {}).sec) ? '' : `<span class="fsave"><a class="chip" href="#" id="favadd" title="save the current filters of this view as your own favorite">+ Save as favorite</a></span>`) +
+    `<div class="fhint">${esc((FINDER[base] || {}).tip || '')}${(FINDER[base] || {}).sec === 'plan' ? ` · now: offers for <b>${sess}</b>` : ''} · ★ on an item pins it to the top of every list</div>`;
+  el.querySelectorAll('[data-delfav]').forEach(x => x.onclick = e => { e.preventDefault(); e.stopPropagation();
+    const L = favs(); L.splice(+x.dataset.delfav, 1); localStorage.setItem(FAVKEY, JSON.stringify(L)); if(t === 'fav') go('#fnext'); else finderBar(t, favIdx); });
+  const add = $('#favadd'); if(add) add.onclick = e => { e.preventDefault();
+    const sp = add.parentElement; sp.innerHTML = '<input id="favname" placeholder="name, e.g. Big overnight" maxlength="30"> <a class="chip" href="#" id="favok">Save</a>';
+    const inp = $('#favname'); inp.focus();
+    const save = ev => { if(ev) ev.preventDefault(); const name = inp.value.trim(); if(!name) return finderBar(t, favIdx);
+      const sec = (FINDER[base] || {}).sec, bar = document.querySelector(`#${sec} .bar`);
+      const vals = bar ? Object.fromEntries([...bar.querySelectorAll('input[id],select[id]')].map(f => [f.id, f.value])) : {};
+      const L = favs(); L.push({name, base, vals, sort: sortState[sec === 'spikes' ? 'spikes' : sec] || null}); localStorage.setItem(FAVKEY, JSON.stringify(L));
+      go('#fav/' + L.length); };
+    $('#favok').onclick = save; inp.onkeydown = ev => { if(ev.key === 'Enter') save(ev); if(ev.key === 'Escape') finderBar(t, favIdx); }; };
+}
+// what a finder tab shows: [section, volume split] and its filters are set once when you switch to it
+function finderSec(t, favIdx){
+  if(FINDER[t]) return FINDER[t];
+  if(t === 'fav'){ const f = favs()[favIdx]; if(f && FINDER[f.base]) return {...FINDER[f.base], fav: f}; return FINDER.fnext; }
+  return null;
+}
+function activateTab(t, favIdx){
+  const fs = finderSec(t, favIdx), key = t + (t === 'fav' ? '/' + favIdx : '');
+  if(fs && FIN_LAST !== key){   // switched to this favorite: set its filters (your own edits stay until you switch away)
+    FIN_LAST = key;
+    if(fs.apply) fs.apply();
+    if(fs.fav){ for(const [id, v] of Object.entries(fs.fav.vals || {})) setF('#' + id, v); if(fs.fav.sort) sortState[fs.sec] = {...fs.fav.sort}; }
+    const bar = document.querySelector(`#${fs.sec} .bar`);
+    if(bar) bar.querySelectorAll('input[id],select[id]').forEach(f => { const cur = JSON.parse(localStorage.getItem(FKEY)||'{}'); cur[f.id] = f.value; localStorage.setItem(FKEY, JSON.stringify(cur)); });
+  }
+  if(!fs) FIN_LAST = null;
+  finderBar(t, favIdx);
+  document.querySelectorAll('nav a').forEach(a=>{ a.classList.toggle('on', a.dataset.tab===t || (a.dataset.tab === 'finder' && !!fs));
     if(a.dataset.tab===t && a.parentElement.scrollWidth > a.parentElement.clientWidth) a.scrollIntoView({block:'nearest', inline:'nearest'}); });
-  const sec = (t === 'lbhi' || t === 'lblo') ? 'spikes' : t;   // the two Lowball tabs are the same view, split by volume
+  const sec = fs ? fs.sec : (t === 'lbhi' || t === 'lblo') ? 'spikes' : t;   // the two Lowball tabs are the same view, split by volume
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on', s.id===sec));
-  const sp = $('#spikes'); if(sp){ sp.dataset.vol = t === 'lbhi' ? 'hi' : t === 'lblo' ? 'lo' : ''; }
+  const sp = $('#spikes'); if(sp){ sp.dataset.vol = fs ? (fs.vol || '') : t === 'lbhi' ? 'hi' : t === 'lblo' ? 'lo' : ''; }
+  if(fs){ const nf = $('#navfinder'); if(nf) nf.href = '#' + key; }   // Flip finder in the nav goes back to the last favorite
   if(sec === 'spikes' && typeof renderSpikes === 'function' && DATA.length) renderSpikes();
+  if(sec === 'plan' && typeof renderPlan === 'function' && DATA.length) renderPlan();
 }
 async function route(){
   const r = parseRoute();
-  activateTab(r.tab);
+  activateTab(r.tab, r.tab === 'fav' ? Math.max(0, (r.id || 1) - 1) : null);
   restoreScroll();
   if(r.tab === 'lookup'){
     if(r.id){
@@ -644,10 +720,11 @@ async function route(){
       showItem(r.id);
     } else if(currentItem){ history.replaceState(null,'',itemHref(currentItem)); return route(); }
   }
-  if(r.tab === 'active') startActive(); else stopActive();
-  if(r.tab === 'positions') startPositions(); else stopPositions();
-  if(r.tab === 'create') startCreate(); else stopCreate();
-  $('#hpos').classList.toggle('on', r.tab === 'positions');   // the header button is the Positions tab
+  const fsec = (finderSec(r.tab, r.tab === 'fav' ? Math.max(0, (r.id || 1) - 1) : null) || {}).sec || r.tab;
+  if(fsec === 'active') startActive(); else stopActive();
+  if(fsec === 'positions') startPositions(); else stopPositions();
+  if(fsec === 'create') startCreate(); else stopCreate();
+  $('#hpos').classList.toggle('on', fsec === 'positions');   // the header button is the Positions tab
   setTitle();
 }
 // nav: plain links, so Shift/Ctrl/middle-click open a new tab natively
@@ -923,6 +1000,7 @@ function table(el, cols, rows, key, rerender){
   rows.sort((a,b)=>{ const x=a[st.k], y=b[st.k];
     if(typeof x==='string'||typeof y==='string') return st.d*String(x??'').localeCompare(String(y??''));
     return st.d*((x??-Infinity)-(y??-Infinity)); });
+  if(STARS.size && key !== 'closed'){ const a = rows.filter(r => STARS.has(r.id)), b = rows.filter(r => !STARS.has(r.id)); rows.splice(0, rows.length, ...a, ...b); }   // ★ pinned items first
   const cell = (c, r) => c.f ? c.f(r) : (r[c.k] ?? '–');
 
   if(!document.body.classList.contains('cardview')){
@@ -1114,7 +1192,15 @@ function btCell(r){
 }
 
 // real links: normal click = same tab (back/forward works), Shift/Ctrl/middle-click = new browser tab
-const nameCell = r => `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}${heldSet().has(r.id)?' <span class="tag dumping" title="you have an open position in this item">holding</span>':''}`;
+// re-render every list (★ changed): each renderer returns early when its data isn't loaded
+function liveTickRender(){ for(const f of [renderPlan, renderFlips, renderLowball, renderSpikes, renderRecurring, renderActive, renderPositions, renderCreate]) try{ f(); }catch(e){} }
+const STARKEY = 'osfsStars';
+let STARS = new Set((() => { try{ return JSON.parse(localStorage.getItem(STARKEY) || '[]'); }catch(e){ return []; } })());
+const starBtn = id => `<button class="star ${STARS.has(id) ? 'on' : ''}" data-star="${id}" title="${STARS.has(id) ? 'unpin' : 'pin this item to the top of every list'}">${STARS.has(id) ? '★' : '☆'}</button>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-star]'); if(!b) return; e.preventDefault(); e.stopPropagation();
+  const id = +b.dataset.star; STARS.has(id) ? STARS.delete(id) : STARS.add(id); try{ localStorage.setItem(STARKEY, JSON.stringify([...STARS])); }catch(err){}
+  if(typeof liveTickRender === 'function') liveTickRender(); }, true);
+const nameCell = r => (r.id != null ? starBtn(r.id) : '') + `<a href="${itemHref(r.id)}">${esc(r.name)}</a>${r.members?'':' <span class="tag">F2P</span>'}${heldSet().has(r.id)?' <span class="tag dumping" title="you have an open position in this item">holding</span>':''}`;
 const heldSet = () => heldIds();
 
 // ---------- flips
@@ -1391,6 +1477,16 @@ function planCands(r, sess){
   const out = [], c = replayCand(r), rc = rangeCand(r);
   // one setup per item: the better expected of the replay grid and the 24h range
   if(c && rc) out.push((rc.typ > c.typ) ? rc : c); else if(c || rc) out.push(c || rc);
+  // replay-tested bids that sit under the low (Dec 28): overnight bid at night (98 items, 89% profitable out of sample),
+  // standing bid by day (92%). Their expected value already includes how often they fill, so no fill minimum for them.
+  const sb = sess === 'night' ? r.nightbid : r.dipbid;
+  if(sb && sb.edge && sb.bid){
+    const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(sb.bid * kk))), lst = ruleSell(Math.round(sb.list * kk)), net = lst - tax(lst, r.id) - bid;
+    const cal = sess === 'night' ? NIGHT_CAL : DIP_CAL, q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / bid)));
+    if(net > 0 && q >= 1){ const k = q / (r.limit || 8);
+      out.push({src: sess === 'night' ? `Overnight bid −${sb.g}% under the base` : `Standing bid −${sb.g}% under the base`, when: sess === 'night' ? 'overnight · bid sits until morning · sell the next day' : 'standing · bid sits all day · sell when it bounces',
+        buy: bid, sell: lst, net, roi: net / bid * 100, q, capital: q * bid, exp: (sb.lcb || 0) * cal * k, typ: sb.day * cal * k, ifAll: q * net, fill: sb.fill * 100, sold: sb.sold * 100, pst: 1 - sb.sold, standing: true}); }
+  }
   if(sess === 'night') for(const o of lowballOpts(r)){   // not replay-tested yet: only ever shown under Next best
     const q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / o.buy, o.qty))); if(q < 1 || !(o.evGp > 0)) continue;
     out.push({src: `Lowball · ${LBDEPTH[o.depth] || o.depth}`, when: 'overnight · buy 8–12h · sell ≤2d', buy: o.buy, sell: o.sell, net: o.net, roi: o.net / o.buy * 100, q, capital: q * o.buy,
@@ -1414,12 +1510,14 @@ function renderPlan(){
   const slots = Math.max(1, Math.min(8, num('#plslots') || (8 - listed)));
   const gp = parseGp($('#plgp').value) || (S.budget > 0 ? slots * S.budget : Infinity), minExp = parseGp($('#plmin').value) || 0;
   const best = [];
+  const minP = parseGp($('#plminp').value) || 0;
   for(const r of DATA){
     if(r.id === 13190) continue;
+    if(minP && (nowPx(r).lo || r.low || 0) < minP * 0.9) continue;
     if(!memOk(r.members, mem) || !trendOk(r, $('#pltrend').value)) continue;
     if(hideHeld && held.has(r.id)) continue;
     if(rk === 'hide' && r.risk && r.risk.length) continue;
-    for(const c of planCands(r, sess)) best.push({...r, ...c, ...withNow(r), trendv: trendVal(r), held: held.has(r.id)});
+    for(const c of planCands(r, sess)) if(!minP || c.buy >= minP) best.push({...r, ...c, ...withNow(r), trendv: trendVal(r), held: held.has(r.id)});
   }
   const safeMode = planMode() === 'safe', key = c => c.untested ? -1e18 : safeMode ? (c.exp ?? -1e18) : (c.typ ?? -1e18);
   best.sort((a, b) => key(b) - key(a));
@@ -1432,7 +1530,7 @@ function renderPlan(){
     c.farAbove = c.vs60 != null && c.vs60 > 25;           // far above its 60-day price: a crash back costs far more than the margin
     if(c.farAbove){ rest.push(c); continue; }
     if(!safeMode && c.typ < minExp){ rest.push(c); continue; }   // not worth a slot
-    if(c.untested || c.chase || c.fill == null || c.fill < minFill || seen.has(c.id)){ rest.push(c); continue; }   // untested / chasing / won't fill within 12h often enough
+    if(c.untested || c.chase || c.fill == null || (!c.standing && c.fill < minFill) || seen.has(c.id)){ rest.push(c); continue; }   // untested / chasing / won't fill within 12h often enough
     seen.add(c.id);
     if(pick.length < slots && used + c.capital <= gp){ pick.push(c); used += c.capital; }
     else if(pick.length < slots && used < gp){   // fewer units so it still fits the gp that's left
@@ -1481,7 +1579,7 @@ function renderPlan(){
   table($('#tplan2'), cols, rest.slice(0, 25), 'plan2', renderPlan);
 }
 $('#frank').addEventListener('input', () => { sortState.flips = SORTDEF.flips = {k: $('#frank').value==='offer' ? 'oxp' : 'xpd', d:-1}; });
-['#plmin','#plmode','#plsess','#plslots','#plgp','#plfill','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
+['#plminp','#plmin','#plmode','#plsess','#plslots','#plgp','#plfill','#pltrend','#plmem','#plheld','#plrisk'].forEach(s=>$(s).addEventListener('input', renderPlan));
 ['#fq','#fmode','#frank','#fmem','#ftier','#fbt','#fminea','#fbuyst','#fheld','#frisk','#fminp','#fmaxp','#fminv','#froi','#fpd','#fgap','#ftr','#fhit','#ftrend'].forEach(s=>$(s).addEventListener('input', renderFlips));
 
 // ---------- active flips (live, all items)
@@ -1534,6 +1632,7 @@ function renderActive(){
     const potential = qty*net;
     if(potential < pot) continue;
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
+    if($('#ahold').value === 'only' && !(avgNet1 > 0)) continue;
     rows.push({id:r.id, name:r.name, trendv: trendVal(DMAP.get(r.id)), members:!!r.mem, low:r.low, high:r.high, lowAge, highAge, buy, sell, net, roi:rr,
                v5:Math.min(r.lv5,r.hv5), lv5:r.lv5, hv5:r.hv5, v1, lv1:r.lv1, hv1:r.hv1, l1:r.l1, h1:r.h1,
                d1: avgNet1!=null ? net-avgNet1 : null, m1: avgNet1, limit:r.limit, qty, pot:potential, cap:qty*buy, v24:Math.min(r.lv24,r.hv24)});
@@ -1563,7 +1662,7 @@ function renderActive(){
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
   ], rows, 'active', renderActive);
 }
-['#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot','#atrend'].forEach(s=>$(s).addEventListener('input', renderActive));
+['#ahold','#aq','#amem','#atier','#avolgp','#aagex','#aminp','#amaxp','#amarg','#aroi','#aroimax','#apot','#atrend'].forEach(s=>$(s).addEventListener('input', renderActive));
 
 // ---------- spikes / dumps
 // lowball offers for one item, re-anchored to the live low and checked against recent trades (Lowball tab + item page)
@@ -1650,13 +1749,13 @@ function renderSpikes(){
     // event setups) would throw out exactly the items that dip a lot (Ancient brew(4): drift 46%, ROI 4.3%, fills 71% of days)
     const crash = crashingNow(r);
     // the overnight lowball offers (walk-forward tested, the old Lowball tab): the best one per item
-    if(!crash && (type==='all' || type==='combo' || type==='lboff' || type==='low')){
+    if(!crash && (type==='all' || type==='combo' || type==='lboff' || type==='nightall' || type==='low')){
       const lbo = lowballOpts(r).filter(o => o.xpn > 0 && o.qty >= 1).sort((a, b) => b.xpn - a.xpn)[0];
       if(lbo) rows.push({...r, kind:'lboff', ...withNow(r), trendv: trendVal(r), events:null, days:(lbo.fillPct||0)/100, ratio:lbo.buy/(r.base || lbo.buy), evol:null, enorm:null, ehours:12, lastH:null,
         bid: lbo.buy, lst: lbo.sell, net: lbo.net, eroi: lbo.roi, qty: lbo.qty, est: lbo.qty*lbo.net, xev: Math.round(lbo.xpn), xday: Math.round(lbo.xpn), score: lbo.xpn, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
     }
     const ln = r.lines;
-    if(!crash && ln && ln.now && ln.bid && ln.mean > 0 && ln.fill >= 0.4 && (type==='all' || type==='lines' || type==='combo' || type==='low')){
+    if(!crash && ln && ln.now && ln.bid && ln.mean > 0 && ln.fill >= 0.4 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
       const lo0 = nowPx(r).lo, kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(ln.bid * kk))), lst = ruleSell(Math.max(ln.list, lo0 || 0));
       const net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       const q = Math.max(1, Math.floor(Math.min(r.limit || 8, S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4)));
@@ -1667,7 +1766,7 @@ function renderSpikes(){
       }
     }
     const nb = r.nightbid;
-    if(!crash && nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='combo' || type==='low')){
+    if(!crash && nb && nb.edge && nb.bid && (type==='all' || type==='night' || type==='dipnight' || type==='combo' || type==='nightall' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(nb.bid * kk))), lst = ruleSell(Math.round(nb.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;
       if(net > 0){
         const xd = Math.round(nb.day * NIGHT_CAL);
@@ -1676,7 +1775,7 @@ function renderSpikes(){
       }
     }
     const dp = r.dipbid;
-    if(!crash && dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='combo' || type==='dumpdip' || type==='low')){
+    if(!crash && dp && dp.edge && dp.bid && (type==='all' || type==='dip' || type==='dipnight' || type==='combo' || type==='standing' || type==='dumpdip' || type==='low')){
       const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(dp.bid * kk))), lst = ruleSell(Math.round(dp.list * kk)), net = lst - tax(lst, r.id) - bid, eroi = net/bid*100;   // moves with the live price between scans
       if(net > 0){
         const xd = Math.round(dp.day * DIP_CAL);
@@ -1686,7 +1785,7 @@ function renderSpikes(){
     }
     if(stab && r.stability!=null && r.stability > stab) continue;
     for(const kind of ['dump','lowball','spike','highball']){
-      if(type==='dip' || type==='night' || type==='dipnight' || type==='lines' || type==='combo' || type==='lboff' || (type==='dumpdip' && kind!=='dump')) continue;
+      if(type==='dip' || type==='night' || type==='dipnight' || type==='lines' || type==='combo' || type==='lboff' || type==='nightall' || type==='standing' || (type==='dumpdip' && kind!=='dump')) continue;
       if(type!=='all' && type!=='dumpdip' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
          && !(type==='low' && LOWK(kind)) && !(type==='high' && !LOWK(kind))) continue;
       const e = r[EVK[kind]]; if(!e || !e.events || e.days < days) continue;
@@ -1699,11 +1798,12 @@ function renderSpikes(){
     }
   }
   // all lowball setups: one row per item, the one that expects the most per day (no 4 rows of the same item)
-  if(type === 'combo'){ const best = new Map(); for(const x of rows){ const b = best.get(x.id); if(!b || (x.xday || 0) > (b.xday || 0)) best.set(x.id, x); } rows.length = 0; rows.push(...best.values()); }
-  const th = num('#svolth');
-  const hi = rows.filter(r => r.v24 >= th), lo = rows.filter(r => r.v24 < th);
+  if(type === 'combo' || type === 'nightall' || type === 'standing'){ const best = new Map(); for(const x of rows){ const b = best.get(x.id); if(!b || (x.xday || 0) > (b.xday || 0)) best.set(x.id, x); } rows.length = 0; rows.push(...best.values()); }
+  const th = num('#svolth'), all = $('#spikes').dataset.vol === 'all';
+  const hi = all ? rows : rows.filter(r => r.v24 >= th), lo = all ? [] : rows.filter(r => r.v24 < th);
+  const h3 = document.querySelector('#spikes h3.spkhi'); if(h3 && h3.firstChild) h3.firstChild.nodeValue = all ? 'All volumes ' : 'High volume ';
   $('#scount').textContent = rows.length + ' setups';
-  $('#shcount').textContent = `(${hi.length} · ≥ ${fmt(th)} trades/24h)`;
+  $('#shcount').textContent = all ? `(${hi.length} · volume is the Vol column)` : `(${hi.length} · ≥ ${fmt(th)} trades/24h)`;
   $('#slcount').textContent = `(${lo.length} · < ${fmt(th)} trades/24h)`;
   spikeTable($('#tspikesHi'), hi);
   spikeTable($('#tspikesLo'), lo);
