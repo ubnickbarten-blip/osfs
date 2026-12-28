@@ -693,7 +693,7 @@ function finderBar(t, favIdx){
   el.innerHTML = Object.entries(FINDER).map(([k, f]) => `<a class="chip ${k === t ? 'on' : ''}" href="#${k}" title="${esc(f.tip)}">${f.label}</a>`).join('') +
     F.map((f, i) => `<a class="chip fav ${t === 'fav' && i === favIdx ? 'on' : ''}" href="#fav/${i + 1}" title="your saved favorite (based on ${esc((FINDER[f.base] || {}).label || f.base)})">☆ ${esc(f.name)}<span class="x" data-delfav="${i}" title="remove this favorite">✕</span></a>`).join('') +
     (['create', 'positions'].includes((FINDER[base] || {}).sec) ? '' : `<span class="fsave"><a class="chip" href="#" id="favadd" title="save the current filters of this view as your own favorite">+ Save as favorite</a></span>`) +
-    `<span class="fcash" title="Your cash stack. Total: minus what sits in your open positions (My offers) = free cash. Free now: what you can spend right now. Every quantity and the plan follow it; empty = no limit.">💰 <input id="fcash" data-gp inputmode="decimal" placeholder="cash stack" value="${S.cash > 0 ? short(S.cash) : ''}" style="width:90px"> <select id="fcashm"><option value="total" ${S.cashMode !== 'free' ? 'selected' : ''}>total</option><option value="free" ${S.cashMode === 'free' ? 'selected' : ''}>free now</option></select>${S.cash > 0 ? ` <span class="m">= ${short(cashFree())} free${S.cashMode !== 'free' && heldCapital() > 0 ? ` (${short(heldCapital())} in positions)` : ''}</span>` : ''}</span>` +
+    `<span class="fcash" title="Your cash stack. Total: minus what sits in your open positions (My offers) = free cash. Free now: what you can spend right now. Every quantity and the plan follow it; empty = no limit.">💰 <input id="fcash" data-gp inputmode="decimal" placeholder="cash stack" value="${S.cash > 0 ? short(S.cash) : ''}" style="width:90px"> <select id="fcashm"><option value="total" ${S.cashMode !== 'free' ? 'selected' : ''}>total</option><option value="free" ${S.cashMode === 'free' ? 'selected' : ''}>free now</option></select>${S.cash > 0 ? (cashFree() < 1e5 ? ` <span class="b" style="font-weight:600">= no free cash: ${short(S.cash)} total − ${short(heldCapital())} in your positions. Every list stays empty — pick "free now" if ${short(S.cash)} is what you have left, or clear the field</span>` : ` <span class="m">= ${short(cashFree())} free${S.cashMode !== 'free' && heldCapital() > 0 ? ` (${short(heldCapital())} in positions)` : ''}</span>`) : ''}</span>` +
     `<div class="fhint">${esc((FINDER[base] || {}).tip || '')}${(FINDER[base] || {}).sec === 'plan' ? ` · now: offers for <b>${sess}</b>` : ''} · ★ on an item pins it to the top of every list</div>`;
   el.querySelectorAll('[data-delfav]').forEach(x => x.onclick = e => { e.preventDefault(); e.stopPropagation();
     const L = favs(); L.splice(+x.dataset.delfav, 1); localStorage.setItem(FAVKEY, JSON.stringify(L)); if(t === 'fav') go('#fnext'); else finderBar(t, favIdx); });
@@ -720,6 +720,12 @@ function activateTab(t, favIdx){
   const fs = finderSec(t, favIdx), key = t + (t === 'fav' ? '/' + favIdx : '');
   if(fs && FIN_LAST !== key){   // switched to this favorite: set its filters (your own edits stay until you switch away)
     FIN_LAST = key;
+    // start from the page's own defaults: a search or filter saved from an earlier visit (e.g. a typed item name)
+    // made a "default" view come up empty on a phone (Dec 28)
+    const bar0 = document.querySelector(`#${fs.sec} .bar`);
+    if(bar0) bar0.querySelectorAll('input[id],select[id]').forEach(f => {
+      if(f.tagName === 'SELECT'){ const o = [...f.options].find(o => o.defaultSelected) || f.options[0]; if(o) f.value = o.value; }
+      else f.value = f.defaultValue; });
     if(fs.apply) fs.apply();
     if(fs.fav){ for(const [id, v] of Object.entries(fs.fav.vals || {})) setF('#' + id, v); if(fs.fav.sort) sortState[fs.sec] = {...fs.fav.sort}; }
     const bar = document.querySelector(`#${fs.sec} .bar`);
@@ -1850,6 +1856,10 @@ function renderSpikes(){
   const hi = all ? rows : rows.filter(r => r.v24 >= th), lo = all ? [] : rows.filter(r => r.v24 < th);
   const h3 = document.querySelector('#spikes h3.spkhi'); if(h3 && h3.firstChild) h3.firstChild.nodeValue = all ? 'All volumes ' : 'High volume ';
   $('#scount').textContent = rows.length + ' setups';
+  // an empty list says why instead of just being empty (Dec 28)
+  if(!rows.length){ const why = S.cash > 0 && cashFree() < 1e6 ? `your free cash is ${short(cashFree())} (💰 at the top: ${short(S.cash)} ${S.cashMode === 'free' ? 'free now' : 'total − ' + short(heldCapital()) + ' in positions'}) — every setup costs more`
+      : $('#sq').value ? `the search "${$('#sq').value}" matches nothing` : 'no item has this setup right now';
+    $('#scount').textContent = '0 setups — ' + why; }
   $('#shcount').textContent = all ? `(${hi.length} · volume is the Vol column)` : `(${hi.length} · ≥ ${fmt(th)} trades/24h)`;
   $('#slcount').textContent = `(${lo.length} · < ${fmt(th)} trades/24h)`;
   spikeTable($('#tspikesHi'), hi);
