@@ -1436,7 +1436,7 @@ function renderFlips(){
     {opt:1,k:'hitRate',h:'Hit',t:'% of days with ≥1.5% edge',f:r=>r.hitRate==null?'–':r.hitRate+'%'},
     {opt:1,k:'buyHours',h:'Buy hrs',t:'cheapest local hours',f:r=>hrs(r.buyHours)},
     {opt:1,k:'sellHours',h:'Sell hrs',t:'priciest local hours',f:r=>hrs(r.sellHours)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item: estimated from volume (half of what trades on the thinner side per 4h, min 8, max 10,000)">${r.limit}?</span>`:r.limit},
     {opt:1,k:'vol',h:'Vol 24h',f:r=>short(r.vol)},
   ], rows, 'flips', renderFlips);
   renderPlan();
@@ -1656,7 +1656,7 @@ function renderActive(){
     if(net < marg) continue;
     const rr = net/buy*100;
     if(rr < roi || (roimax && rr > roimax)) continue;
-    const qty = qtyOf(Math.min(r.limit || 8, bud() / buy, S.share/100*4*v1));
+    const qty = qtyOf(Math.min(r.limit || (DMAP.get(r.id) || {}).limit || 8, bud() / buy, S.share/100*4*v1));   // no Wiki limit: the scan's volume estimate
     const potential = qty*net;
     if(potential < pot) continue;
     const avgNet1 = (r.h1 && r.l1) ? r.h1 - tax(r.h1, r.id) - r.l1 : null;
@@ -1683,7 +1683,7 @@ function renderActive(){
     {opt:1,k:'v5',h:'Vol 5m',t:'insta-sell / insta-buy volume last 5 min',f:r=>`${short(r.lv5)} / ${short(r.hv5)}`},
     {k:'v1',h:'Vol 1h',t:'insta-sell / insta-buy volume last hour',f:r=>`${short(r.lv1)} / ${short(r.hv1)}`},
     {opt:1,k:'l1',h:'Avg 1h',t:'avg insta-sell / insta-buy last hour',f:r=>`${short(r.l1)} / ${short(r.h1)}`},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item: estimated from volume (half of what trades on the thinner side per 4h, min 8, max 10,000)">${r.limit}?</span>`:r.limit},
     {k:'qty',h:'Qty/4h',f:r=>fmt(r.qty)},
     {opt:1,k:'cap',h:'Capital',f:r=>short(r.cap)},
     {k:'pot',h:'Potential/4h',f:r=>`<b class="g">${short(r.pot)}</b>`},
@@ -1859,7 +1859,7 @@ function spikeTable(el, rows){
     {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time. Standing bid: expected gp per DAY the offer stands (its replay x 0.6, what the out-of-sample test really made)',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
     {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item: estimated from volume (half of what trades on the thinner side per 4h, min 8, max 10,000)">${r.limit}?</span>`:r.limit},
   ], rows, 'spikes', renderSpikes);
 }
 ['#sq','#stype','#smem','#stier','#sdays','#sroi','#sstab','#slast','#sstate','#svolth','#strend'].forEach(s=>$(s).addEventListener('input', renderSpikes));
@@ -2788,7 +2788,7 @@ function recTable(el, rows){
     {opt:1,k:'est',h:'Est/event',f:r=>short(r.est)},
     {k:'wk',h:'Est/week',t:'events per week × qty × profit/ea, scaled by what this kind really made per try in the replay test (dumps ~52%, slow dips ~33%, highballs ~17%, spikes ~8%)',f:r=>`<b class="g">${short(r.wk)}</b>`},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
-    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item; 8 assumed">${r.limit}?</span>`:r.limit},
+    {opt:1,k:'limit',h:'Limit',f:r=>r.limit==null?'?':r.limitGuess?`<span title="the Wiki has no buy limit for this item: estimated from volume (half of what trades on the thinner side per 4h, min 8, max 10,000)">${r.limit}?</span>`:r.limit},
   ], rows, 'recurring', renderRecurring);
 }
 ['#rq','#rtype','#rmem','#rtier','#rper','#rdepth','#rmin','#rweeks','#rreg','#rlast','#rest','#rbf','#rstate','#rvolth','#rtrend'].forEach(s=>$(s).addEventListener('input', renderRecurring));
@@ -2919,7 +2919,7 @@ async function showItem(id){
     card('Insta-buy (high)', fmt(l.high)+` <span class="m" style="font-size:11px">${l.highTime?ago(Math.round((now-l.highTime)/60)):''}</span>`) +
     card('Margin after tax', fmt(net), cls(net)) +
     card('ROI', l.low?pctf(net/l.low*100,2):'–') +
-    card('Buy limit / 4h', m.limit??'?') +
+    card('Buy limit / 4h', m.limit != null ? m.limit : (sc && sc.limitGuess && sc.limit) ? `~${fmt(sc.limit)} <span class="m" style="font-size:11px" title="the Wiki has no buy limit for this item">estimated from volume</span>` : '?') +
     card('Vol 24h (buy / sell)', `${short(d.highPriceVolume)} / ${short(d.lowPriceVolume)}`) +
     card('Avg 24h (low / high)', `${short(d.avgLowPrice)} / ${short(d.avgHighPrice)}`) +
     card('High alch', fmt(m.highalch));

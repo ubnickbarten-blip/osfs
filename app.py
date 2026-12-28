@@ -1568,11 +1568,17 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
     elif low and low <= base_now * 0.92:
         state = "dumping"
 
+    # the Wiki has no buy limit for ~500 items (Wilderness crabs teleport, new skilling items...). 8 made a 26k/day tablet
+    # look like 32 fills a day. Estimate instead: half of what trades on the thinner side per 4h window, at least 8,
+    # at most 10,000 (Dec 28). Shown as "~990?" with the reason.
+    vthin = min(d24.get("highPriceVolume") or 0, d24.get("lowPriceVolume") or 0)
+    lim_est = max(8, min(10000, round(0.5 * vthin / 6))) if not meta.get("limit") else None
+    meta = {**meta, "limit": meta.get("limit") or lim_est}
     res = {
         "id": iid, "name": meta["name"], "members": meta.get("members", True),
         # the Wiki has no buy limit for some items (e.g. Bow of Faerdhinen (inactive)): assume 8 for expensive ones
-        "limit": meta.get("limit") or 8,          # the Wiki has no buy limit for this item: assume 8 (shown as "8?")
-        "limitGuess": not meta.get("limit"), "highalch": meta.get("highalch"), "value": meta.get("value"),
+        "limit": meta.get("limit") or 8,          # real limit, or the volume estimate above (shown as "990?")
+        "limitGuess": lim_est is not None, "highalch": meta.get("highalch"), "value": meta.get("value"),
         "low": low, "high": high,
         "lowAge": round((now - live["lowTime"]) / 60) if live.get("lowTime") else None,
         "highAge": round((now - live["highTime"]) / 60) if live.get("highTime") else None,
