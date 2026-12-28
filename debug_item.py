@@ -179,7 +179,7 @@ for arg in args:
 try:
     req = urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers={"User-Agent": "osfs-debug"})
     S = json.load(urllib.request.urlopen(req, timeout=60))
-    items = S.get("items") if isinstance(S, dict) else S
+    items = (S.get("results") or S.get("items")) if isinstance(S, dict) else S
     print("SITE scan keys", list(S.keys())[:20] if isinstance(S, dict) else type(S), "items", len(items or []))
     want = {(int(a) if a.isdigit() else byname.get(a.lower())) for a in args}
     for it in items or []:
