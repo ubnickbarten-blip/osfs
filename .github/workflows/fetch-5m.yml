@@ -1,0 +1,20 @@
+name: OSFS fetch 5m series
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python fetch_5m.py
+      - run: |
+          git config user.name "osfs-eval"; git config user.email "osfs-eval@users.noreply.github.com"
+          git checkout --orphan eval-5m
+          git rm -rq --cached . ; git add -f eval_5m.json.gz
+          git commit -qm "5m series $(date -u +%FT%TZ)"
+          git push -qf origin eval-5m
