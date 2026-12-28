@@ -499,7 +499,8 @@
       <label>Volume tiers: Low below (trades/24h)<input type="number" id="cvollo" value="1000" style="width:100px"></label>
       <label>High from (trades/24h)<input type="number" id="cvolhi" value="100000" style="width:110px"></label>
       <label>Positions: suggest a lower sell after (hours listed)<input type="number" id="crelist" value="4" step="0.5" min="0.5" style="width:90px"></label>
-      <label>Outbid the low / undercut the high by gp (0 = auto: grows with the price, e.g. 32m → +10k, 136m → +100k, 1.4b → +1m, never more than 10% of the margin)<input type="number" id="coutbid" value="0" step="1" min="0" style="width:110px"></label>
+      <label>Outbid / undercut step, auto: gp per 1m of price (default 100: 136m → +10k, 1.4b → +100k; max 5% of the margin)<input type="number" id="coutpm" value="100" step="10" min="1" style="width:110px"></label>
+      <label>…or a fixed step in gp (0 = auto)<input type="number" id="coutbid" value="0" step="1" min="0" style="width:110px"></label>
       <label>Phone layout<select id="callcols"><option value="cards">Cards (every field per item)</option><option value="0">Table, compact</option><option value="1">Table, all columns</option></select></label>
       <button class="btn" id="csave">Save</button>
     </div>
@@ -520,7 +521,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const S = Object.assign({share:50, windows:4, budget:0, rule:0, allcols:0, phone:'cards', outbidGp:0, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
+const S = Object.assign({share:50, windows:4, budget:0, rule:0, allcols:0, phone:'cards', outbidGp:0, outbidPerM:100, volLo:1000, volHi:100000, relistH:4}, JSON.parse(localStorage.getItem('osrsCfg')||'{}'));
 // v2: the old default 10% badly underestimated fills (best bid near the low gets most trades: Bowfa 'buys 2' really bought 8)
 if(!S.budV2){ if(S.budget === 4e8) S.budget = 0; S.budV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 24: the old 400m default hid the most expensive items
 // Cash stack (Dec 28): total or what's free right now. Total minus what sits in your open positions = free cash; every
@@ -529,15 +530,16 @@ const heldCapital = () => (typeof POS !== 'undefined' && POS.pos ? POS.pos.filte
 const cashFree = () => !(S.cash > 0) ? Infinity : S.cashMode === 'free' ? S.cash : Math.max(0, S.cash - heldCapital());
 const bud = () => Math.min(S.budget > 0 ? S.budget : Infinity, cashFree());
 if(!S.ruleV2){ S.rule = 0; S.ruleV2 = 1; try{ localStorage.setItem('osrsCfg', JSON.stringify(S)); }catch(e){} }   // Dec 28: the ,505 rule is no longer wanted
-// How far to outbid the low / undercut the high (Dec 28): +1 gp loses to every other flipper on a 100m+ item. The step
-// grows with the price in fixed gp tiers (1 per 1,000 gp of price, rounded down to 1/2/5 x 10^n: 32m -> 10k, 136m -> 100k,
-// 1.4b -> 1m) and never takes more than 10% of the margin per item (Tbow 1.6m margin -> 100k). Settings can fix it in gp.
+// How far to outbid the low / undercut the high (Dec 28): +1 gp lost to other flippers on 100m+ items, but 1 per 1,000 gp
+// (136m -> +100k, 1b -> +1m) was far too much. Now: S.outbidPerM gp per 1m of price (default 100 = 0.01%), rounded down to
+// 1/2/5 x 10^n, and never more than 5% of the offer's margin: 32m -> +2k, 136m -> +10k, 300m -> +20k, Tbow (1m margin)
+// -> +20k, Scythe (3m margin) -> +100k. Settings: change the gp per 1m, or set a fixed gp step.
 const niceFloor = x => { if(x < 1) return 1; const e = Math.pow(10, Math.floor(Math.log10(x))), m = x / e; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * e; };
 function stepGp(price, margin){
   if(S.outbidGp > 0) return S.outbidGp;
-  if(!price || price < 1000) return 1;
-  let st = Math.pow(10, Math.floor(Math.log10(price)) - 3);
-  if(margin > 0) st = Math.min(st, niceFloor(margin * 0.1));
+  if(!price || price < 10000) return 1;
+  let st = niceFloor(price / 1e6 * (S.outbidPerM > 0 ? S.outbidPerM : 100));
+  if(margin > 0) st = Math.min(st, niceFloor(margin * 0.05));
   return Math.max(1, Math.round(st));
 }
 // the margin an item has right now (live insta-buy - tax - live insta-sell), for the step's cap
@@ -1410,7 +1412,7 @@ function renderFlips(){
     {k:'mode',h:'Mode',f:r=>r.tested ? `<span class="g" title="replay-tested (Max profit): ${esc(r.src)} · filled ${Math.round(r.rp.fill*100)}% within 12h · sold ${Math.round(r.rp.sold*100)}% within 24h · stuck risk ${Math.round((r.rp.pstuck||0)*100)}% at ${r.rp.stuck}% · expected ${r.rp.mean}% per try">replay ✓</span> <span class="m">${esc(r.src)}</span>` : r.none ? `<span class="m" title="no profitable ${MODELBL[r.mode]} suggestion for this item right now">no ${MODELBL[r.mode]}</span>` : r.mode==='ladder' && r.lpc ? `<span title="best tested combination from the price ladder: a bid that is reached on ${r.lpc[0]}% of days and a sell that is reached on ${r.lpc[1]}% of days (Day = 70/70, Fast = 90/90)">ladder <span class="m">${r.lpc[0]}/${r.lpc[1]} · ${fmt(r.fills)}/day · ${r.xpd!=null?short(r.xpd):'–'}/day</span></span>` : MODELBL[r.mode]},
     nowCols[0],
     {k:'highNow', h:'High now', wide:1, f:r=>`${fmt(r.highNow)} <span class="m">${ago(r.highAgeNow)}</span>${r.peak?' <span class="tag spiking" title="Buyers are paying more than the usual daily peak right now. For a day/overnight flip your buy first needs a dip, and you sell at the usual peak (Sell at) afterwards">peak now</span>':''}`},
-    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${fmt(stepGp(r.buy, r.net))} gp: the step grows with the price, at most 10% of the margin; Settings) so you fill before the other buyers sitting at the low">low +${fmt(Math.max(1, r.buy - (r.lowNow || r.buy)))} gp</span>`:''}`},
+    {k:'buy',h:'Buy at',f:r=>`<b>${fmt(r.buy)}</b>${r.now?` <span class="tag dumping" title="The price is already at or below its usual dip: bid just above the current low (+${fmt(stepGp(r.buy, r.net))} gp: the step grows with the price: 100 gp per 1m, at most 5% of the margin; Settings) so you fill before the other buyers sitting at the low">low +${fmt(Math.max(1, r.buy - (r.lowNow || r.buy)))} gp</span>`:''}`},
     {k:'sell',h:'Sell at',f:r=>`<b>${fmt(r.sell)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="${cls(r.net)}">${fmt(r.net)}</span>`},
     {k:'roi',h:'ROI',f:r=>pctf(r.roi,2)},
@@ -1450,7 +1452,7 @@ function replayCand(r, mode){
   // Balanced (default): best expected result with stuck risk <= 30% (live log Dec 19-23: 0.4-0.5 lost money). Safe: best safe result, must stay above zero.
   const md = mode || planMode(), rp = md === 'safe' ? (r0.edge ? r0 : null) : md === 'max' ? (r0.max || r0.bal) : r0.bal; if(!rp) return null;
   const lo = nowPx(r).lo; if(!lo) return null;
-  // 'at low' = the current low + a gp step that grows with the price (stepGp, max 10% of the margin), never a
+  // 'at low' = the current low + a gp step that grows with the price (stepGp, max 5% of the margin), never a
   // percentage of the price: 0.1% of a 2b Obligator put the bid 2m ABOVE the low (Dec 27)
   const buy = rp.g > 0 ? ruleBuy(capLow(r, Math.round(lo * (1 - rp.g / 100)))) : ruleBuy(lo + stepGp(lo, lo * rp.m / 100));   // rp.m = the setup's margin after tax
   let sell = buy * (1 + rp.m / 100) / 0.98; if(sell * 0.02 > 5e6) sell = buy * (1 + rp.m / 100) + 5e6;
@@ -2863,7 +2865,7 @@ function suggHtml(r){
   const bt = o => o.bt ? `<span title="backtest: bought ${o.bt.fill}/${o.bt.n} · sold ${o.bt.win}/${o.bt.fill} · avg ${o.bt.ev}% · worst ${o.bt.worst}%">${o.bt.win}/${o.bt.fill} sold · <span class="${cls(o.bt.ev)}">${o.bt.ev>0?'+':''}${o.bt.ev}%</span></span>` : '<span class="m">untested</span>';
   // fill chance from where the price is now (the backtest's own rate is an average over all starts)
   const fillPct = o => o.pNow != null ? Math.round(o.pNow * 100) : o.bt && o.bt.n ? Math.round(o.bt.fill / o.bt.n * 100) : null;
-  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low (the step grows with the price, at most 10% of the margin)">low +'+fmt(o.buy - (nowPx(r).lo || o.buy))+' gp</span>' : '';
+  const flags = o => o.now ? ' <span class="tag" title="the price is at its dip: bid just above the current low (the step grows with the price: 100 gp per 1m by default, at most 5% of the margin)">low +'+fmt(o.buy - (nowPx(r).lo || o.buy))+' gp</span>' : '';
   const pflag = o => o.peak ? ' <span class="tag spike" title="buyers pay more than this sell right now: sell higher / now">peak now</span>' : '';
   const warn = (r.risk && r.risk.length) ? `<div class="pl">${riskCell(r)} <span class="m">${r.falling ? 'falling over 3–7 days: buys sit under the low' : ''}</span></div>` : '';
   let h = `<div class="sugg"><div class="sh">Suggestions now <span class="m">· same as Flips, live prices</span></div>${warn}`;
@@ -3001,8 +3003,8 @@ function drawChart(name, pts, hist, marks){
 }
 
 // ---------- settings
-function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbidGp || 0; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
-$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbidGp = Math.max(0, Math.round(parseFloat($('#coutbid').value)||0)); delete S.outbid; S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
+function fillSettings(){ $('#cshare').value=S.share; $('#cwin').value=S.windows; $('#cbudget').value=S.budget; $('#crule').value=String(S.rule); $('#callcols').value = S.phone==='cards' ? 'cards' : String(S.allcols||0); $('#coutbid').value = S.outbidGp || 0; $('#coutpm').value = S.outbidPerM || 100; $('#cvollo').value = S.volLo; $('#cvolhi').value = S.volHi; $('#crelist').value = S.relistH; }
+$('#csave').onclick = () => { S.share=num('#cshare'); S.windows=num('#cwin'); S.budget=num('#cbudget'); S.rule=+$('#crule').value; S.outbidGp = Math.max(0, Math.round(parseFloat($('#coutbid').value)||0)); S.outbidPerM = Math.max(1, parseFloat($('#coutpm').value)||100); delete S.outbid; S.volLo = num('#cvollo')||1000; S.volHi = num('#cvolhi')||100000; S.relistH = Math.max(0.5, num('#crelist')||4); S.phone = $('#callcols').value==='cards' ? 'cards' : 'table'; S.allcols = $('#callcols').value==='1' ? 1 : 0;
   document.body.classList.toggle('allcols', !!S.allcols); document.body.classList.toggle('cardview', cardView());
   localStorage.setItem('osrsCfg', JSON.stringify(S)); renderFlips(); renderLowball(); renderSpikes(); renderActive(); renderRecurring();
   $('#csave').textContent='Saved ✓'; setTimeout(()=>$('#csave').textContent='Save',1200); };
