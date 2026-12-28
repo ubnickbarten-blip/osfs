@@ -548,7 +548,7 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['fnext','fonline','fnight','fstand','fbig','fwide','fsets','foffers','fav','plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
+const TABS = ['fnext','fonline','fnight','fstand','flinlo','flinhi','fbig','fwide','fsets','foffers','fav','plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
 const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'xday',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}, create:{k:'ptot',d:-1}};
@@ -671,6 +671,10 @@ const FINDER = {
            apply(){ setF('#stype', 'nightall'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
   fstand: {label:'Standing dip bids', sec:'spikes', vol:'all', tip:'bids that sit all day and catch dips that keep coming back (standing bids + lines; ~90% of items profitable in the test)',
            apply(){ setF('#stype', 'standing'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
+  flinlo: {label:'Lines · low/mid vol', sec:'spikes', vol:'lo', tip:'line setups (buy at a price the item keeps touching, sell at the one it keeps reaching) on items under the volume threshold (default 1,000 trades/24h)',
+           apply(){ setF('#stype', 'lines'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
+  flinhi: {label:'Lines · high vol', sec:'spikes', vol:'hi', tip:'line setups on items at or above the volume threshold (default 1,000 trades/24h)',
+           apply(){ setF('#stype', 'lines'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
   fbig:   {label:'Big tickets', sec:'plan', tip:'items of 50m+ only: one or two slots that make real money',
            apply(){ setF('#plsess', nightNow() ? 'night' : 'day'); setF('#plminp', '50m'); }},
   fwide:  {label:'Wide spread / bulk', sec:'active', tip:'wide spreads that held over the last hour, any price incl. cheap bulk items (teleport tablets etc.)',
