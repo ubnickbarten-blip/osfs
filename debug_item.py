@@ -174,3 +174,18 @@ for arg in args:
     print(f"RAW1H {iid} {compact(h)}")
     print(f"RAW5M {iid} {compact(m5)}")
     print(f"RAWLIVE {iid} {json.dumps(live)} LT {lt} LTV {ltv}")
+
+# what the deployed site has for these items (the last scan), to compare with the fresh analysis above
+try:
+    req = urllib.request.Request("https://ubnickbarten-blip.github.io/osfs/data/scan.json", headers={"User-Agent": "osfs-debug"})
+    S = json.load(urllib.request.urlopen(req, timeout=60))
+    items = S.get("items") if isinstance(S, dict) else S
+    print("SITE scan keys", list(S.keys())[:20] if isinstance(S, dict) else type(S), "items", len(items or []))
+    want = {(int(a) if a.isdigit() else byname.get(a.lower())) for a in args}
+    for it in items or []:
+        if it.get("id") in want:
+            print(f"SITE {it.get('name')} " + json.dumps({k: (({kk: v for kk, v in it[k].items() if kk != 'cells'}) if isinstance(it.get(k), dict) else it.get(k))
+                  for k in ("low", "high", "level", "volHigh24", "volLow24", "members", "falling", "d1", "tr24", "tr3d", "dd12", "dipbid", "nightbid", "lines", "range", "replay", "state", "stability")}))
+    print("SITE missing", [w for w in want if w not in {it.get('id') for it in items or []}])
+except Exception as e:
+    print("SITE error", e)
