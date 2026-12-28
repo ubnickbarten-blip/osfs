@@ -2,7 +2,7 @@
 so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
 import json, sys, urllib.request
 import app
-if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active", "nolimit", "limits", "guessflips"):
+if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes", "active", "nolimit", "limits", "guessflips", "cycletest"):
     sys.argv = [sys.argv[0]] + sys.argv[1].split()
 
 import os as _os
@@ -60,6 +60,37 @@ if sys.argv[1:] and sys.argv[1].strip().lower() == "trend":
             hrs = [_st.median([x for x in lo[k:k + 12] if x] or [0]) for k in range(0, len(lo), 12)]
             print(f"  {r['name'][:26]:26} bid {bid:>12,} ({(bid / l1 - 1) * 100 if l1 else 0:+.1f}% vs low now {l1:,.0f}) | low 30h {l0:,.0f}->{l1:,.0f} ({(l1 / l0 - 1) * 100 if l0 else 0:+.1f}%) high {h0:,.0f}->{h1:,.0f} | 5m lows <= bid: 6h {hit6}/{len(l6)}, 30h {hit30}/{len(l30)} | tr24 {r.get('tr24')} tr3d {r.get('tr3d')} d1 {r.get('d1')} falling {r.get('falling')} lvl {r.get('level')} | {info}")
             print("     hourly lows:", ",".join(str(round(x)) for x in hrs))
+    sys.exit(0)
+
+if sys.argv[1:] and sys.argv[1].strip().lower() == "cycletest":
+    # out-of-sample check of cycle.py on liquid items: choose levels on the first ~15h of 5m data, trade the next ~15h
+    import cycle, time as _t
+    mp = {m["id"]: m for m in get("mapping")}; D = get("24h")["data"]
+    lim_extra = json.load(open("static/limits_extra.json"))
+    items = []
+    for k, d in D.items():
+        iid = int(k); m = mp.get(iid)
+        if not m: continue
+        v = min(d.get("highPriceVolume") or 0, d.get("lowPriceVolume") or 0); p = d.get("avgLowPrice") or 0
+        if v >= 200 and p >= 20: items.append((v * p, iid, m["name"], m.get("limit") or (lim_extra.get(k) or [8])[0]))
+    items.sort(reverse=True); items = items[:int(sys.argv[2]) if len(sys.argv) > 2 else 300]
+    P, R, rows = 0, 0, []
+    for _, iid, name, lim in items:
+        try:
+            s5 = get(f"timeseries?id={iid}&timestep=5m")["data"]
+            t = cycle.cycle_test(s5, lim, iid)
+        except Exception as e:
+            continue
+        if not t: continue
+        rows.append((t[0], t[1], name, t[2], t[3]))
+        _t.sleep(0.05)
+    rows.sort(key=lambda x: -x[0])
+    pos = [x for x in rows if x[0] > 0]
+    print(f"CYCLE items {len(rows)} with a band {len(pos)} | predicted/day {sum(x[0] for x in pos)/1e6:,.1f}m real/day {sum(x[1] for x in pos)/1e6:,.1f}m | real>0 {sum(1 for x in pos if x[1] > 0)}/{len(pos)}")
+    for q in (0, 50_000, 200_000, 1_000_000):
+        g = [x for x in pos if x[0] >= q]
+        if g: print(f"CYCLE predicted>={q:,}: n {len(g)} pred {sum(x[0] for x in g)/len(g):,.0f}/day real {sum(x[1] for x in g)/len(g):,.0f}/day real>0 {sum(1 for x in g if x[1] > 0)}/{len(g)}")
+    for x in rows[:40]: print(f"C {x[2][:28]:28} pred {x[0]:>12,.0f} real {x[1]:>12,.0f} | {x[3]:,} -> {x[4]:,}")
     sys.exit(0)
 
 if sys.argv[1:] and sys.argv[1].strip().lower() == "guessflips":
