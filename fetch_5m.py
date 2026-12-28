@@ -2,8 +2,8 @@
 eval_5m.json.gz, for offline tests of intraday rules (cycle.py)."""
 import gzip, json, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
-UA = {"User-Agent": "osfs-eval (github.com/ubnickbarten-blip/osfs)"}
-get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request("https://prices.runescape.wiki/api/v1/osrs/" + p, headers=UA), timeout=60))
+from eval_plan import get as _get, W
+get = lambda p: _get(W + p)
 M = {m["id"]: m for m in get("mapping")}; D = get("24h")["data"]
 lim_extra = json.load(open("static/limits_extra.json"))
 items = []
