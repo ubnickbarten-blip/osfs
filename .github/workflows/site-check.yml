@@ -3,8 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       tabs:
-        description: "Finder tabs (comma separated), empty = all"
+        description: "Finder tabs (comma separated) or all"
         required: false
+        default: all
+      width:
+        description: "Viewport width (400 = phone)"
+        required: false
+        default: "1400"
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -15,4 +20,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
-      - run: python tools/site_check.py ${{ github.event.inputs.tabs }}
+      - run: python tools/site_check.py ${{ github.event.inputs.tabs }} ${{ github.event.inputs.width }}
