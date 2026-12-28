@@ -2,6 +2,8 @@
 so it can be checked without a browser. Run by .github/workflows/debug-item.yml (Actions tab -> Run workflow)."""
 import json, sys, urllib.request
 import app
+if len(sys.argv) == 2 and " " in sys.argv[1] and "," not in sys.argv[1] and sys.argv[1].split()[0].isalpha() and sys.argv[1].split()[0].lower() in ("spread", "trend", "plan", "spikes"):
+    sys.argv = [sys.argv[0]] + sys.argv[1].split()
 
 import os as _os
 _REPO = _os.environ.get("GITHUB_REPOSITORY", "")            # owner/name inside GitHub Actions
