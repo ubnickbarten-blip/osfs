@@ -22,8 +22,10 @@ def pick(results, mode):
         if not cell or r["id"] == 13190 or not r.get("low") or cell["fill"] < MIN_FILL:
             continue
         risk = r.get("risk") or []
-        if (r.get("d1") or 0) > 2 or ("rally" in risk and "falling" in risk) or (r.get("vs60") or 0) > 25:
-            continue
+        if (r.get("d1") or 0) > 1 or ("rally" in risk and "falling" in risk) or (r.get("vs60") or 0) > 25:
+            continue                     # Dec 30: risen >1% in 24h lost money in every list (site rule PLAN_MAX_RISE)
+        if (cell.get("m") or 0) <= 1.5:
+            continue                     # Dec 30: margin after tax <= 1.5% lost money (site rule PLAN_MIN_SPREAD)
         buy = round(r["low"] * (1 - cell["g"] / 100)) if cell["g"] else r["low"] + 1
         sell = buy * (1 + cell["m"] / 100) / 0.98
         if sell * 0.02 > 5e6:
@@ -53,8 +55,8 @@ def pick_view(results, view):
             continue
         if view == "standing":
             d = r.get("dipbid") or {}
-            if not d.get("edge") or not d.get("bid"):
-                continue
+            if not d.get("edge") or not d.get("bid") or (r.get("d1") or 0) >= -1:
+                continue                 # Dec 30: standing bids only after a >1% drop that day (site rule)
             buy, sell, q, score = d["bid"], d["list"], int(r.get("limit") or 8), d.get("day") or 0
             exp = (d.get("day") or 0) / (buy * q) * 100 if buy else 0
             fill, sold = d.get("fill") or 0, d.get("sold") or 0

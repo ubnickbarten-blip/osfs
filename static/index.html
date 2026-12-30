@@ -1511,9 +1511,18 @@ function rangeCand(r){
   return {pst: 1 - g.sold, src: 'Range 24h · repeated low → repeated high', when: 'now · buy ≤12h · sell ≤24h (or keep listed ≤3d)', buy, sell, net, roi: net / buy * 100, q, capital: q * buy,
     exp: g.lcb / 100 * buy * q, typ: g.mean / 100 * buy * q, ifAll: q * net, fill: g.fill * 100, sold: g.sold * 100, rp: {g: 0, m: 0, mean: g.mean, lcb: g.lcb, fill: g.fill, sold: g.sold, pstuck: 1 - g.sold}, now: false};
 }
+// Live check of the logged picks (tools/plan_crit.py, Dec 19-30, 2,100+ Balanced picks, 1h data): buys filled mostly when
+// the item was dropping (price 24h later -0.4% on filled picks vs +0.7% on unfilled ones), Balanced made +0.17% per try vs
+// +0.72% predicted, and two kinds of pick lost money in every list:
+//  - items that had risen more than 1% in the last 24h (-0.2% to -2.2% per try): they fall back after you buy
+//  - a margin after tax of 1.5% or less (-0.35% per try; above 1.5%: +0.66%): too thin to survive the drop that fills you
+// Standing bids only made money on items that had already dropped >1% that day (+0.29%; otherwise filled 16%, sold 8%).
+const PLAN_MAX_RISE = 1, PLAN_MIN_SPREAD = 1.5;
 function planCands(r, sess){
   if(crashingNow(r)) return [];
-  const out = [], c = replayCand(r), rc = rangeCand(r);
+  if((r.d1 || 0) > PLAN_MAX_RISE) return [];
+  const out = [], spreadOk = x => x && (x.sell - tax(x.sell, r.id) - x.buy) / x.buy * 100 > PLAN_MIN_SPREAD;   // margin after tax
+  const c0 = replayCand(r), rc0 = rangeCand(r), c = spreadOk(c0) ? c0 : null, rc = spreadOk(rc0) ? rc0 : null;
   // one setup per item: the better expected of the replay grid and the 24h range
   if(c && rc) out.push((rc.typ > c.typ) ? rc : c); else if(c || rc) out.push(c || rc);
   // replay-tested bids that sit under the low (Dec 28): overnight bid at night (98 items, 89% profitable out of sample),
@@ -1522,7 +1531,7 @@ function planCands(r, sess){
   // same stuck limit as the replay flips (Dec 28: Masori chaps standing bid with 53% sold made the Best plan): Balanced /
   // Safe need 70%+ of the buys sold back within the test window, Max profit 40%+
   const sbMin = planMode() === 'max' ? 0.4 : 0.7;
-  if(sb && sb.edge && sb.bid && (sb.sold || 0) >= sbMin){
+  if(sb && sb.edge && sb.bid && (sb.sold || 0) >= sbMin && (sess === 'night' || (r.d1 || 0) < -1)){
     const kk = anchorK(r), bid = ruleBuy(capLow(r, Math.round(sb.bid * kk), sb.list * kk)), lst = ruleSell(Math.round(sb.list * kk)), net = lst - tax(lst, r.id) - bid;
     const cal = sess === 'night' ? NIGHT_CAL : DIP_CAL, q = Math.max(0, Math.floor(Math.min(r.limit || 8, bud() / bid)));
     if(net > 0 && q >= 1){ const k = q / (r.limit || 8);
@@ -1584,7 +1593,7 @@ function renderPlan(){
   const tE = pick.reduce((s, x) => s + x.exp, 0), tT = pick.reduce((s, x) => s + x.typ, 0), tA = pick.reduce((s, x) => s + x.ifAll, 0);
   const mk = marketMove(); updateMarketBanner();
   $('#plcount').textContent = `${best.length} candidates · ${slots} slot${slots>1?'s':''}${listed ? ` (${listed} in use by positions)` : ''}`;
-  $('#pltot').innerHTML = card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">${gp === Infinity ? 'no limit' : 'of ' + short(gp)}</span>`) +
+  $('#pltot').innerHTML = card('Live check Dec 19–30', `<span style="font-size:13px">Balanced made <b>+0.17%</b> per try vs +0.72% predicted — expect about a quarter of "Expected"</span>`) + card('Slots filled', `${pick.length} / ${slots}`) + card('Capital', `${short(used)} <span class="m" style="font-size:11px">${gp === Infinity ? 'no limit' : 'of ' + short(gp)}</span>`) +
     (safeMode
       ? card('Expected (safe)', short(tE) + ' <span class="m" style="font-size:11px" title="replay test: in Safe mode the real result averaged ~1.5× the safe estimate and beat it in 65% of rounds">real was ~1.5× this</span>', cls(tE)) +
         card('Typical', short(tT) + ' <span class="m" style="font-size:11px" title="at plan level the test came in at about a third of this in Safe mode">optimistic</span>', cls(tT))
