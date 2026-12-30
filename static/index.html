@@ -2475,6 +2475,7 @@ function posCard(p, a){
       optBox(p,'hold','Hold 2–3 days', a.hold, a.oddsHold!=null ? `reached within 3 days ${Math.round(a.oddsHold)}% of the time (last 2 weeks)` : 'usual 3-day peak', (a.why||{}).hold, a) +
       (a.swing ? optBox(p,'swing','Swing (≤ 7 days)', a.swing, `30-day range ${short(a.swRange[0])}–${short(a.swRange[1])}, price ${a.swRange[2] <= 0.5 ? 'in the lower part' : 'in the upper part'}: reached within 7 days ~60% of the time (its own last 30 days, replay-checked)`, null, a) : '') +
       beBox(p, a) +
+      (a.sc && a.sc.bounce && a.sc.bounce.lastC <= 15 && ruleSell(a.sc.bounce.ceil) > (a.quick || 0) ? optBox(p,'bounce','Bouncer ceiling (5-min)', ruleSell(a.sc.bounce.ceil), `insta-buys hit ${fmt(a.sc.bounce.ceil)} ${a.sc.bounce.touchC}× in the last ~${Math.round(a.sc.bounce.hours)}h (last ${a.sc.bounce.lastC}h ago), floor ${fmt(a.sc.bounce.floor)} — a pattern, not a tested prediction`, null, a) : '') +
       (a.hb ? optBox(p,'hb','Highball (recovery, ≤ 3 days)', a.hb, `bounced back but still under its 7-day median (${fmt(Math.round(a.m7))}); bounces like this got back there within 3 days ~${a.hbOdds}% of the time (replay test)`, null, a) : '') +
       customBox(p, a) + `</div>`;
     const extra = [];
@@ -2978,7 +2979,9 @@ async function showItem(id){
     cards += card('Trend 3d / window', `${pctf(sc.tr3d)} / ${pctf(sc.trWin)}`) +
       card('Cheapest / priciest hrs', `${hrs(sc.buyHours)} → ${hrs(sc.sellHours)}`) +
       card('Spikes / dumps (days)', `${sc.spike.days||0} / ${sc.dump.days||0}` + ((sc.highballEv||sc.lowballEv) ? ` <span class="m" style="font-size:11px">+ slow ${sc.highballEv?.days||0} / ${sc.lowballEv?.days||0}</span>` : '')) +
-      card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`);
+      card('State now', `<span class="tag ${sc.state}">${sc.state}</span>`) +
+      (sc.bounce ? card('Bouncer (5-min, last ~' + Math.round(sc.bounce.hours) + 'h)', `${fmt(sc.bounce.floor)} ↔ ${fmt(sc.bounce.ceil)} <span class="m" style="font-size:11px" title="floor = the price insta-sells hit ${sc.bounce.touchF}× separately, ceiling = the price insta-buys hit ${sc.bounce.touchC}×. A pattern, not a tested prediction.">${fmt(sc.bounce.net)} after tax (${sc.bounce.pct}%) · ${sc.bounce.trips} round trip${sc.bounce.trips === 1 ? '' : 's'} · floor ${sc.bounce.lastF}h / ceiling ${sc.bounce.lastC}h ago${sc.bounce.lastF > 15 || sc.bounce.lastC > 15 ? ' · <span class="a">not recent</span>' : ''}</span>`)
+                 : card('Bouncer (5-min)', '<span class="m" style="font-size:12px">no floor / ceiling touched 4+ times in the last ~30h</span>'));
   }
   $('#lcards').innerHTML = cards;
   $('#lsugg').innerHTML = suggHtml(DMAP.get(id));
