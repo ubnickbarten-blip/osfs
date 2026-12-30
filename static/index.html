@@ -1810,7 +1810,7 @@ function renderSpikes(){
         bid: lbo.buy, lst: lbo.sell, net: lbo.net, eroi: lbo.roi, qty: lbo.qty, est: lbo.qty*lbo.net, xev: Math.round(lbo.xpn), xday: Math.round(lbo.xpn), score: lbo.xpn, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
     }
     const bo = r.bounce;
-    if(!crash && bo && type === 'bounce'){
+    if(!crash && bo && type === 'bounce' && bo.trips >= 1 && bo.lastF <= 15 && bo.lastC <= 15 && r.state !== 'spiking'){   // both sides touched in the last 15h: still bouncing
       const lo0 = nowPx(r).lo, hi0 = nowPx(r).hi, bid = ruleBuy(capLow(r, bo.floor, bo.ceil)), lst = ruleSell(bo.ceil);
       const net = lst - tax(lst, r.id) - bid, L = r.limit || 8, q = Math.min(L, Math.floor(bud() / bid), Math.max(1, Math.floor(S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4)));
       if(q >= 1 && net > 0 && !(lo0 && lo0 > bo.ceil) && !(hi0 && hi0 < bo.floor)){
