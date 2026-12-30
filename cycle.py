@@ -111,3 +111,45 @@ def cycle_test(m5, limit, iid):
     B, S, r = c
     t = sim(A, B, S, limit, iid, mid, n)
     return r["day"], (t["day"] if t else 0.0), B, S
+
+
+def _touch_starts(v, x, low):
+    hit = np.where(np.isnan(v), False, (v <= x) if low else (v >= x))
+    return np.where(hit & ~np.r_[False, hit[:-1]])[0]
+
+
+def _level(v, k, low):
+    c = np.unique(v[~np.isnan(v)])
+    for x in (c if low else c[::-1]):
+        if len(_touch_starts(v, x, low)) >= k:
+            return float(x)
+    return None
+
+
+def bounce_now(m5, limit, iid, k=4):
+    """Pattern screener (Dec 30), any price: the floor the 5-minute insta-sell price touched at least k separate times in
+    the data (~30h) and the ceiling the insta-buy price touched at least k times (Raw salmon 30 <-> 36). Round trips =
+    floor touch followed by a ceiling touch. Descriptive: a forward test (pick on 15h, trade the next 15h) only came out
+    ahead on ~30% of 1m+ items, so the site shows it as a pattern, not as a tested setup."""
+    A = arrays(m5)
+    if A is None or len(A[0]) < 150:
+        return None
+    lo, hi = A[0], A[1]
+    if np.isnan(lo).mean() > 0.5 or np.isnan(hi).mean() > 0.5:
+        return None
+    F, C = _level(lo, k, True), _level(hi, k, False)
+    if F is None or C is None:
+        return None
+    F, C = round(F), round(C)
+    net = C - tax(C, iid) - F
+    if net <= 0:
+        return None
+    tf, tc = _touch_starts(lo, F, True), _touch_starts(hi, C, False)
+    ev = sorted([(t, "F") for t in tf] + [(t, "C") for t in tc])
+    trips, state = 0, None
+    for _, e in ev:
+        if e == "F": state = "F"
+        elif state == "F": trips += 1; state = None
+    n = len(lo); hours = n / 12
+    return {"floor": F, "ceil": C, "net": int(net), "pct": round(net / F * 100, 2), "touchF": int(len(tf)), "touchC": int(len(tc)),
+            "trips": trips, "hours": round(hours, 1), "lastF": round(float(n - 1 - tf[-1]) / 12, 1), "lastC": round(float(n - 1 - tc[-1]) / 12, 1)}

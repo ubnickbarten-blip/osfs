@@ -1620,6 +1620,7 @@ def analyse(meta, live, d24, h, lt=None, ltv=None, m5=None):
         "lines": _safe(lines_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), W=72, k=4),
         # intraday range on the 5-minute data (Blood rune 288 -> 298 several times a day, invisible in hourly averages)
         "cycle": _safe(cycle.cycle_now, m5, meta.get("limit") or 8, iid) if m5 else None,
+        "bounce": _safe(cycle.bounce_now, m5, meta.get("limit") or 8, iid) if m5 else None,
         "nightbid": _safe(dip_grid, h, iid, meta.get("limit") or 8, tol=item_tol(M), bw=9, sw=15, start_utc=night_start_utc()),
         "dd12u": drop_quantiles(h, 12, M["kL"] if M else 1.0, mids, True), "dd24u": drop_quantiles(h, 24, M["kL"] if M else 1.0, mids, True),
         "dailyEdge": edge, "hitRate": hit,

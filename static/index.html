@@ -352,7 +352,7 @@
   <section id="spikes">
     <div class="bar">
       <label>Search<input id="sq" placeholder="item name"></label>
-      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it); standing bid = a buy offer under the base that fills on most days"><option value="combo">All lowball setups (lines, standing, overnight, offers)</option><option value="lboff">Overnight lowball offers</option><option value="nightall">Overnight: bids + lowball offers</option><option value="standing">Standing bids + lines</option><option value="lines">Lines (3-day dip line → spike line)</option><option value="dipnight">Standing + overnight bids</option><option value="dip">Standing dip bids</option><option value="night">Overnight cycle</option><option value="dumpdip">Standing dip bids + dumps</option><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
+      <label>Type<select id="stype" title="dump/spike = fast move on a volume burst; lowball/highball = slow dip/peak at normal volume (a standing offer catches it); standing bid = a buy offer under the base that fills on most days"><option value="combo">All lowball setups (lines, standing, overnight, offers)</option><option value="lboff">Overnight lowball offers</option><option value="nightall">Overnight: bids + lowball offers</option><option value="standing">Standing bids + lines</option><option value="bounce">Bouncers (5-min floor ↔ ceiling)</option><option value="lines">Lines (3-day dip line → spike line)</option><option value="dipnight">Standing + overnight bids</option><option value="dip">Standing dip bids</option><option value="night">Overnight cycle</option><option value="dumpdip">Standing dip bids + dumps</option><option value="dump">Dumps</option><option value="low">Buy low (dumps + lowballs)</option><option value="all">All</option><option value="fast">Dumps + spikes (fast, volume burst)</option><option value="slow">Lowballs + highballs (slow, normal volume)</option><option value="high">Sell high (spikes + highballs)</option><option value="lowball">Lowballs</option><option value="spike">Spikes</option><option value="highball">Highballs</option></select></label>
       <label>Members<select id="smem"><option value="all">All</option><option value="p2p">P2P</option><option value="f2p">F2P</option></select></label>
       <label>Volume (trades/24h)<select id="stier"><option value="all">All</option><option value="low">Low</option><option value="med">Medium</option><option value="high">High</option></select></label>
       <label>Min event days<input type="number" id="sdays" value="3"></label>
@@ -548,7 +548,7 @@ if(!S.shareV2){ if(S.share === 10) S.share = 50; S.shareV2 = 1; try{ localStorag
 document.body.classList.toggle('allcols', !!S.allcols);
 const cardView = () => window.matchMedia('(max-width: 760px)').matches && S.phone === 'cards';
 document.body.classList.toggle('cardview', cardView());
-const TABS = ['fnext','fonline','fnight','fstand','flinlo','flinhi','fbig','fwide','fsets','foffers','fav','plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
+const TABS = ['fnext','fonline','fnight','fstand','flinlo','flinhi','fbounce','fbig','fwide','fsets','foffers','fav','plan','flips','active','lbhi','lblo','lowball','positions','spikes','recurring','create','lookup','settings'];
 let DATA = [], ITEMS = [], NAME2ID = {}, ID2ITEM = {}, chart = null, ACTIVE = null, activeTimer = null;
 let currentItem = null, EVENTS = null, LASTSCAN = null;
 const sortState = {plan:{k:'exp',d:-1}, plan2:{k:'exp',d:-1}, lowball:{k:'xpn',d:-1}, flips:{k:'oxp',d:-1}, spikes:{k:'xday',d:-1}, active:{k:'pot',d:-1}, recurring:{k:'wk',d:-1}, closed:{k:'ct',d:-1}, create:{k:'ptot',d:-1}};
@@ -675,6 +675,8 @@ const FINDER = {
            apply(){ setF('#stype', 'lines'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
   flinhi: {label:'Lines · high vol', sec:'spikes', vol:'hi', tip:'line setups on items at or above the volume threshold (default 1,000 trades/24h)',
            apply(){ setF('#stype', 'lines'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
+  fbounce:{label:'Bouncers', sec:'spikes', vol:'all', tip:'items bouncing between a floor and a ceiling in the last ~30h of 5-minute prices (Raw salmon 30 ↔ 36), any price: floor and ceiling each touched 4+ times. A pattern to look at, not a tested prediction',
+           apply(){ setF('#stype', 'bounce'); setF('#sstate', 'all'); setF('#stier', 'all'); sortState.spikes = {k:'xday', d:-1}; }},
   fbig:   {label:'Big tickets', sec:'plan', tip:'items of 50m+ only: one or two slots that make real money',
            apply(){ setF('#plsess', nightNow() ? 'night' : 'day'); setF('#plminp', '50m'); }},
   fwide:  {label:'Wide spread / bulk', sec:'active', tip:'wide spreads that held over the last hour, any price incl. cheap bulk items (teleport tablets etc.)',
@@ -1331,7 +1333,7 @@ const trendOk = (r, sel) => { if(!sel || sel === 'all') return true; const k = t
 // selling into spikes/highballs only came off about half the time (the stock then waits at the mid price).
 const EV_CAL = {dump: 0.52, lowball: 0.33, spike: 0.08, highball: 0.17};
 const EVK = {dump:'dump', spike:'spike', lowball:'lowballEv', highball:'highballEv'};   // scan keys ('lowball' = overnight lowball offers)
-const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid' || k==='nightbid' || k==='lines' || k==='lboff' || k==='cycle';
+const LOWK = k => k==='dump' || k==='lowball' || k==='anylow' || k==='dipbid' || k==='nightbid' || k==='lines' || k==='lboff' || k==='cycle' || k==='bounce';
 // standing dip bids: the replay's gp/day x 0.6 = what the out-of-sample test really made (Dec 4-19, base = 6h median:
 // predicted 847k/day per item, real 516k; fill 73% predicted vs 73% real; sold within 24h 89%; 92% of items positive)
 const DIP_CAL = 0.6;
@@ -1345,6 +1347,7 @@ const KINDS = {dump:['g','dump','Dump: fast drop (<= 3h) on a volume burst (>= 1
   lowball:['lb','lowball','Lowball: a slow dip at normal volume — a few sales well below the usual range. Leave a standing low bid and wait; sell back at base.'],
   spike:['a','spike','Spike: fast rise (<= 3h) on a volume burst (>= 1.5x the normal hourly buys). Hold stock bought at base and sell into it.'],
   lboff:['lb','lowball','Overnight lowball offer: a bid under the current low that fills on the night\'s dip (within ~12h) and sells back at the usual peak; walk-forward tested on this item (fill rate = how often it filled).'],
+  bounce:['g','bouncer','Pattern, not a tested setup: the floor the 5-minute insta-sell price touched at least 4 separate times in the last ~30h and the ceiling the insta-buy price touched at least 4 times (Raw salmon 30 ↔ 36). Bid at the floor, sell at the ceiling. "If it keeps bouncing" = round trips seen in the window, per day, × qty × margin. Forward check (levels from 15h, traded the next 15h): on items of 1m+ only ~30% came out ahead, on cheap items about break-even, so treat these as candidates to look at, not predictions.'],
   cycle:['g','5-min range','5-minute range: a band the price swings through several times a day inside the hour (Blood rune 288 → 298), invisible in hourly averages. Bid at the band\'s low, sell at its high when it fills, bid again: a full buy limit per 4h window. Simulated on the last 24h of 5-minute data with checks every 2.5h and 30% of the volume; only bands that made money in both halves; cheap liquid items only. Out of sample this kept ~19% of the simulated profit, so Exp/day = 19% of it.'],
   lines:['g','lines','Lines: the lines you would draw on the 3-day chart. Buy line = the lowest price the insta-sells reached in 4+ separate stretches (a recurring dip), sell line = the highest price the insta-buys reached 4+ times (a recurring spike). Only when the 3 days went sideways. Buy offer stands 24h, sell 48h (keep listed up to 3 more days). Replay-tested on this item\'s last ~10 days.'],
   nightbid:['g','overnight','Overnight cycle: put the buy offer up at 23:00 under the last 6 hours\' price; it fills during the night (within 9h) and sells during the next day (within 15h, the evening peak). Replay-tested on this item\'s last ~10 nights; Days = share of nights it filled.'],
@@ -1806,6 +1809,16 @@ function renderSpikes(){
       if(lbo) rows.push({...r, kind:'lboff', ...withNow(r), trendv: trendVal(r), events:null, days:(lbo.fillPct||0)/100, ratio:lbo.buy/(r.base || lbo.buy), evol:null, enorm:null, ehours:12, lastH:null,
         bid: lbo.buy, lst: lbo.sell, net: lbo.net, eroi: lbo.roi, qty: lbo.qty, est: lbo.qty*lbo.net, xev: Math.round(lbo.xpn), xday: Math.round(lbo.xpn), score: lbo.xpn, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
     }
+    const bo = r.bounce;
+    if(!crash && bo && type === 'bounce'){
+      const lo0 = nowPx(r).lo, hi0 = nowPx(r).hi, bid = ruleBuy(capLow(r, bo.floor, bo.ceil)), lst = ruleSell(bo.ceil);
+      const net = lst - tax(lst, r.id) - bid, L = r.limit || 8, q = Math.min(L, Math.floor(bud() / bid), Math.max(1, Math.floor(S.share / 100 * Math.min(r.volHigh24 || 0, r.volLow24 || 0) / 4)));
+      if(q >= 1 && net > 0 && !(lo0 && lo0 > bo.ceil) && !(hi0 && hi0 < bo.floor)){
+        const tpd = bo.trips / Math.max(1, bo.hours) * 24, xd = Math.round(Math.min(tpd, 4) * q * net);
+        rows.push({...r, kind:'bounce', ...withNow(r), trendv: trendVal(r), events:null, days: bo, ratio: bid / (r.base || bid), evol:null, enorm:null, ehours: 0, lastH:null,
+                   bid, lst, net, eroi: net / bid * 100, qty: q, est: q * net, xev: xd, xday: xd, score: xd, v24: Math.min(r.volHigh24, r.volLow24), dsold: null});
+      }
+    }
     const cy = r.cycle;
     if(!crash && cy && cy.day > 0 && (type==='all' || type==='lines' || type==='combo' || type==='standing' || type==='low')){
       const lo0 = nowPx(r).lo, hi0 = nowPx(r).hi, bid = ruleBuy(capLow(r, cy.bid, cy.list)), lst = ruleSell(cy.list);
@@ -1847,7 +1860,7 @@ function renderSpikes(){
     }
     if(stab && r.stability!=null && r.stability > stab) continue;
     for(const kind of ['dump','lowball','spike','highball']){
-      if(type==='dip' || type==='night' || type==='dipnight' || type==='lines' || type==='combo' || type==='lboff' || type==='nightall' || type==='standing' || (type==='dumpdip' && kind!=='dump')) continue;
+      if(type==='dip' || type==='night' || type==='dipnight' || type==='lines' || type==='combo' || type==='lboff' || type==='nightall' || type==='standing' || type==='bounce' || (type==='dumpdip' && kind!=='dump')) continue;
       if(type!=='all' && type!=='dumpdip' && type!==kind && !(type==='fast' && (kind==='dump'||kind==='spike')) && !(type==='slow' && (kind==='lowball'||kind==='highball'))
          && !(type==='low' && LOWK(kind)) && !(type==='high' && !LOWK(kind))) continue;
       const e = r[EVK[kind]]; if(!e || !e.events || e.days < days) continue;
@@ -1860,7 +1873,7 @@ function renderSpikes(){
     }
   }
   // all lowball setups: one row per item, the one that expects the most per day (no 4 rows of the same item)
-  if(type === 'combo' || type === 'nightall' || type === 'standing'){ const best = new Map(); for(const x of rows){ const b = best.get(x.id); if(!b || (x.xday || 0) > (b.xday || 0)) best.set(x.id, x); } rows.length = 0; rows.push(...best.values()); }
+  if(type === 'combo' || type === 'nightall' || type === 'standing' || type === 'bounce'){ const best = new Map(); for(const x of rows){ const b = best.get(x.id); if(!b || (x.xday || 0) > (b.xday || 0)) best.set(x.id, x); } rows.length = 0; rows.push(...best.values()); }
   const th = num('#svolth'), all = $('#spikes').dataset.vol === 'all';
   const hi = all ? rows : rows.filter(r => r.v24 >= th), lo = all ? [] : rows.filter(r => r.v24 < th);
   const h3 = document.querySelector('#spikes h3.spkhi'); if(h3 && h3.firstChild) h3.firstChild.nodeValue = all ? 'All volumes ' : 'High volume ';
@@ -1886,14 +1899,14 @@ function spikeTable(el, rows){
     {k:'lst',h:'List',f:r=>`<b>${fmt(r.lst)}</b>`},
     {k:'net',h:'Profit/ea',f:r=>`<span class="g">${fmt(r.net)}</span>`},
     {k:'eroi',h:'ROI',f:r=>pctf(r.eroi)},
-    {k:'days',h:'Days (15)',t:'distinct days with an event in the window; standing bid: share of days the bid filled in the replay',f:r=>r.kind==='cycle'?`${r.days} <span class="m">cycles/day</span>`:r.kind==='dipbid'||r.kind==='nightbid'||r.kind==='lines'||r.kind==='lboff'?`${Math.round(r.days*100)}% <span class="m">${r.kind==='nightbid'?'of nights':r.kind==='lines'?'fill':'of days'}</span>`:`${r.days} <span class="m">(${r.events}×)</span>`},
+    {k:'days',h:'Days (15)',t:'distinct days with an event in the window; standing bid: share of days the bid filled in the replay',f:r=>r.kind==='bounce'?`${r.days.trips} trips <span class="m">· ${r.days.touchF}× floor / ${r.days.touchC}× ceiling in ${r.days.hours}h · floor ${r.days.lastF}h ago</span>`:r.kind==='cycle'?`${r.days} <span class="m">cycles/day</span>`:r.kind==='dipbid'||r.kind==='nightbid'||r.kind==='lines'||r.kind==='lboff'?`${Math.round(r.days*100)}% <span class="m">${r.kind==='nightbid'?'of nights':r.kind==='lines'?'fill':'of days'}</span>`:`${r.days} <span class="m">(${r.events}×)</span>`},
     {opt:1,k:'ratio',h:'Typical move',f:r=>pctf((r.ratio-1)*100)},
     {opt:1,k:'evol',h:'Vol/event hr',t:'typical volume on that side in the event hour (vs the normal hour)',f:r=>`${short(r.evol)}${r.enorm?` <span class="m">(${(r.evol/r.enorm).toFixed(1)}×)</span>`:''}`},
     {opt:1,k:'ehours',h:'Lasts',t:'how long a move typically lasts',f:r=>r.ehours==null?'–':r.ehours+'h'},
     {k:'lastH',h:'Last',f:r=>r.lastH==null?'–':r.lastH<48?r.lastH+'h':Math.round(r.lastH/24)+'d'},
     {k:'qty',h:'Qty',f:r=>fmt(r.qty)},
     {opt:1,k:'est',h:'If it works',t:'qty × profit/ea when the bid fills and the sell comes',f:r=>`<span class="g">${short(r.est)}</span>`},
-    {k:'xday',h:'Exp/day',t:'expected gp per day, so every row compares fairly: standing bid = its replay x 0.6; dump/lowball/spike = Exp/event x the days with such an event in the last 15 / 15 (a dump that comes 4 days in 15 earns ~a quarter of its Exp/event per day)',f:r=>`<b class="${cls(r.xday)}">${short(Math.round(r.xday))}</b>`},
+    {k:'xday',h:$('#stype').value === 'bounce' ? 'If it keeps bouncing /day' : 'Exp/day',t:'expected gp per day (bouncers: the round trips seen in the last ~30h per day x qty x margin, NOT tested), so every row compares fairly: standing bid = its replay x 0.6; dump/lowball/spike = Exp/event x the days with such an event in the last 15 / 15 (a dump that comes 4 days in 15 earns ~a quarter of its Exp/event per day)',f:r=>`<b class="${cls(r.xday)}">${short(Math.round(r.xday))}</b>`},
     {k:'xev',h:'Exp/event',t:'what this kind of setup really made per try in the replay test (Dec 11-17): dumps ~52% of the shown profit, slow dips (lowball) ~33%, highballs ~17%, spikes ~8% — sells into spikes only came about half the time. Standing bid: expected gp per DAY the offer stands (its replay x 0.6, what the out-of-sample test really made)',f:r=>`<b class="${cls(r.xev)}">${short(r.xev)}</b>`},
     {opt:1,k:'stability',h:'Base drift',f:r=>r.stability==null?'–':r.stability+'%'},
     {opt:1,k:'v24',h:'Vol 24h',f:r=>short(r.v24)},
